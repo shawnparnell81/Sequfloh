@@ -1,10 +1,11 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Torqd.Api.Engineering;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Domain;
 
 namespace Torqd.Api.Data;
 
-public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
+public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<Role> Roles => Set<Role>();
@@ -44,6 +45,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<PartDrawingLink> PartDrawingLinks => Set<PartDrawingLink>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<PartAssembly> PartAssemblies => Set<PartAssembly>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Markup> Markups => Set<Markup>();
     public DbSet<WorkInstruction> WorkInstructions => Set<WorkInstruction>();
     public DbSet<WorkInstructionRevision> WorkInstructionRevisions => Set<WorkInstructionRevision>();
@@ -486,6 +488,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.NameKey).HasMaxLength(200);
             e.HasIndex(x => x.NameKey).IsUnique();
         });
+        b.Entity<DataProtectionKey>(e => e.ToTable("data_protection_keys"));
         b.Entity<PartAssembly>(e =>
         {
             e.ToTable("part_assemblies");

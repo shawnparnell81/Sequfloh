@@ -2,6 +2,7 @@ using Torqd.Api.Work;
 using Torqd.Api.Engineering;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
@@ -14,6 +15,8 @@ using Torqd.Api.Services;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<TorqdDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+// Sign-in cookie keys live in the database, so a restart or redeploy doesn't sign everyone out.
+builder.Services.AddDataProtection().SetApplicationName("TORQD").PersistKeysToDbContext<TorqdDb>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<CurrentUser>();
 builder.Services.AddScoped<AuditTrail>();
