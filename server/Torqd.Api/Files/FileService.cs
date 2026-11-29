@@ -1,0 +1,212 @@
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Files;
+
+public record Actor(Guid? Id, string? Name);
+public enum AddMode { New, Version }
+
+/// <summary>Outcome of adding a file: created, versioned, conflict (same name already there), locked (checked out by someone else) or invalid.</summary>
+public record AddResult(string Outcome, StoredFile? File = null, string? Message = null);
+
+public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
+{
+    public async Task<string?> NameClashAsync(Guid? parentId, string name, Guid? exceptFolder = null, Guid? exceptFile = null)
+    {
+        var key = FileNames.Key(name);
+        if (await db.Folders.AnyAsync(f => f.ParentId == parentId && f.NameKey == key && f.Id != exceptFolder))
+            return "A folder with that name is already here.";
+        if (await db.Files.AnyAsync(f => f.FolderId == parentId && f.NameKey == key && f.Id != exceptFile))
+            return "A file with that name is already here.";
+        return null;
+    }
+
+    public async Task<(Folder? folder, string? error)> CreateFolderAsync(Guid? parentId, string name, Actor actor)
+    {
+        var err = FileNames.Problem(name) ?? await NameClashAsync(parentId, name);
+        if (err is not null) return (null, err);
+        var f = new Folder { ParentId = parentId, Name = name, NameKey = FileNames.Key(name), CreatedByName = actor.Name };
+        db.Folders.Add(f);
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException e) when (IsUnique(e)) { db.Entry(f).State = EntityState.Detached; return (null, "Something with that name is already here."); }
+        await audit.RecordAsync("create", "folder", f.Id.ToString(), $"Created folder {name}");
+        return (f, null);
+    }
+
+    /// <summary>Finds or creates each folder along a relative path, using the names exactly as they came.</summary>
+    public async Task<(Guid? id, string? error)> EnsureFolderPathAsync(Guid? parentId, IEnumerable<string> segments, Actor actor)
+    {
+        var current = parentId;
+        foreach (var seg in segments)
+        {
+            var problem = FileNames.Problem(seg);
+            if (problem is not null) return (null, $"\"{seg}\": {problem}");
+            var key = FileNames.Key(seg);
+            var existing = await db.Folders.FirstOrDefaultAsync(f => f.ParentId == current && f.NameKey == key);
+            if (existing is not null) { current = existing.Id; continue; }
+            var (created, err) = await CreateFolderAsync(current, seg, actor);
+            if (created is null) return (null, $"\"{seg}\": {err}");
+            current = created.Id;
+        }
+        return (current, null);
+    }
+
+    public async Task<AddResult> AddAsync(Guid? folderId, string name, Stream content, AddMode mode, Actor actor, string? note, CancellationToken ct)
+    {
+        var problem = FileNames.Problem(name);
+        if (problem is not null) return new("invalid", Message: problem);
+        var key = FileNames.Key(name);
+        var existing = await db.Files.FirstOrDefaultAsync(f => f.FolderId == folderId && f.NameKey == key, ct);
+        if (existing is not null)
+            return mode == AddMode.Version
+                ? await AddVersionAsync(existing, content, actor, note, ct)
+                : new("conflict", existing, "A file with that name is already here.");
+        if (await db.Folders.AnyAsync(f => f.ParentId == folderId && f.NameKey == key, ct))
+            return new("invalid", Message: "A folder with that name is already here.");
+
+        var stored = await StoreAsync(content, FileNames.ContentType(name), ct);
+        var file = new StoredFile
+        {
+            FolderId = folderId, Name = name, NameKey = key, ContentType = FileNames.ContentType(name), Size = stored.Size,
+            CurrentVersion = 1, CreatedByName = actor.Name, UpdatedByName = actor.Name,
+        };
+        file.Versions.Add(NewVersion(file.Id, 1, stored, actor, note));
+        db.Files.Add(file);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when (IsUnique(e))
+        {
+            db.Entry(file).State = EntityState.Detached;
+            await SafeDeleteAsync(stored.Key);
+            return new("conflict", null, "A file with that name is already here.");
+        }
+        await audit.RecordAsync("create", "file", file.Id.ToString(), $"Uploaded {name}");
+        return new("created", file);
+    }
+
+    public async Task<AddResult> AddVersionAsync(StoredFile file, Stream content, Actor actor, string? note, CancellationToken ct)
+    {
+        if (file.CheckedOutById is { } holder && holder != actor.Id)
+            return new("locked", file, $"{file.Name} is checked out by {file.CheckedOutByName}.");
+        var stored = await StoreAsync(content, file.ContentType, ct);
+        var next = (await db.FileVersions.Where(v => v.FileId == file.Id).MaxAsync(v => (int?)v.Number, ct) ?? 0) + 1;
+        db.FileVersions.Add(NewVersion(file.Id, next, stored, actor, note));
+        file.CurrentVersion = next;
+        file.Size = stored.Size;
+        file.UpdatedAt = DateTime.UtcNow;
+        file.UpdatedByName = actor.Name;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when (IsUnique(e))
+        {
+            await SafeDeleteAsync(stored.Key);
+            return new("locked", file, "Someone else saved a version at the same moment. Try again.");
+        }
+        await audit.RecordAsync("edit", "file", file.Id.ToString(), $"Added version {next} of {file.Name}");
+        return new("versioned", file);
+    }
+
+    public async Task<List<Guid>> DescendantFolderIdsAsync(Guid rootId)
+    {
+        var all = new List<Guid> { rootId };
+        var frontier = new List<Guid> { rootId };
+        while (frontier.Count > 0)
+        {
+            var next = await db.Folders.Where(f => f.ParentId != null && frontier.Contains(f.ParentId.Value)).Select(f => f.Id).ToListAsync();
+            all.AddRange(next);
+            frontier = next;
+        }
+        return all;
+    }
+
+    public async Task DeleteFileAsync(StoredFile file, CancellationToken ct)
+    {
+        var keys = await db.FileVersions.Where(v => v.FileId == file.Id).Select(v => v.StorageKey).ToListAsync(ct);
+        db.Files.Remove(file);
+        await db.SaveChangesAsync(ct);
+        foreach (var k in keys) await SafeDeleteAsync(k);
+        await audit.RecordAsync("delete", "file", file.Id.ToString(), $"Deleted {file.Name}");
+    }
+
+    /// <summary>Deletes a folder and everything in it. Refuses when anything inside is checked out by someone else.</summary>
+    public async Task<string?> DeleteFolderAsync(Folder folder, Actor actor, CancellationToken ct)
+    {
+        var ids = await DescendantFolderIdsAsync(folder.Id);
+        var locked = await db.Files.Where(f => f.FolderId != null && ids.Contains(f.FolderId.Value) && f.CheckedOutById != null && f.CheckedOutById != actor.Id)
+            .Select(f => f.Name).FirstOrDefaultAsync(ct);
+        if (locked is not null) return $"{locked} is checked out by someone else, so this folder can't be deleted yet.";
+
+        var keys = await db.FileVersions.Where(v => db.Files.Any(f => f.Id == v.FileId && f.FolderId != null && ids.Contains(f.FolderId.Value)))
+            .Select(v => v.StorageKey).ToListAsync(ct);
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            await db.Files.Where(f => f.FolderId != null && ids.Contains(f.FolderId.Value)).ExecuteDeleteAsync(ct);
+            // deepest folders first so no folder is removed while it still has children
+            for (var i = ids.Count - 1; i >= 0; i--)
+                await db.Folders.Where(f => f.Id == ids[i]).ExecuteDeleteAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        foreach (var k in keys) await SafeDeleteAsync(k);
+        await audit.RecordAsync("delete", "folder", folder.Id.ToString(), $"Deleted folder {folder.Name} and everything in it");
+        return null;
+    }
+
+    public async Task<List<Folder>> BreadcrumbAsync(Guid? folderId)
+    {
+        var trail = new List<Folder>();
+        var guard = 0;
+        while (folderId is { } id && guard++ < 200)
+        {
+            var f = await db.Folders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (f is null) break;
+            trail.Insert(0, f);
+            folderId = f.ParentId;
+        }
+        return trail;
+    }
+
+    private static FileVersion NewVersion(Guid fileId, int number, (string Key, long Size, string Sha) s, Actor actor, string? note) => new()
+    {
+        FileId = fileId, Number = number, StorageKey = s.Key, Size = s.Size, Sha256 = s.Sha,
+        ContentType = "application/octet-stream", UploadedById = actor.Id, UploadedByName = actor.Name,
+        Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim()[..Math.Min(note.Trim().Length, 400)],
+    };
+
+    private async Task<(string Key, long Size, string Sha)> StoreAsync(Stream content, string contentType, CancellationToken ct)
+    {
+        var temp = Path.GetTempFileName();
+        try
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            long size = 0;
+            await using (var t = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                var buffer = new byte[81920];
+                int n;
+                while ((n = await content.ReadAsync(buffer, ct)) > 0)
+                {
+                    hash.AppendData(buffer, 0, n);
+                    await t.WriteAsync(buffer.AsMemory(0, n), ct);
+                    size += n;
+                }
+            }
+            var key = StorageKeys.New();
+            await using (var r = new FileStream(temp, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true))
+                await store.PutAsync(key, r, contentType, ct);
+            return (key, size, Convert.ToHexStringLower(hash.GetHashAndReset()));
+        }
+        finally
+        {
+            File.Delete(temp);
+        }
+    }
+
+    private async Task SafeDeleteAsync(string key)
+    {
+        try { await store.DeleteAsync(key, CancellationToken.None); } catch { /* the database no longer points at it */ }
+    }
+
+    public static bool IsUnique(DbUpdateException e) => e.InnerException is PostgresException { SqlState: "23505" };
+}

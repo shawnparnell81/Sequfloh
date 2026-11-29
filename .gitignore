@@ -6,3 +6,4 @@ server/Torqd.Api/wwwroot/
 .vs/
 .idea/
 appsettings.Local.json
+App_Data/

@@ -13,12 +13,16 @@ public class TestApp : WebApplicationFactory<Program>
     public static string ConnectionString =>
         Environment.GetEnvironmentVariable("TORQD_TEST_DB") ?? "Host=localhost;Port=5544;Database=torqd_test;Username=torqd";
 
+    public static readonly string StoragePath = Path.Combine(Path.GetTempPath(), "torqd-test-files");
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Default", ConnectionString);
         builder.UseSetting("Database:MigrateOnStart", "false");
         builder.UseSetting("Auth:LoginAttemptsPerMinute", "1000");
+        builder.UseSetting("Storage:Provider", "Local");
+        builder.UseSetting("Storage:LocalPath", StoragePath);
     }
 
     public async Task ResetAsync()

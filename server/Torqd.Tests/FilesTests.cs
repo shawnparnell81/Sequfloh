@@ -1,0 +1,304 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using ClosedXML.Excel;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Wordprocessing;
+using Microsoft.AspNetCore.Hosting;
+using Torqd.Api.Files;
+
+namespace Torqd.Tests;
+
+[Collection("db")]
+public class FilesTests(TestApp app) : IAsyncLifetime
+{
+    public Task InitializeAsync() => app.ResetAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
+
+    private static MultipartFormDataContent Form(Guid? folderId, string mode, params (string path, byte[] bytes)[] files)
+    {
+        var form = new MultipartFormDataContent();
+        if (folderId is { } f) form.Add(new StringContent(f.ToString()), "folderId");
+        form.Add(new StringContent(mode), "mode");
+        foreach (var (path, bytes) in files)
+        {
+            form.Add(new ByteArrayContent(bytes), "files", Path.GetFileName(path));
+            form.Add(new StringContent(path), "paths");
+        }
+        return form;
+    }
+
+    private static async Task<JsonElement> Upload(HttpClient c, Guid? folderId, string mode, params (string, byte[])[] files)
+    {
+        var r = await c.PostAsync("/api/files/upload", Form(folderId, mode, files));
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return (await Json(r)).GetProperty("results");
+    }
+
+    private static byte[] Text(string s) => Encoding.UTF8.GetBytes(s);
+
+    private static async Task<Guid> NewFolder(HttpClient c, Guid? parent, string name)
+    {
+        var r = await c.PostAsJsonAsync("/api/files/folders", new { parentId = parent, name });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await Json(r)).GetProperty("id").GetGuid();
+    }
+
+    [Fact]
+    public async Task Uploads_keep_the_exact_name_and_a_same_name_upload_is_never_renamed()
+    {
+        var c = await app.SetupAdminAsync();
+        var first = await Upload(c, null, "new", ("Test Report Rev A.xlsx", Text("one")));
+        Assert.Equal("created", first[0].GetProperty("outcome").GetString());
+
+        var dup = await Upload(c, null, "new", ("test report rev a.XLSX", Text("two")));
+        Assert.Equal("conflict", dup[0].GetProperty("outcome").GetString());
+
+        var browse = await Json(await c.GetAsync("/api/files/browse"));
+        Assert.Equal(1, browse.GetProperty("files").GetArrayLength());
+        Assert.Equal("Test Report Rev A.xlsx", browse.GetProperty("files")[0].GetProperty("name").GetString());
+
+        var ver = await Upload(c, null, "version", ("Test Report Rev A.xlsx", Text("three")));
+        Assert.Equal("versioned", ver[0].GetProperty("outcome").GetString());
+        var id = ver[0].GetProperty("fileId").GetGuid();
+        var file = await Json(await c.GetAsync($"/api/files/{id}"));
+        Assert.Equal(2, file.GetProperty("file").GetProperty("version").GetInt32());
+        Assert.Equal(2, file.GetProperty("versions").GetArrayLength());
+
+        var latest = await c.GetAsync($"/api/files/{id}/download");
+        Assert.Equal("three", await latest.Content.ReadAsStringAsync());
+        Assert.Equal("Test Report Rev A.xlsx", latest.Content.Headers.ContentDisposition?.FileNameStar ?? latest.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal("one", await (await c.GetAsync($"/api/files/{id}/download?v=1")).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Folder_uploads_rebuild_the_folders_and_bad_names_or_paths_are_refused()
+    {
+        var c = await app.SetupAdminAsync();
+        var r = await Upload(c, null, "new",
+            ("Test Line A/Inspections/Test Sheet.csv", Text("a,b\n1,2")),
+            ("Test Line A/Test Notes.txt", Text("x")),
+            ("../escape.txt", Text("x")),
+            ("Test Line A/bad:name.txt", Text("x")));
+        Assert.Equal(new[] { "created", "created", "invalid", "invalid" }, r.EnumerateArray().Select(x => x.GetProperty("outcome").GetString()));
+
+        var root = await Json(await c.GetAsync("/api/files/browse"));
+        Assert.Equal("Test Line A", root.GetProperty("folders")[0].GetProperty("name").GetString());
+        var lineA = root.GetProperty("folders")[0].GetProperty("id").GetGuid();
+        var inside = await Json(await c.GetAsync($"/api/files/browse?folderId={lineA}"));
+        Assert.Equal("Inspections", inside.GetProperty("folders")[0].GetProperty("name").GetString());
+        Assert.Equal("Test Notes.txt", inside.GetProperty("files")[0].GetProperty("name").GetString());
+
+        var trailing = await c.PostAsJsonAsync("/api/files/folders", new { parentId = (Guid?)null, name = "Trailing " });
+        Assert.Equal(HttpStatusCode.BadRequest, trailing.StatusCode);
+    }
+
+    [Fact]
+    public async Task Rename_and_move_check_names_and_a_folder_cannot_go_inside_itself()
+    {
+        var c = await app.SetupAdminAsync();
+        var a = await NewFolder(c, null, "Test A");
+        var b = await NewFolder(c, a, "Test B");
+        var up = await Upload(c, null, "new", ("Test One.pdf", Text("%PDF-1.4")), ("Test Two.pdf", Text("%PDF-1.4")));
+        var one = up[0].GetProperty("fileId").GetGuid();
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PutAsJsonAsync($"/api/files/{one}", new { name = "Test Two.pdf", folderId = (Guid?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/files/{one}", new { name = "Test One Renamed.pdf", folderId = b })).StatusCode);
+        var inB = await Json(await c.GetAsync($"/api/files/browse?folderId={b}"));
+        Assert.Equal("Test One Renamed.pdf", inB.GetProperty("files")[0].GetProperty("name").GetString());
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PutAsJsonAsync($"/api/files/folders/{a}", new { name = "Test A", parentId = b })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/files/folders", new { parentId = (Guid?)null, name = "test a" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Check_out_locks_the_file_for_everyone_else_until_check_in()
+    {
+        var admin = await app.SetupAdminAsync();
+        var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test Files", permissions = new[] { "files.view", "files.upload", "files.edit", "files.delete" } }));
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Other", email = "test.other@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        var other = app.Client();
+        await other.PostAsJsonAsync("/api/auth/login", new { email = "test.other@example.test", password = "test-password-2" });
+
+        var id = (await Upload(admin, null, "new", ("Test Locked.docx", Text("v1"))))[0].GetProperty("fileId").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/files/{id}/checkout", null)).StatusCode);
+
+        var v = new MultipartFormDataContent { { new ByteArrayContent(Text("v2")), "file", "Test Locked.docx" } };
+        Assert.Equal(HttpStatusCode.Conflict, (await other.PostAsync($"/api/files/{id}/versions", v)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await other.PutAsJsonAsync($"/api/files/{id}", new { name = "X.docx", folderId = (Guid?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await other.DeleteAsync($"/api/files/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsync($"/api/files/{id}/undo-checkout", null)).StatusCode);
+
+        var checkin = new MultipartFormDataContent { { new ByteArrayContent(Text("v2")), "file", "anything.docx" }, { new StringContent("Test note"), "note" } };
+        var r = await admin.PostAsync($"/api/files/{id}/checkin", checkin);
+        Assert.Equal(2, (await Json(r)).GetProperty("version").GetInt32());
+        var f = await Json(await other.GetAsync($"/api/files/{id}"));
+        Assert.Equal("Test Locked.docx", f.GetProperty("file").GetProperty("name").GetString());
+        Assert.Equal(JsonValueKind.Null, f.GetProperty("file").GetProperty("checkedOutById").ValueKind);
+    }
+
+    [Fact]
+    public async Task Folders_export_as_a_zip_and_import_back_with_the_same_names()
+    {
+        var c = await app.SetupAdminAsync();
+        await Upload(c, null, "new", ("Test Export/Sub Folder/Test Data.csv", Text("a,b")), ("Test Export/Test Top.txt", Text("top")));
+        await NewFolder(c, (await Json(await c.GetAsync("/api/files/browse"))).GetProperty("folders")[0].GetProperty("id").GetGuid(), "Test Empty");
+        var exportId = (await Json(await c.GetAsync("/api/files/browse"))).GetProperty("folders")[0].GetProperty("id").GetGuid();
+
+        var zipBytes = await (await c.GetAsync($"/api/files/export?folderId={exportId}")).Content.ReadAsByteArrayAsync();
+        using (var zip = new ZipArchive(new MemoryStream(zipBytes)))
+        {
+            var names = zip.Entries.Select(e => e.FullName).ToHashSet();
+            Assert.Contains("Test Top.txt", names);
+            Assert.Contains("Sub Folder/Test Data.csv", names);
+            Assert.Contains("Test Empty/", names);
+        }
+
+        var target = await NewFolder(c, null, "Test Import Target");
+        var form = new MultipartFormDataContent { { new ByteArrayContent(zipBytes), "file", "x.zip" }, { new StringContent(target.ToString()), "folderId" } };
+        var first = await Json(await c.PostAsync("/api/files/import", form));
+        Assert.All(first.GetProperty("results").EnumerateArray(), x => Assert.Equal("created", x.GetProperty("outcome").GetString()));
+        var inside = await Json(await c.GetAsync($"/api/files/browse?folderId={target}"));
+        Assert.Equal(new[] { "Sub Folder", "Test Empty" }, inside.GetProperty("folders").EnumerateArray().Select(x => x.GetProperty("name").GetString()));
+
+        var again = new MultipartFormDataContent { { new ByteArrayContent(zipBytes), "file", "x.zip" }, { new StringContent(target.ToString()), "folderId" } };
+        var second = await Json(await c.PostAsync("/api/files/import", again));
+        Assert.All(second.GetProperty("results").EnumerateArray(), x => Assert.Equal("conflict", x.GetProperty("outcome").GetString()));
+    }
+
+    [Fact]
+    public async Task Excel_Word_and_CSV_files_preview_their_contents()
+    {
+        var c = await app.SetupAdminAsync();
+        byte[] xlsx;
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet("Test Sheet");
+            ws.Cell(1, 1).Value = "Qty";
+            ws.Cell(2, 1).Value = 4;
+            ws.Cell(3, 1).Value = 6;
+            ws.Cell(4, 1).FormulaA1 = "SUM(A2:A3)";
+            var ms = new MemoryStream();
+            wb.SaveAs(ms);
+            xlsx = ms.ToArray();
+        }
+        byte[] docx;
+        using (var ms = new MemoryStream())
+        {
+            using (var doc = WordprocessingDocument.Create(ms, WordprocessingDocumentType.Document))
+            {
+                var main = doc.AddMainDocumentPart();
+                main.Document = new Document(new Body(new Paragraph(new Run(new Text("Test paragraph one")))));
+            }
+            docx = ms.ToArray();
+        }
+        var r = await Upload(c, null, "new", ("Test Book.xlsx", xlsx), ("Test Doc.docx", docx), ("Test Quoted.csv", Text("name,note\n\"Test, Inc\",\"say \"\"hi\"\"\"")));
+
+        var x = await Json(await c.GetAsync($"/api/files/{r[0].GetProperty("fileId").GetGuid()}/preview"));
+        Assert.Equal("Test Sheet", x.GetProperty("sheets")[0].GetProperty("name").GetString());
+        Assert.Equal("10", x.GetProperty("sheets")[0].GetProperty("rows")[3][0].GetString());
+
+        var d = await Json(await c.GetAsync($"/api/files/{r[1].GetProperty("fileId").GetGuid()}/preview"));
+        Assert.Equal("Test paragraph one", d.GetProperty("paragraphs")[0].GetString());
+
+        var csv = await Json(await c.GetAsync($"/api/files/{r[2].GetProperty("fileId").GetGuid()}/preview"));
+        Assert.Equal("Test, Inc", csv.GetProperty("sheets")[0].GetProperty("rows")[1][0].GetString());
+        Assert.Equal("say \"hi\"", csv.GetProperty("sheets")[0].GetProperty("rows")[1][1].GetString());
+    }
+
+    [Fact]
+    public async Task File_permissions_come_from_roles_and_search_finds_files()
+    {
+        var admin = await app.SetupAdminAsync();
+        await Upload(admin, null, "new", ("Test Findable.pdf", Text("%PDF")));
+        var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test Viewer", permissions = new[] { "files.view" } }));
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Viewer", email = "test.viewer@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        var viewer = app.Client();
+        await viewer.PostAsJsonAsync("/api/auth/login", new { email = "test.viewer@example.test", password = "test-password-2" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsync("/api/files/upload", Form(null, "new", ("Test No.txt", Text("x"))))).StatusCode);
+        var hits = await Json(await viewer.GetAsync("/api/search?q=Test Findable.pdf"));
+        var hit = hits.EnumerateArray().Single(h => h.GetProperty("kind").GetString() == "file");
+        Assert.True(hit.GetProperty("exact").GetBoolean());
+        var id = hit.GetProperty("path").GetString()!.Split('/').Last();
+        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync($"/api/files/{id}/download")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/files/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Deleting_a_folder_removes_everything_inside_including_stored_bytes()
+    {
+        var c = await app.SetupAdminAsync();
+        await Upload(c, null, "new", ("Test Gone/Deep/Test File.txt", Text("bytes")));
+        var before = Directory.Exists(TestApp.StoragePath) ? Directory.GetFiles(TestApp.StoragePath, "*", SearchOption.AllDirectories).Length : 0;
+        var folder = (await Json(await c.GetAsync("/api/files/browse"))).GetProperty("folders")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/files/folders/{folder}")).StatusCode);
+        Assert.Equal(0, (await Json(await c.GetAsync("/api/files/browse"))).GetProperty("folders").GetArrayLength());
+        Assert.Equal(before - 1, Directory.GetFiles(TestApp.StoragePath, "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public async Task Document_server_connector_answers_not_configured_until_set()
+    {
+        var c = await app.SetupAdminAsync();
+        var id = (await Upload(c, null, "new", ("Test Edit.xlsx", Text("x"))))[0].GetProperty("fileId").GetGuid();
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await c.GetAsync($"/api/files/{id}/editor")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await app.CreateClient().GetAsync($"/api/onlyoffice/content/{id}?t=x")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Document_server_connector_signs_configs_and_checks_every_token()
+    {
+        const string secret = "test-secret-not-real-0123456789";
+        using var configured = app.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("DocumentServer:Url", "https://docs.example.test");
+            b.UseSetting("DocumentServer:JwtSecret", secret);
+            b.UseSetting("DocumentServer:AppUrl", "https://app.example.test");
+        });
+        var c = configured.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Torqd", "1");
+        await c.PostAsJsonAsync("/api/setup", new { displayName = "Test Admin", email = "test.admin@example.test", password = "test-password-1", roleName = "Test Admin Role" });
+        var id = (await Upload(c, null, "new", ("Test Edit.xlsx", Text("bytes-v1"))))[0].GetProperty("fileId").GetGuid();
+
+        var ed = await Json(await c.GetAsync($"/api/files/{id}/editor"));
+        var cfg = ed.GetProperty("config");
+        Assert.Equal("cell", cfg.GetProperty("documentType").GetString());
+        Assert.Equal("Test Edit.xlsx", cfg.GetProperty("document").GetProperty("title").GetString());
+        Assert.NotNull(Jwt.Verify(cfg.GetProperty("token").GetString(), secret));
+        Assert.Null(Jwt.Verify(cfg.GetProperty("token").GetString(), "wrong-secret"));
+
+        var url = new Uri(cfg.GetProperty("document").GetProperty("url").GetString()!);
+        var anon = configured.CreateClient();
+        Assert.Equal("bytes-v1", await (await anon.GetAsync(url.PathAndQuery)).Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.GetAsync($"/api/onlyoffice/content/{id}?t=forged")).StatusCode);
+
+        var cbUrl = new Uri(cfg.GetProperty("editorConfig").GetProperty("callbackUrl").GetString()!).PathAndQuery;
+        var unsigned = await anon.PostAsJsonAsync(cbUrl, new { status = 2, url = "https://docs.example.test/out.xlsx" });
+        Assert.Equal(HttpStatusCode.Unauthorized, unsigned.StatusCode);
+
+        var foreign = await anon.PostAsJsonAsync(cbUrl, new { token = Jwt.Sign(new { status = 2, url = "https://evil.example.test/out.xlsx" }, secret) });
+        Assert.Equal(1, (await Json(foreign)).GetProperty("error").GetInt32());
+
+        var editing = await anon.PostAsJsonAsync(cbUrl, new { token = Jwt.Sign(new { status = 1 }, secret) });
+        Assert.Equal(0, (await Json(editing)).GetProperty("error").GetInt32());
+        Assert.Equal(1, (await Json(await c.GetAsync($"/api/files/{id}"))).GetProperty("file").GetProperty("version").GetInt32());
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.PostAsJsonAsync($"/api/onlyoffice/callback/{id}?t=forged", new { })).StatusCode);
+    }
+
+    [Fact]
+    public void Csv_parser_handles_quotes_and_line_breaks()
+    {
+        var rows = Previews.ParseCsv("a,\"b\nc\",d\r\n1,2,3", 10, out var truncated);
+        Assert.False(truncated);
+        Assert.Equal(new[] { "a", "b\nc", "d" }, rows[0]);
+        Assert.Equal(new[] { "1", "2", "3" }, rows[1]);
+    }
+}

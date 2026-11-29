@@ -54,3 +54,52 @@ public class AuditEntry
     public string EntityId { get; set; } = "";
     public string Summary { get; set; } = "";
 }
+
+public class Folder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? ParentId { get; set; }
+    /// <summary>Exactly as the person typed it.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>Lower-case copy used to stop two items with the same name in one folder (names are case-insensitive, like Windows).</summary>
+    public string NameKey { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string? CreatedByName { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class StoredFile
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid? FolderId { get; set; }
+    /// <summary>Exactly as given by the company. The system never renames a file.</summary>
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public string ContentType { get; set; } = "application/octet-stream";
+    public long Size { get; set; }
+    public int CurrentVersion { get; set; }
+    public Guid? CheckedOutById { get; set; }
+    public string? CheckedOutByName { get; set; }
+    public DateTime? CheckedOutAt { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string? CreatedByName { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public string? UpdatedByName { get; set; }
+    public List<FileVersion> Versions { get; set; } = new();
+}
+
+public class FileVersion
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid FileId { get; set; }
+    public int Number { get; set; }
+    /// <summary>Internal storage key. Never shown or used as a file name.</summary>
+    public string StorageKey { get; set; } = "";
+    public long Size { get; set; }
+    public string ContentType { get; set; } = "application/octet-stream";
+    public string Sha256 { get; set; } = "";
+    public DateTime UploadedAt { get; set; } = DateTime.UtcNow;
+    public Guid? UploadedById { get; set; }
+    public string? UploadedByName { get; set; }
+    public string? Note { get; set; }
+}

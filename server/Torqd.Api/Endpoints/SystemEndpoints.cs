@@ -70,6 +70,17 @@ public static class SystemEndpoints
                 results.AddRange(found.Select(r => new SearchHit("role", r.Name, r.Description ?? "", $"/admin/roles/{r.Id}",
                     string.Equals(r.Name, term, StringComparison.OrdinalIgnoreCase))));
             }
+            if (perms.Contains(Permissions.FilesView))
+            {
+                var folders = await db.Folders.AsNoTracking().Where(f => EF.Functions.ILike(f.Name, like, "\\"))
+                    .OrderBy(f => f.NameKey).Take(20).ToListAsync();
+                results.AddRange(folders.Select(f => new SearchHit("folder", f.Name, "Folder", $"/files/folder/{f.Id}",
+                    string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
+                var found = await db.Files.AsNoTracking().Where(f => EF.Functions.ILike(f.Name, like, "\\"))
+                    .OrderBy(f => f.NameKey).Take(30).ToListAsync();
+                results.AddRange(found.Select(f => new SearchHit("file", f.Name, $"Version {f.CurrentVersion}", $"/files/file/{f.Id}",
+                    string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
+            }
             return Results.Ok(results);
         }).RequireAny();
     }

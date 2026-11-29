@@ -42,7 +42,7 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
 
         var admin = await app.SetupAdminAsync();
         var me = await Json(await admin.GetAsync("/api/me"));
-        Assert.Equal(6, me.GetProperty("permissions").GetArrayLength());
+        Assert.Equal(Torqd.Api.Domain.Permissions.Catalog.Count, me.GetProperty("permissions").GetArrayLength());
 
         var roles = await Json(await admin.GetAsync("/api/roles"));
         Assert.Equal("Test Admin Role", roles[0].GetProperty("name").GetString());
@@ -128,7 +128,7 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
         var strip = await admin.PutAsJsonAsync($"/api/roles/{adminRole}", new { name = "Test Admin Role", permissions = new[] { "users.view" } });
         Assert.Equal(HttpStatusCode.Conflict, strip.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync($"/api/users/{me}")).StatusCode);
-        Assert.Equal(6, (await Json(await admin.GetAsync("/api/me"))).GetProperty("permissions").GetArrayLength());
+        Assert.Equal(Torqd.Api.Domain.Permissions.Catalog.Count, (await Json(await admin.GetAsync("/api/me"))).GetProperty("permissions").GetArrayLength());
     }
 
     [Fact]

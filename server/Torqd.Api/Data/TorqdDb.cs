@@ -11,6 +11,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<AppSetting> Settings => Set<AppSetting>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<Folder> Folders => Set<Folder>();
+    public DbSet<StoredFile> Files => Set<StoredFile>();
+    public DbSet<FileVersion> FileVersions => Set<FileVersion>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -56,6 +59,33 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.EntityType).HasMaxLength(40);
             e.Property(x => x.EntityId).HasMaxLength(80);
             e.Property(x => x.Summary).HasMaxLength(600);
+        });
+        b.Entity<Folder>(e =>
+        {
+            e.ToTable("folders");
+            e.Property(x => x.Name).HasMaxLength(255);
+            e.Property(x => x.NameKey).HasMaxLength(255);
+            e.HasIndex(x => new { x.ParentId, x.NameKey }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<StoredFile>(e =>
+        {
+            e.ToTable("files");
+            e.Property(x => x.Name).HasMaxLength(255);
+            e.Property(x => x.NameKey).HasMaxLength(255);
+            e.Property(x => x.ContentType).HasMaxLength(160);
+            e.HasIndex(x => new { x.FolderId, x.NameKey }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Versions).WithOne().HasForeignKey(v => v.FileId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<FileVersion>(e =>
+        {
+            e.ToTable("file_versions");
+            e.HasIndex(x => new { x.FileId, x.Number }).IsUnique();
+            e.Property(x => x.StorageKey).HasMaxLength(80);
+            e.Property(x => x.ContentType).HasMaxLength(160);
+            e.Property(x => x.Sha256).HasMaxLength(64);
+            e.Property(x => x.Note).HasMaxLength(400);
         });
     }
 }

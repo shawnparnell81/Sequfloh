@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
+using Torqd.Api.Files;
+using Microsoft.AspNetCore.Http.Features;
 using Torqd.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -16,6 +18,16 @@ builder.Services.AddScoped<AuditTrail>();
 builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.Configure<DocumentServerOptions>(builder.Configuration.GetSection("DocumentServer"));
 builder.Services.Configure<AssistantOptions>(builder.Configuration.GetSection("Assistant"));
+builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
+if (string.Equals(builder.Configuration["Storage:Provider"], "S3", StringComparison.OrdinalIgnoreCase))
+    builder.Services.AddSingleton<IFileStore, S3FileStore>();
+else
+    builder.Services.AddSingleton<IFileStore, LocalFileStore>();
+builder.Services.AddScoped<FileService>();
+builder.Services.AddHttpClient("onlyoffice", c => c.Timeout = TimeSpan.FromMinutes(2));
+var maxUpload = builder.Configuration.GetValue("Files:MaxUploadMb", 2048L) * 1024 * 1024;
+builder.Services.Configure<FormOptions>(o => { o.MultipartBodyLengthLimit = maxUpload; o.ValueCountLimit = 20000; });
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload);
 
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
@@ -46,9 +58,10 @@ if (app.Configuration.GetValue("Database:MigrateOnStart", true))
 }
 
 // Writes from the browser must carry this header; other sites can't add it, which blocks cross-site form posts.
+// The document server's callback is exempt because it proves itself with a signed token instead.
 app.Use(async (ctx, next) =>
 {
-    if (ctx.Request.Path.StartsWithSegments("/api") && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
+    if (ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Path.StartsWithSegments("/api/onlyoffice") && !HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method)
         && ctx.Request.Headers["X-Torqd"] != "1")
     {
         ctx.Response.StatusCode = 400;
@@ -67,6 +80,8 @@ app.UseRateLimiter();
 app.MapSystem();
 app.MapAuth();
 app.MapPeople();
+app.MapFiles();
+app.MapOnlyOffice();
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 

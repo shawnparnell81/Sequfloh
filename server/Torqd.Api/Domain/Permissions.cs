@@ -12,6 +12,11 @@ public static class Permissions
     public const string RolesManage = "roles.manage";
     public const string AuditManage = "audit.manage";
     public const string SettingsManage = "settings.manage";
+    public const string FilesView = "files.view";
+    public const string FilesUpload = "files.upload";
+    public const string FilesEdit = "files.edit";
+    public const string FilesDelete = "files.delete";
+    public const string FilesRelease = "files.release";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -23,6 +28,11 @@ public static class Permissions
         new(RolesManage, "People", "Manage roles and permissions", "Create, edit and delete roles and choose what each role can do."),
         new(AuditManage, "Admin", "Audit trail", "Turn the audit trail on or off and read it."),
         new(SettingsManage, "Admin", "System settings", "Change system-wide settings."),
+        new(FilesView, "Files", "See and download files", "Browse folders, preview and download files, and export folders."),
+        new(FilesUpload, "Files", "Upload and check out", "Upload files and folders, import zips, add versions, check files out and in, and create folders."),
+        new(FilesEdit, "Files", "Rename and move", "Rename and move files and folders."),
+        new(FilesDelete, "Files", "Delete files and folders", "Delete files, folders and everything inside them."),
+        new(FilesRelease, "Files", "Release other people's check-outs", "Undo a check-out held by someone else."),
     };
 
     public static readonly HashSet<string> Keys = Catalog.Select(p => p.Key).ToHashSet();
