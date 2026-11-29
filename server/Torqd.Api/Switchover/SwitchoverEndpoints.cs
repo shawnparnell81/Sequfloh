@@ -22,7 +22,7 @@ public static class SwitchoverEndpoints
     public static void MapSwitchover(this WebApplication app)
     {
         app.MapGet("/api/admin/switchover", async (TorqdDb db, IWebHostEnvironment env, IOptions<StorageOptions> storage,
-            IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask) =>
+            IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask, IEmailSender email) =>
         {
             var pending = (await db.Database.GetPendingMigrationsAsync()).Count();
             var applied = (await db.Database.GetAppliedMigrationsAsync()).Count();
@@ -40,13 +40,13 @@ public static class SwitchoverEndpoints
                 new("Time entries", await db.TimeEntries.CountAsync()), new("Projects", await db.Projects.CountAsync()),
                 new("Chargebacks", await db.Chargebacks.CountAsync()), new("Saved reports", await db.SavedReports.CountAsync()),
             };
-            return Results.Ok(new { checks = Checks(env.EnvironmentName, pending, applied, storage.Value, docs.Value, ask.Value, testUsers, admins), counts });
+            return Results.Ok(new { checks = Checks(env.EnvironmentName, pending, applied, storage.Value, docs.Value, ask.Value, testUsers, admins, email.Configured), counts });
         }).RequireAny(Permissions.SettingsManage);
     }
 
     /// <summary>The checks themselves, kept pure so they can be tested.</summary>
     public static List<ReadyCheck> Checks(string environment, int pendingMigrations, int appliedMigrations, StorageOptions storage,
-        DocumentServerOptions docs, AssistantOptions ask, int activeTestUsers, int realAdmins)
+        DocumentServerOptions docs, AssistantOptions ask, int activeTestUsers, int realAdmins, bool emailConfigured = false)
     {
         static bool Set(string s) => !string.IsNullOrWhiteSpace(s);
         var s3 = storage.Provider.Equals("S3", StringComparison.OrdinalIgnoreCase);
@@ -64,6 +64,8 @@ public static class SwitchoverEndpoints
                 Set(docs.AppUrl) ? "Set." : "DocumentServer__AppUrl isn't set yet (the address people open, e.g. on qms-guard.com)."),
             new("docs", "Optional", "ONLYOFFICE document server", docs.Configured ? "ok" : "todo",
                 docs.Configured ? "Connected settings are present." : "Waits for the Oracle Always Free server. Until then forms open as previews with Download and Upload."),
+            new("email", "Optional", "Email (SMTP)", emailConfigured ? "ok" : "todo",
+                emailConfigured ? "Set: invites and scheduled reports are emailed." : "Not set. Invites give a link to copy, and scheduled reports are kept on the report to download. Any SMTP server works, e.g. a free Gmail app password."),
             new("ask", "Optional", "Ask assistant", ask.Enabled ? "ok" : "todo",
                 ask.Enabled ? $"Key present, {ask.DailyLimit} questions a day." : "Off until a free assistant key is added."),
             new("testusers", "People", "Test accounts", activeTestUsers == 0 ? "ok" : "warn",

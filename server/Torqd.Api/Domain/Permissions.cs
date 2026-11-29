@@ -59,13 +59,18 @@ public static class Permissions
     public const string MessagesUse = "messages.use";
     public const string MessagesGroups = "messages.groups";
     public const string MessagesManage = "messages.manage";
+    public const string DrawingsDeleteAll = "drawings.deleteall";
+    public const string FilesShare = "files.share";
+    public const string FilesArchive = "files.archive";
+    public const string ReportsSchedule = "reports.schedule";
+    public const string ReportsShare = "reports.share";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
     public static readonly IReadOnlyList<Definition> Catalog = new List<Definition>
     {
         new(UsersView, "People", "See users", "Open the user list and user records."),
-        new(UsersManage, "People", "Add and edit users", "Create users, change their details, roles and passwords."),
+        new(UsersManage, "People", "Add and edit users", "Create and invite users, change their details, roles and passwords."),
         new(UsersDelete, "People", "Delete users", "Remove a user record."),
         new(RolesManage, "People", "Manage roles and permissions", "Create, edit and delete roles and choose what each role can do."),
         new(AuditManage, "Admin", "Audit trail", "Turn the audit trail on or off and read it."),
@@ -76,17 +81,20 @@ public static class Permissions
         new(FilesEdit, "Files", "Rename and move", "Rename and move files and folders."),
         new(FilesDelete, "Files", "Delete files and folders", "Delete files, folders and everything inside them."),
         new(FilesRelease, "Files", "Release other people's check-outs", "Undo a check-out held by someone else."),
+        new(FilesShare, "Files", "Share files", "Make an expiring link to one file, and turn links off early."),
+        new(FilesArchive, "Files", "Archive and restore files", "Archive files (kept with every version, hidden from the Explorer and search) and restore them."),
         new(EngView, "Engineering", "See engineering", "Open the Part Master, drawings, revision history and work instructions, and download their files."),
         new(LinesManage, "Engineering", "Manage product lines", "Add, rename, reorder, leave out and show product lines."),
         new(PartsEdit, "Engineering", "Add, edit and import parts", "Add parts, edit them inline, import parts files and move parts between lines."),
         new(PartsDelete, "Engineering", "Delete parts", "Delete a part, or every part in a product line."),
         new(PartsLink, "Engineering", "Link drawings to parts", "Link, change and unlink a part's drawing, and run Link drawings / Link parts."),
         new(DrawingsAdd, "Engineering", "Add and import drawings", "Add drawings one at a time or import a folder of drawing files."),
-        new(DrawingsEdit, "Engineering", "Edit drawings", "Change a drawing's number, title and line, add redline markups, and check drawings out."),
+        new(DrawingsEdit, "Engineering", "Edit drawings", "Change a drawing's number, title and line, move drawings between folders, add redline markups, and check drawings out."),
         new(DrawingsRevise, "Engineering", "Revise and release drawings", "Add a revision with its file and set revisions released or superseded."),
         new(DrawingsDelete, "Engineering", "Delete drawings", "Delete a drawing with every revision and markup."),
+        new(DrawingsDeleteAll, "Engineering", "Delete all drawings in a line or folder", "Delete every drawing in a product line or drawing folder at once, after typing a confirmation."),
         new(WiEdit, "Engineering", "Create and revise work instructions", "Add work instructions, revise them, submit them for approval, archive and restore."),
-        new(WiApprove, "Engineering", "Approve work instructions", "Approve (sign) or reject a work instruction in review."),
+        new(WiApprove, "Engineering", "Approve work instructions", "Approve a work instruction in review with an electronic signature (password and typed name), or reject it."),
         new(WiDelete, "Engineering", "Delete work instructions", "Delete a work instruction with every revision."),
         new(WoView, "Work orders", "See work orders and the Shop Floor", "Open the Shop Floor board and work orders, print travelers, and open their drawings, work instructions and forms."),
         new(WoCreate, "Work orders", "Create work orders", "Make new work orders and duplicate existing ones."),
@@ -114,6 +122,8 @@ public static class Permissions
         new(ReportsView, "Reports", "See monthly, time and work order reports", "Open monthly, time and work order reports, print them and export them to Excel or PDF."),
         new(ReportsEdit, "Reports", "Create and edit monthly, time and work order reports", "Make these reports, change their period, filters, sections and notes, and cancel or reopen them."),
         new(ReportsDelete, "Reports", "Delete monthly, time and work order reports", "Delete a monthly, time or work order report."),
+        new(ReportsSchedule, "Reports", "Schedule reports", "Set a monthly, time or work order report to run by itself and choose who gets it."),
+        new(ReportsShare, "Reports", "Share reports", "Make an expiring link to one monthly, time or work order report, and turn links off early."),
         new(MessagesUse, "Messages", "Use messages", "Send and read direct messages, take part in groups you're added to, react, and send and download files."),
         new(MessagesGroups, "Messages", "Start and manage groups", "Start group conversations, rename any group you're in, and add or remove its members."),
         new(MessagesManage, "Messages", "Remove other people's messages", "Delete anyone's message in a conversation you're in (recorded in the audit trail)."),

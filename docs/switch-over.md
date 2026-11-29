@@ -1,6 +1,6 @@
 # Switch-over plan (Weeks 21–22): prepared locally, not run
 
-Status on 11/28/2026: **prepared only.** Nothing has been deployed or pushed. Render, the live QualGuard IQ service,
+Status on 11/29/2026: **prepared only.** Nothing has been deployed or pushed. Render, the live QualGuard IQ service,
 its database and its R2 bucket were not touched. Every step below that changes something outside this repository
 waits for Shawn's go.
 
@@ -11,7 +11,8 @@ waits for Shawn's go.
 - Latest result: `docs/parity-check.md` (also shown on **Admin › Switch-over**).
 - Actions marked **screen** exist only in the browser (Print, Save as PDF, drag and drop, full-window views, scanning)
   and are checked by hand.
-- Actions marked **not built** need Shawn's call: build them before switch-over, or switch over without them.
+- The 9 actions that were **not built** were built on 11/29/2026 at Shawn's go (drawing folders and delete all, WI
+  signatures, file share, archive and restore, report schedules, CSV and share, invites). Latest: 86 passed, 0 failed, 0 not built.
 
 ## 2. Readiness checks (Admin › Switch-over)
 Live, read-only checks on the running copy: running mode, database schema, file storage (R2), public address,
@@ -66,9 +67,11 @@ at the files already in R2 (read-only) rather than copy them. Check the bucket's
 | `DocumentServer__AppUrl` | The address people open (qms-guard.com, later) |
 | `DocumentServer__Url`, `DocumentServer__JwtSecret` | After the Oracle server exists (ONLYOFFICE, not before Monday) |
 | `Assistant__ApiKey` | Optional; Ask stays off without it |
+| `App__PublicUrl` | The address people open, used in invite and share links |
+| `Email__Host`, `Email__Port`, `Email__UseSsl`, `Email__UserName`, `Email__Password`, `Email__From`, `Email__FromName` | Optional and free: the shop's own SMTP server. Without it invites give a link to copy and scheduled reports are saved on the report |
 
 ## 6. What's needed from Shawn
-1. Go or no-go on the **not built** parity items (list on Admin › Switch-over).
+1. Optional: the shop's SMTP details (host, port, user, password, from address) if invites and scheduled reports should be emailed. Without them both still work: link to copy, report saved to download.
 2. Monday with engineering: the record layouts and header differences, which QualGuard and Sequfloh columns move, and the product-line column.
 3. A switch-over date and freeze window.
 4. Approval, on that day, for the read-only exports and for each Render change in section 4.

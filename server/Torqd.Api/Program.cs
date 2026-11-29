@@ -21,6 +21,11 @@ builder.Services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
 builder.Services.Configure<DocumentServerOptions>(builder.Configuration.GetSection("DocumentServer"));
 builder.Services.Configure<AssistantOptions>(builder.Configuration.GetSection("Assistant"));
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
+builder.Services.Configure<AppOptions>(builder.Configuration.GetSection("App"));
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+if (builder.Configuration.GetValue("Reports:SchedulerEnabled", true) && !builder.Environment.IsEnvironment("Testing"))
+    builder.Services.AddHostedService<Torqd.Api.Reports.ReportScheduler>();
 if (string.Equals(builder.Configuration["Storage:Provider"], "S3", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<IFileStore, S3FileStore>();
 else
@@ -97,6 +102,8 @@ Torqd.Api.Projects.ChargebackEndpoints.MapChargebacks(app);
 Torqd.Api.Reports.ReportEndpoints.MapReports(app);
 Torqd.Api.Messages.MessageEndpoints.MapMessages(app);
 Torqd.Api.Switchover.SwitchoverEndpoints.MapSwitchover(app);
+Torqd.Api.Sharing.ShareEndpoints.MapSharing(app);
+Torqd.Api.Endpoints.InviteEndpoints.MapInvites(app);
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 

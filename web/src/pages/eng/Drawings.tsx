@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import { Link, useNavigate } from "react-router-dom";
 import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import type { DrawingRow, Line } from "../../lib/eng";
+import type { DrawingFolder, DrawingRow, Line } from "../../lib/eng";
 import { numberFromFileName, REV_STATUSES, statusTone } from "../../lib/eng";
 import { fromDrop, fromInput, type Picked } from "../../lib/files";
 import { PrintButton } from "../../components/RecordBar";
@@ -16,6 +16,12 @@ export function Drawings() {
   const [rows, setRows] = useState<DrawingRow[] | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [lineId, setLineId] = useState("");
+  const [folderId, setFolderId] = useState("");
+  const [folders, setFolders] = useState<DrawingFolder[]>([]);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [moving, setMoving] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<Picked[] | null>(null);
@@ -24,8 +30,16 @@ export function Drawings() {
   const filesInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
 
-  const load = useCallback(() => api<DrawingRow[]>(`/api/eng/drawings?q=${encodeURIComponent(q)}${lineId ? `&lineId=${lineId}` : ""}`).then(setRows).catch((e) => setError(e.message)), [q, lineId]);
+  const loadFolders = useCallback(() => api<DrawingFolder[]>("/api/eng/drawings/folders").then(setFolders).catch(() => undefined), []);
+  const load = useCallback(() => {
+    const f = folderId === "none" ? "&unfiled=true" : folderId ? `&folderId=${folderId}` : "";
+    return api<DrawingRow[]>(`/api/eng/drawings?q=${encodeURIComponent(q)}${lineId ? `&lineId=${lineId}` : ""}${f}`).then((r) => { setRows(r); setSel((s) => new Set([...s].filter((id) => r.some((x) => x.id === id)))); }).catch((e) => setError(e.message));
+  }, [q, lineId, folderId]);
+  const reload = () => { load(); loadFolders(); };
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
+  useEffect(() => { loadFolders(); }, [loadFolders]);
+  const canMove = can("drawings.edit");
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   useEffect(() => { api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, []);
 
   const onDrop = async (e: DragEvent) => {
@@ -50,8 +64,16 @@ export function Drawings() {
           <option value="">All product lines</option>
           {lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
+        <select value={folderId} onChange={(e) => setFolderId(e.target.value)} aria-label="Drawing folder">
+          <option value="">All folders</option>
+          <option value="none">Not in a folder</option>
+          {folders.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.drawings})</option>)}
+        </select>
+        {canMove && <button className="btn ghost" onClick={() => setManaging(true)}>Folders</button>}
         <span className="spacer" />
+        {canMove && sel.size > 0 && <button className="btn primary" onClick={() => setMoving(true)}>Move {sel.size} to folder…</button>}
         {can("parts.link") && <button className="btn" onClick={() => setLinking(true)}>Link parts</button>}
+        {can("drawings.deleteall") && <button className="btn ghost danger-text" onClick={() => setDeletingAll(true)}>Delete all…</button>}
         <span className="count">{rows?.length ?? 0} drawings</span>
         <PrintButton />
       </div>
@@ -60,13 +82,15 @@ export function Drawings() {
         onDragLeave={() => setDropping(false)} onDrop={onDrop}>
         {rows && rows.length > 0 && (
           <table className="grid-table">
-            <thead><tr><th>Drawing number</th><th>Title</th><th>Product line</th><th>Rev</th><th>Status</th><th>File</th><th className="num">Parts</th><th>Check-out</th></tr></thead>
+            <thead><tr>{canMove && <th className="no-print"><input type="checkbox" aria-label="Pick all" checked={rows.length > 0 && rows.every((d) => sel.has(d.id))} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((d) => d.id)) : new Set())} /></th>}<th>Drawing number</th><th>Title</th><th>Product line</th><th>Folder</th><th>Rev</th><th>Status</th><th>File</th><th className="num">Parts</th><th>Check-out</th></tr></thead>
             <tbody>
               {rows.map((d) => (
-                <tr key={d.id} onClick={() => navigate(`/engineering/drawings/${d.id}`)}>
+                <tr key={d.id} className={sel.has(d.id) ? "picked" : ""} onClick={() => navigate(`/engineering/drawings/${d.id}`)}>
+                  {canMove && <td className="no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Pick ${d.drawingNumber}`} checked={sel.has(d.id)} onChange={() => toggle(d.id)} /></td>}
                   <td className="strong mono"><Link to={`/engineering/drawings/${d.id}`}>{d.drawingNumber}</Link></td>
                   <td>{d.title}</td>
                   <td>{d.lineName ?? <span className="muted">—</span>}</td>
+                  <td>{d.folderName ?? <span className="muted">—</span>}</td>
                   <td className="mono">{d.revision || <span className="muted">none</span>}</td>
                   <td><span className={`stat t-${statusTone(d.status)}`}>{d.status}</span></td>
                   <td className="mono small">{d.fileName}</td>
@@ -84,6 +108,9 @@ export function Drawings() {
       </div>
       {picked && <DrawingImport items={picked} lines={lines} onClose={() => setPicked(null)} onSaved={load} />}
       {linking && <LinkByNumber title="Link parts to drawings" scope={{}} onClose={() => setLinking(false)} onSaved={load} />}
+      {moving && <MoveToFolder ids={[...sel]} folders={folders} onClose={() => setMoving(false)} onSaved={() => { setMoving(false); setSel(new Set()); reload(); }} />}
+      {managing && <ManageFolders folders={folders} onClose={() => setManaging(false)} onChanged={reload} />}
+      {deletingAll && <DeleteAllDrawings lines={lines} folders={folders} lineId={lineId} folderId={folderId === "none" ? "" : folderId} onClose={() => setDeletingAll(false)} onDone={reload} />}
     </EngFrame>
   );
 }
@@ -148,6 +175,107 @@ function DrawingImport({ items, lines, onClose, onSaved }: { items: Picked[]; li
             </tr>))}</tbody>
         </table>
       </div>
+    </Modal>
+  );
+}
+
+/** Move picked drawings into a folder. Drawing numbers, revisions and files stay exactly as they are. */
+export function MoveToFolder({ ids, folders, current, onClose, onSaved }: { ids: string[]; folders: DrawingFolder[]; current?: string | null; onClose: () => void; onSaved: () => void }) {
+  const [target, setTarget] = useState(current ?? "");
+  const [newName, setNewName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const move = async () => {
+    setBusy(true);
+    try {
+      let folderId: string | null = target === "new" ? null : target || null;
+      if (target === "new") folderId = (await api<{ id: string }>("/api/eng/drawings/folders", { method: "POST", body: { name: newName } })).id;
+      await api("/api/eng/drawings/move", { method: "POST", body: { drawingIds: ids, folderId } });
+      onSaved();
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <Modal title={`Move ${ids.length} drawing${ids.length === 1 ? "" : "s"} to a folder`} onClose={onClose}
+      actions={<button className="rb primary" disabled={busy || (target === "new" && !newName.trim())} onClick={move}>{busy ? "Moving…" : "Move"}</button>}>
+      {error && <div className="error">{error}</div>}
+      <label>Folder<select value={target} onChange={(e) => setTarget(e.target.value)}>
+        <option value="">No folder</option>
+        {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        <option value="new">+ New folder…</option>
+      </select></label>
+      {target === "new" && <label>New folder name <small>saved exactly as typed</small><input value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} /></label>}
+      <p className="hint">Only the folder changes. Drawing numbers, revisions, files and part links stay as they are.</p>
+    </Modal>
+  );
+}
+
+function ManageFolders({ folders, onClose, onChanged }: { folders: DrawingFolder[]; onClose: () => void; onChanged: () => void }) {
+  const [name, setName] = useState("");
+  const [edit, setEdit] = useState<{ id: string; name: string } | null>(null);
+  const [error, setError] = useState("");
+  const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); onChanged(); } catch (e) { setError((e as Error).message); } };
+  return (
+    <Modal title="Drawing folders" onClose={onClose}>
+      {error && <div className="error">{error}</div>}
+      <div className="inline-add"><input placeholder="New folder name" value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn primary" disabled={!name.trim()} onClick={() => act(async () => { await api("/api/eng/drawings/folders", { method: "POST", body: { name } }); setName(""); })}>Add</button></div>
+      <ul className="folder-list">{folders.map((f) => (
+        <li key={f.id}>
+          {edit?.id === f.id ? <input value={edit.name} autoFocus onChange={(e) => setEdit({ ...edit, name: e.target.value })} /> : <b>{f.name}</b>}
+          <span className="muted small">{f.drawings} drawing{f.drawings === 1 ? "" : "s"}</span>
+          {edit?.id === f.id
+            ? <button className="btn" onClick={() => act(async () => { await api(`/api/eng/drawings/folders/${f.id}`, { method: "PUT", body: { name: edit.name } }); setEdit(null); })}>Save</button>
+            : <button className="btn ghost" onClick={() => setEdit({ id: f.id, name: f.name })}>Rename</button>}
+          <button className="btn ghost danger-text" disabled={f.drawings > 0} title={f.drawings > 0 ? "Move its drawings out first." : undefined} onClick={() => act(() => api(`/api/eng/drawings/folders/${f.id}`, { method: "DELETE" }))}>Delete</button>
+        </li>))}
+        {folders.length === 0 && <li className="muted">No drawing folders yet.</li>}
+      </ul>
+    </Modal>
+  );
+}
+
+type DeletePreview = { drawings: number; revisions: number; partLinks: number; checkedOut: number; workOrders: number };
+
+/** Delete all: pick a product line or folder, see what goes, then type the exact count. */
+function DeleteAllDrawings({ lines, folders, lineId, folderId, onClose, onDone }: { lines: Line[]; folders: DrawingFolder[]; lineId: string; folderId: string; onClose: () => void; onDone: () => void }) {
+  const [scope, setScope] = useState(folderId ? `f:${folderId}` : lineId ? `l:${lineId}` : "");
+  const [preview, setPreview] = useState<DeletePreview | null>(null);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState("");
+  const [done, setDone] = useState<number | null>(null);
+  const body = () => (scope.startsWith("f:") ? { folderId: scope.slice(2) } : { lineId: scope.slice(2) });
+  useEffect(() => {
+    setPreview(null); setTyped("");
+    if (scope) api<DeletePreview>("/api/eng/drawings/delete-all/preview", { method: "POST", body: body() }).then(setPreview).catch((e) => setError(e.message));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope]);
+  const go = async () => {
+    try { const r = await api<{ deleted: number }>("/api/eng/drawings/delete-all", { method: "POST", body: { ...body(), confirm: typed } }); setDone(r.deleted); onDone(); }
+    catch (e) { setError((e as Error).message); }
+  };
+  if (done !== null) return <Modal title={`Deleted ${done} drawings`} onClose={onClose}><p>They're gone, with their revisions and markups. Other drawings weren't touched.</p></Modal>;
+  return (
+    <Modal title="Delete all drawings in…" onClose={onClose}
+      actions={<button className="rb danger solid" disabled={!preview || preview.drawings === 0 || preview.checkedOut > 0 || typed.trim() !== String(preview.drawings)} onClick={go}>Delete {preview?.drawings ?? ""} drawings</button>}>
+      {error && <div className="error">{error}</div>}
+      <label>Which drawings<select value={scope} onChange={(e) => setScope(e.target.value)}>
+        <option value="">Pick a product line or folder…</option>
+        <optgroup label="Product line">{lines.map((l) => <option key={l.id} value={`l:${l.id}`}>{l.name}</option>)}</optgroup>
+        <optgroup label="Drawing folder">{folders.map((f) => <option key={f.id} value={`f:${f.id}`}>{f.name}</option>)}</optgroup>
+      </select></label>
+      {preview && (
+        <>
+          <ul className="del-preview">
+            <li><b className="mono">{preview.drawings}</b> drawings, with <b className="mono">{preview.revisions}</b> revisions and their files</li>
+            <li><b className="mono">{preview.partLinks}</b> part links are removed (the parts stay)</li>
+            <li><b className="mono">{preview.workOrders}</b> work orders keep the drawing number and revision they recorded</li>
+            {preview.checkedOut > 0 && <li className="danger-text"><b className="mono">{preview.checkedOut}</b> are checked out. Check them in first.</li>}
+          </ul>
+          {preview.drawings > 0 && <label>Type <b className="mono">{preview.drawings}</b> to confirm<input className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} /></label>}
+          <p className="hint">This can't be undone. No other drawing's name, number or revision is changed.</p>
+        </>
+      )}
     </Modal>
   );
 }

@@ -34,10 +34,12 @@ export function Explorer() {
   const title = data?.folder?.name ?? "Files";
   useTabTitle(data ? title : undefined);
 
+  const [archived, setArchived] = useState(false);
   const load = useCallback(() => {
-    const q = folderId ? `?folderId=${folderId}` : "";
-    return api<Browse>(`/api/files/browse${q}`).then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message));
-  }, [folderId]);
+    const q = new URLSearchParams({ ...(folderId && { folderId }), ...(archived && { archived: "true" }) }).toString();
+    return api<Browse>(`/api/files/browse${q ? `?${q}` : ""}`).then((d) => { setData(archived ? { ...d, folders: [] } : d); setError(""); }).catch((e) => setError(e.message));
+  }, [folderId, archived]);
+  useEffect(() => { setArchived(false); }, [folderId]);
   useEffect(() => { setData(null); setEditing(false); setResults(null); load(); }, [load]);
 
   const send = async (items: Picked[], mode: "new" | "version", into: string | null = folderId) => {
@@ -170,8 +172,11 @@ export function Explorer() {
           {can("files.upload") && <button className="btn" onClick={() => setNewFolder("")}>+ New folder</button>}
           {can("files.upload") && <button className="btn" onClick={() => zipInput.current?.click()}>Import zip</button>}
           <a className="btn" href={`/api/files/export${folderId ? `?folderId=${folderId}` : ""}`}>Export {folderId ? "folder" : "all"} as zip</a>
+          {(archived || !!data?.archivedHere) && (
+            <button className={`btn ${archived ? "dark" : "ghost"}`} onClick={() => setArchived(!archived)}>{archived ? "← Back to files" : `Archived here · ${data?.archivedHere}`}</button>
+          )}
           <span className="spacer" />
-          <span className="count">{total} {total === 1 ? "item" : "items"}</span>
+          <span className="count">{archived ? "Archived: " : ""}{total} {total === 1 ? "item" : "items"}</span>
           <PrintButton />
         </div>
 
@@ -223,7 +228,7 @@ export function Explorer() {
                       <td className="num mono nowrap">{fmtSize(f.size)}</td>
                       <td className="num mono">v{f.version}</td>
                       <td className="nowrap">{fmtDate(f.updatedAt)}{f.updatedByName && <small className="by"> · {f.updatedByName}</small>}</td>
-                      <td>{f.checkedOutByName ? <span className="lock">Out · {f.checkedOutByName}</span> : <span className="state ok">In</span>}</td>
+                      <td>{f.archivedAt ? <span className="lock">Archived · {f.archivedByName}</span> : f.checkedOutByName ? <span className="lock">Out · {f.checkedOutByName}</span> : <span className="state ok">In</span>}</td>
                     </tr>
                   );
                 })}

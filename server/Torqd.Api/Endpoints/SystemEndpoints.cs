@@ -96,7 +96,7 @@ public static class SystemEndpoints
                     .OrderBy(f => f.NameKey).Take(20).ToListAsync();
                 results.AddRange(folders.Select(f => new SearchHit("folder", f.Name, "Folder", $"/files/folder/{f.Id}",
                     string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
-                var found = await db.Files.AsNoTracking().Where(f => f.Scope == FileScope.Files && EF.Functions.ILike(f.Name, like, "\\"))
+                var found = await db.Files.AsNoTracking().Where(f => f.Scope == FileScope.Files && f.ArchivedAt == null && EF.Functions.ILike(f.Name, like, "\\"))
                     .OrderBy(f => f.NameKey).Take(30).ToListAsync();
                 results.AddRange(found.Select(f => new SearchHit("file", f.Name, $"Version {f.CurrentVersion}", $"/files/file/{f.Id}",
                     string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));

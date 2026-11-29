@@ -19,7 +19,7 @@ public static class FileEndpoints
         var g = app.MapGroup("/api/files");
 
         // ---------- Browse ----------
-        g.MapGet("/browse", async (Guid? folderId, TorqdDb db, FileService files) =>
+        g.MapGet("/browse", async (Guid? folderId, bool? archived, TorqdDb db, FileService files) =>
         {
             Folder? folder = null;
             if (folderId is { } fid && (folder = await db.Folders.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fid)) is null) return Results.NotFound();
@@ -27,9 +27,12 @@ public static class FileEndpoints
                 .Select(f => new
                 {
                     f.Id, f.Name, f.UpdatedAt,
-                    items = db.Folders.Count(c => c.ParentId == f.Id) + db.Files.Count(c => c.FolderId == f.Id && c.Scope == FileScope.Files),
+                    items = db.Folders.Count(c => c.ParentId == f.Id) + db.Files.Count(c => c.FolderId == f.Id && c.Scope == FileScope.Files && c.ArchivedAt == null),
                 }).ToListAsync();
-            var list = await db.Files.AsNoTracking().Where(f => f.FolderId == folderId && f.Scope == FileScope.Files).OrderBy(f => f.NameKey).ToListAsync();
+            // Archived files are left out unless asked for; then only the archived ones in this folder are listed.
+            var showArchived = archived == true;
+            var list = await db.Files.AsNoTracking().Where(f => f.FolderId == folderId && f.Scope == FileScope.Files && (showArchived ? f.ArchivedAt != null : f.ArchivedAt == null)).OrderBy(f => f.NameKey).ToListAsync();
+            var archivedHere = await db.Files.CountAsync(f => f.FolderId == folderId && f.Scope == FileScope.Files && f.ArchivedAt != null);
             var trail = await files.BreadcrumbAsync(folderId);
             return Results.Ok(new
             {
@@ -37,6 +40,7 @@ public static class FileEndpoints
                 breadcrumb = trail.Select(f => new { f.Id, f.Name }),
                 folders,
                 files = list.Select(FileDto),
+                archivedHere,
             });
         }).RequireAny(Permissions.FilesView);
 
@@ -180,7 +184,7 @@ public static class FileEndpoints
             {
                 async Task AddFolder(Guid? id, string prefix)
                 {
-                    var list = await db.Files.AsNoTracking().Where(f => f.FolderId == id && f.Scope == FileScope.Files).ToListAsync(ct);
+                    var list = await db.Files.AsNoTracking().Where(f => f.FolderId == id && f.Scope == FileScope.Files && f.ArchivedAt == null).ToListAsync(ct);
                     foreach (var f in list)
                     {
                         var v = await db.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == f.Id && x.Number == f.CurrentVersion, ct);
@@ -246,6 +250,32 @@ public static class FileEndpoints
             return Results.NoContent();
         }).RequireAny(Permissions.FilesDelete);
 
+        // ---------- Archive and restore: kept with every version, hidden from the Explorer, search and folder exports ----------
+        g.MapPost("/{id:guid}/archive", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var f = await db.Files.FirstOrDefaultAsync(x => x.Scope == FileScope.Files && x.Id == id);
+            if (f is null) return Results.NotFound();
+            if (f.ArchivedAt is not null) return Validate.Problem("This file is already archived.", 409);
+            if (f.CheckedOutById is not null) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}. Check it in first.", 409);
+            var me = await current.GetAsync();
+            f.ArchivedAt = DateTime.UtcNow; f.ArchivedByName = me?.DisplayName;
+            // Share links stop working while a file is archived.
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("archive", "file", id.ToString(), $"Archived {f.Name}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.FilesArchive);
+
+        g.MapPost("/{id:guid}/restore", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        {
+            var f = await db.Files.FirstOrDefaultAsync(x => x.Scope == FileScope.Files && x.Id == id);
+            if (f is null) return Results.NotFound();
+            if (f.ArchivedAt is null) return Validate.Problem("This file isn't archived.", 409);
+            f.ArchivedAt = null; f.ArchivedByName = null;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("restore", "file", id.ToString(), $"Restored {f.Name}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.FilesArchive);
+
         // ---------- Versions and check-out ----------
         g.MapPost("/{id:guid}/versions", async (Guid id, HttpRequest request, TorqdDb db, FileService files, CurrentUser current, CancellationToken ct) =>
         {
@@ -256,6 +286,7 @@ public static class FileEndpoints
             var up = form.Files.GetFile("file");
             if (up is null) return Validate.Problem("Choose a file.");
             await using var s = up.OpenReadStream();
+            if (f.ArchivedAt is not null) return Validate.Problem("Restore the file before adding a version.", 409);
             var r = await files.AddVersionAsync(f, s, await ActorAsync(current), form["note"], ct);
             return r.Outcome == "versioned" ? Results.Ok(new { version = f.CurrentVersion }) : Validate.Problem(r.Message!, 409);
         }).RequireAny(Permissions.FilesUpload);
@@ -265,6 +296,7 @@ public static class FileEndpoints
             var f = await db.Files.FirstOrDefaultAsync(x => x.Scope == FileScope.Files && x.Id == id);
             if (f is null) return Results.NotFound();
             var me = (await current.GetAsync())!;
+            if (f.ArchivedAt is not null) return Validate.Problem("Restore the file before checking it out.", 409);
             if (f.CheckedOutById is { } h) return h == me.Id ? Results.Ok() : Validate.Problem($"Already checked out by {f.CheckedOutByName}.", 409);
             f.CheckedOutById = me.Id;
             f.CheckedOutByName = me.DisplayName;
@@ -384,5 +416,6 @@ public static class FileEndpoints
     {
         f.Id, f.FolderId, f.Name, f.ContentType, f.Size, version = f.CurrentVersion, f.CheckedOutById, f.CheckedOutByName, f.CheckedOutAt,
         f.CreatedAt, f.CreatedByName, f.UpdatedAt, f.UpdatedByName, extension = FileNames.Extension(f.Name), inline = FileNames.Inline(f.Name),
+        f.ArchivedAt, f.ArchivedByName,
     };
 }

@@ -27,7 +27,7 @@ opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
 
 class Fail(Exception): pass
 
-def call(method, path, body=None, form=None, raw=False):
+def call(method, path, body=None, form=None, raw=False, op=None):
     headers = {"X-Torqd": "1"}; data = None
     if form is not None:
         b = uuid.uuid4().hex; parts = []
@@ -41,12 +41,16 @@ def call(method, path, body=None, form=None, raw=False):
         data = json.dumps(body).encode(); headers["Content-Type"] = "application/json"
     req = urllib.request.Request(args.base + path, data=data, method=method, headers=headers)
     try:
-        with opener.open(req) as r:
+        with (op or opener).open(req) as r:
             t = r.read()
             if raw: return t
             return json.loads(t) if t and r.headers.get_content_type() == "application/json" else t
     except urllib.error.HTTPError as e:
         raise Fail(f"{method} {path} -> {e.code} {e.read()[:160].decode(errors='replace')}")
+
+# A second browser with no sign-in: opens share and invite links the way someone outside would.
+outside = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+def token_of(link): return link.rstrip("/").split("/")[-1]
 
 results = []  # (record, action, status, detail)
 def check(record, action, fn):
@@ -171,12 +175,43 @@ if check("Admin", "Add product lines", line_new):
 R = "Drawings"
 check(R, "View (list)", lambda: f"{len(dl) if 'dl' in dir() else len(call('GET', '/api/eng/drawings'))} drawings")
 screen(R, "Import folder, View, Revise, Release, Supersede, Revision history, Print, Download, Delete", "Drawing record and Drawings import; check by hand")
-missing(R, "Move to folder", "Drawings aren't kept in folders in TORQ'D; they're listed by product line and number")
-missing(R, "Delete all", "Delete is one drawing at a time")
+def dwg_folder():
+    f = call("POST", "/api/eng/drawings/folders", {"name": f"{tag} drawings"}); ctx["dfolder"] = f["id"]
+    r = call("POST", "/api/eng/drawings/import", form=[("status", "Draft"), ("files", ("PARITY-DWG-1.pdf", b"%PDF-1.4 parity")), ("numbers", f"{tag} DWG-1"), ("revisions", "A"),
+                                                         ("files", ("PARITY-DWG-2.pdf", b"%PDF-1.4 parity")), ("numbers", f"{tag} DWG-2"), ("revisions", "B")])
+    made = [x for x in call("GET", "/api/eng/drawings?q=" + urllib.parse.quote(tag)) if x["drawingNumber"].startswith(tag)]
+    if len(made) != 2: raise Fail(f"import made {len(made)} drawings: {r}")
+    ctx["dwgs"] = made; return "folder made, 2 drawings imported"
+if check(R, "New drawing folder", dwg_folder):
+    DF = ctx["dfolder"]
+    def move():
+        call("POST", "/api/eng/drawings/move", {"drawingIds": [d["id"] for d in ctx["dwgs"]], "folderId": DF})
+        after = call("GET", f"/api/eng/drawings?folderId={DF}")
+        same = all(any(a["id"] == d["id"] and a["drawingNumber"] == d["drawingNumber"] and a["revision"] == d["revision"] and a["fileName"] == d["fileName"] for a in after) for d in ctx["dwgs"])
+        if not same: raise Fail("a number, revision or file name changed")
+        return f"{len(after)} moved; numbers, revisions and file names unchanged"
+    check(R, "Move to folder", move)
+    def delete_all():
+        pv = call("POST", "/api/eng/drawings/delete-all/preview", {"folderId": DF})
+        try: call("POST", "/api/eng/drawings/delete-all", {"folderId": DF, "confirm": "1"}); raise Exception("a wrong count was accepted")
+        except Fail: pass
+        r = call("POST", "/api/eng/drawings/delete-all", {"folderId": DF, "confirm": str(pv["drawings"])})
+        return f"preview {pv['drawings']} drawings / {pv['revisions']} revisions; wrong count refused; deleted {r['deleted']}"
+    check(R, "Delete all (preview, type the count)", delete_all)
+    cleanup.append(("DELETE", f"/api/eng/drawings/folders/{DF}"))
 R = "Work instructions and documents"
 check(R, "List", lambda: f"{len(call('GET', '/api/eng/wi'))} WIs")
 screen(R, "New, Edit, Revise, Submit, Approve, Reject, Archive, Restore, Print, Export, Delete", "WI record; check by hand")
-missing(R, "Sign approval", "Approve records who and when; there's no separate e-signature step")
+def wi_sign():
+    w = call("POST", "/api/eng/wi", form=[("number", f"{tag} WI"), ("title", "Parity check work instruction"), ("revision", "A"), ("file", ("Parity WI.pdf", b"%PDF-1.4 parity"))])
+    ctx["wi"] = w["id"]; cleanup.append(("DELETE", f"/api/eng/wi/{w['id']}"))
+    call("POST", f"/api/eng/wi/{w['id']}/submit")
+    try: call("POST", f"/api/eng/wi/{w['id']}/approve", {"password": password + "x", "signature": me["displayName"], "meaning": "Approved for release"}); raise Exception("a wrong password was accepted")
+    except Fail: pass
+    call("POST", f"/api/eng/wi/{w['id']}/approve", {"password": password, "signature": me["displayName"], "meaning": "Approved for release"})
+    d = call("GET", f"/api/eng/wi/{w['id']}")
+    return f"wrong password refused; signed \"{d['approvalSignature']}\" · {d['approvalMeaning']} · Rev {d['approvedRevision']}"
+check(R, "Sign approval (password, typed name, meaning)", wi_sign)
 
 # ---------- Forms ----------
 R = "Forms"
@@ -207,8 +242,29 @@ if check(R, "New folder", folder):
     check(R, "Import files and folders", lambda: str(call("POST", "/api/files/import", form=[("folderId", F), ("file", ("parity.zip", __import__('base64').b64decode('UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==')))]))[:80])
     cleanup.append(("DELETE", f"/api/files/folders/{F}"))
 screen(R, "Move (drag onto a folder)", "Explorer drag and drop")
-missing(R, "Share", "No outside sharing links; people open files inside TORQ'D with permissions")
-missing(R, "Archive, Restore", "Files are kept or deleted; there's no archive state for Explorer files")
+if "folder" in ctx:
+    F = ctx["folder"]
+    def share_file():
+        x = call("POST", "/api/files/upload", form=[("folderId", F), ("files", ("Parity Share Test.txt", b"parity share"))])["results"][0]
+        ctx["sfile"] = x["fileId"]
+        s = call("POST", "/api/shares", {"kind": "file", "targetId": x["fileId"], "days": 1, "signedInOnly": False, "note": tag})
+        body = call("GET", f"/api/share/{token_of(s['link'])}/download", raw=True, op=outside).decode()
+        call("DELETE", f"/api/shares/{s['share']['id']}")
+        try: call("GET", f"/api/share/{token_of(s['link'])}", op=outside); raise Exception("a turned-off link still opened")
+        except Fail: pass
+        return f"opened without signing in ({body!r}); turned off, then refused"
+    check(R, "Share (expiring link)", share_file)
+    def archive():
+        X = ctx["sfile"]
+        call("POST", f"/api/files/{X}/archive")
+        hidden = all(f["id"] != X for f in call("GET", f"/api/files/browse?folderId={F}")["files"])
+        listed = any(f["id"] == X for f in call("GET", f"/api/files/browse?folderId={F}&archived=true")["files"])
+        call("POST", f"/api/files/{X}/restore")
+        back = any(f["id"] == X for f in call("GET", f"/api/files/browse?folderId={F}")["files"])
+        if not (hidden and listed and back): raise Fail(f"hidden={hidden} archived-list={listed} restored={back}")
+        call("DELETE", f"/api/files/{X}")
+        return "archived (left out of the folder), listed under Archived, restored"
+    if "sfile" in ctx: check(R, "Archive, Restore", archive)
 
 # ---------- Time ----------
 R = "Time"
@@ -259,9 +315,32 @@ rl = reps if isinstance(reps, list) else reps.get("items", [])
 check(R, "Run (saved reports)", lambda: f"{len(rl)} saved reports")
 if rl: check(R, "Export Excel", lambda: f"{len(call('GET', '/api/reports/' + rl[0]['id'] + '/export', raw=True))} bytes")
 screen(R, "Print, Export PDF", "Report print view /view/report/:id")
-missing(R, "Schedule", "Deferred in Phase 7 (scheduled reports)")
-missing(R, "Export CSV", "Reports export Excel; CSV export is on work orders, time and parts")
-missing(R, "Share", "No outside share links; send the PDF or Excel in Messages")
+def own_report():
+    fl = call("GET", "/api/reports/filters")
+    now = datetime.datetime.utcnow(); start = datetime.datetime(now.year, now.month, 1)
+    r = call("POST", "/api/reports", {"kind": "monthly", "title": f"{tag} report", "periodStart": start.isoformat() + "Z", "periodEnd": now.isoformat() + "Z", "periodLabel": start.strftime("%B %Y"),
+        "timeZone": "America/New_York", "filterTypeId": None, "filterLineId": None, "filterProjectId": None, "filterUserId": None, "filterStatus": None, "notes": "", "sections": [x["key"] for x in fl["sections"]["monthly"] if x.get("on")]})
+    ctx["rep_own"] = r["id"]; cleanup.append(("DELETE", f"/api/reports/{r['id']}")); return f"{tag} report"
+if check(R, "New report for the check", own_report):
+    RP = ctx["rep_own"]
+    def csv():
+        b = call("GET", f"/api/reports/{RP}/export?format=csv", raw=True)
+        if not b.startswith(b"\xef\xbb\xbf"): raise Fail("no UTF-8 mark for Excel")
+        return f"{len(b)} bytes, {b.decode('utf-8-sig').count(chr(10))} lines"
+    check(R, "Export CSV", csv)
+    def share_rep():
+        s = call("POST", "/api/shares", {"kind": "report", "targetId": RP, "days": 1, "signedInOnly": False, "note": tag})
+        meta = call("GET", f"/api/share/{token_of(s['link'])}", op=outside)
+        x = call("GET", f"/api/share/{token_of(s['link'])}/download?format=xlsx", raw=True, op=outside)
+        call("DELETE", f"/api/shares/{s['share']['id']}")
+        return f"read-only view opened without signing in ({meta['report']['title']}); Excel {len(x)} bytes; link turned off"
+    check(R, "Share (expiring link)", share_rep)
+    def sched():
+        s = call("PUT", f"/api/reports/{RP}/schedule", {"frequency": "monthly", "dayOfWeek": None, "dayOfMonth": 1, "hour": 7, "period": "previous", "format": "csv", "recipients": [me["id"]], "isActive": True})
+        run = call("POST", f"/api/reports/{RP}/schedule/run-now")
+        call("DELETE", f"/api/reports/{RP}/schedule")
+        return f"{s['text']}; run now saved {run['fileName']} ({run['result']})"
+    check(R, "Schedule", sched)
 
 # ---------- Messages ----------
 R = "Messages"
@@ -294,7 +373,19 @@ if check(R, "Add user (Admin sets the first password)", user_new):
     check(R, "Edit and Disable users", lambda: call("PUT", f"/api/users/{u['id']}", {"displayName": u["displayName"], "email": u["email"], "isActive": False, "roleIds": [roles[0]["id"]] if roles else [], "password": None}) and "disabled")
     results.append((R, "Assign roles", results[-1][2], "same save as above"))
     cleanup.append(("DELETE", f"/api/users/{u['id']}"))
-missing(R, "Invite by email", "Admin adds the person and gives them their first password; there are no invite emails yet")
+def invite():
+    roles = call("GET", "/api/roles")
+    addr = f"parity.{datetime.datetime.now().strftime('%H%M%S')}@example.test"
+    r = call("POST", "/api/users/invites", {"displayName": f"{tag} invitee", "email": addr, "roleIds": [roles[0]["id"]], "days": 1})
+    t = token_of(r["link"])
+    who = call("GET", f"/api/invites/{t}", op=outside)
+    u = call("POST", f"/api/invites/{t}/accept", {"password": "parity-check-pass-1"}, op=outside)
+    cleanup.append(("DELETE", f"/api/users/{u['id']}"))
+    try: call("GET", f"/api/invites/{t}", op=outside); raise Exception("the link worked twice")
+    except Fail: pass
+    sent = "emailed" if r["emailed"] else ("email not set up, link to copy" if not r["emailConfigured"] else "email failed, link to copy")
+    return f"invite for {who['email']} ({sent}); accepted with their own password; link then refused"
+check(R, "Invite by email", invite)
 if std:
     t = std
     flip = lambda on: call("PUT", f"/api/wo-types/{t['id']}", {"name": t["name"], "prefix": t["prefix"], "kind": t["kind"], "color": t["color"], "isActive": on, "nextNumber": t["nextNumber"]})

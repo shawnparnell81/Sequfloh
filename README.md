@@ -141,6 +141,30 @@ Built to `docs/chargeback-rules.md` (Sequfloh's rules). There's no inventory, sh
   steps, rollback, the live settings and what's needed from Shawn. The data importer waits for Monday's review of record
   layouts with engineering. Nothing has been deployed or pushed.
 
+## Parity items built before switch-over (Shawn's go, 11/29/2026)
+The 9 actions the parity check listed as not built are now built. Last check: 86 passed, 0 failed, 14 checked on screen, 0 not built.
+- **Drawings › Move to folder**: flat drawing folders (new, rename, delete when empty), a folder filter, row tick boxes and
+  Move. Only the folder changes; drawing numbers, revisions, files and part links stay exactly as they are.
+- **Drawings › Delete all** (new permission `drawings.deleteall`): pick a product line or drawing folder, see a preview
+  (drawings, revisions, part links, work orders, anything checked out), then type the exact count. Refused while any is
+  checked out. Work orders keep the drawing number and revision they recorded. No other drawing is touched.
+- **Work instructions › Signature on approval**: the approver re-enters their password, types their name as their
+  signature and picks what it means. The signature, meaning, time and signed revision are kept; a new revision clears them.
+- **Files › Share** (`files.share`) and **Reports › Share** (`reports.share`): an expiring link (1–30 days), optionally
+  only for signed-in people, that can be turned off. A file link downloads the current version under its exact name; a
+  report link is read-only with Print, Excel and CSV. Only a fingerprint of the link is stored, so it's shown once.
+- **Files › Archive and Restore** (`files.archive`): an archived file keeps every version but is left out of the folder,
+  search and folder exports, and its share links stop. "Archived here" in Explorer lists them.
+- **Reports › Export CSV**: the same sections as the Excel file, MM/DD/YYYY dates, UTF-8 for Excel, formula-safe cells.
+- **Reports › Schedule** (`reports.schedule`): daily, weekly or monthly at a set hour in the report's time zone, covering
+  the period just finished or the saved period, as Excel or CSV. Each run is saved on the report to download, and
+  emailed to the chosen people when email is set up. Run now is there too. The in-app scheduler checks every minute.
+- **Admin › Users › Invite by email**: name, email, roles and how long the link works (1–30 days, once). With email set
+  up it's emailed; either way Admin gets the link to copy. The person picks their own password.
+- **Email is free and optional**: the shop's own SMTP server (`Email__*`). Without it nothing is sent, invites give a
+  link to copy and scheduled runs are kept on the report. No paid service and no new package (System.Net.Mail).
+- Existing roles don't get the five new permissions automatically; Admin ticks them in Roles.
+
 ## Run locally
 Requirements: .NET 10 SDK, Node 24, PostgreSQL 17.
 
@@ -163,7 +187,7 @@ For live frontend editing run `npm run dev` in `web` (http://localhost:5173, pro
 
 ## Tests
 ```bash
-dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in, projects, crew sessions, chargebacks and their totals, messages (access, files and versions, unread, groups), monthly, time and work order reports, date formats, switch-over checks
+dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in, projects, crew sessions, chargebacks and their totals, messages (access, files and versions, unread, groups), monthly, time and work order reports, date formats, switch-over checks, drawing folders and delete all, WI signatures, file archive and share links, report CSV, share and schedules, invites
 cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore, chargeback periods and cost preview, message and report helpers, shared date formatter
 ```
 API tests use `TORQD_TEST_DB` if set, otherwise `Host=localhost;Port=5544;Database=torqd_test;Username=torqd`.
@@ -182,6 +206,9 @@ The test database is wiped before each test.
 | `Files__MaxUploadMb`, `Files__MaxImportMb`, `Files__MaxImportEntries` | Upload and zip import limits |
 | `Assistant__Provider`, `Assistant__ApiKey`, `Assistant__DailyLimit` | Ask assistant; off while the key is empty |
 | `Auth__LoginAttemptsPerMinute` | Login attempts per IP per minute (default 10) |
+| `Email__Host`, `Email__Port` (587), `Email__UseSsl` (true), `Email__UserName`, `Email__Password`, `Email__From`, `Email__FromName` | Optional: the shop's own SMTP server for invites and scheduled reports. Off while `Email__Host` or `Email__From` is empty |
+| `App__PublicUrl` | Address put in invite and share links (default: the address the request came in on) |
+| `Reports__SchedulerEnabled` | Run scheduled reports in this app (default true) |
 
 ## Hosting
 `render.yaml` describes a free staging service (not deployed). Production stays on the existing hosting only when

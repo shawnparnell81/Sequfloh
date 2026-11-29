@@ -42,8 +42,9 @@ export type FileRec = {
   id: string; folderId: string | null; name: string; contentType: string; size: number; version: number;
   checkedOutById: string | null; checkedOutByName: string | null; checkedOutAt: string | null;
   createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null; extension: string; inline: boolean;
+  archivedAt?: string | null; archivedByName?: string | null;
 };
-export type Browse = { folder: { id: string; name: string; parentId: string | null } | null; breadcrumb: Crumb[]; folders: FolderRow[]; files: FileRec[] };
+export type Browse = { folder: { id: string; name: string; parentId: string | null } | null; breadcrumb: Crumb[]; folders: FolderRow[]; files: FileRec[]; archivedHere?: number };
 export type UploadResult = { path: string; outcome: "created" | "versioned" | "conflict" | "locked" | "invalid"; fileId?: string; message?: string };
 export type VersionRec = { number: number; size: number; uploadedAt: string; uploadedByName: string | null; note: string | null; sha256: string };
 export type FolderPath = { id: string; path: string };

@@ -4,6 +4,7 @@ import { api, upload, type Crumb, type FileRec, type FolderPath, type VersionRec
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { RecordBar } from "../../components/RecordBar";
+import { ShareDialog } from "../../components/ShareDialog";
 import { fmtDate } from "../admin/AdminFrame";
 import { editable, fmtSize, kindName, typeBadge } from "../../lib/files";
 import { Preview } from "./Preview";
@@ -26,6 +27,7 @@ export function FileRecord() {
   const [checkin, setCheckin] = useState<{ file: File | null; note: string } | null>(null);
   const [docServer, setDocServer] = useState<boolean | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const versionInput = useRef<HTMLInputElement>(null);
 
   useTabTitle(d?.file.name);
@@ -71,6 +73,7 @@ export function FileRecord() {
         {d.breadcrumb.map((c) => <span key={c.id}><i>/</i><Link to={`/files/folder/${c.id}`}>{c.name}</Link></span>)}
       </nav>
       {error && <div className="error">{error}</div>}
+      {f.archivedAt && <div className="banner cancel">Archived by {f.archivedByName} · {fmtDate(f.archivedAt)}. It's kept with every version but left out of the folder, search and folder exports until it's restored.</div>}
 
       <div className="file-layout">
         <article className={`record file-card print-area ${dragOver ? "drop" : ""}`}
@@ -79,7 +82,7 @@ export function FileRecord() {
           onDrop={(e) => { e.preventDefault(); setDragOver(false); newVersion(e.dataTransfer.files[0]); }}>
           <div className="record-head">
             <div>
-              <div className="record-kind"><span className={`ftype ${b.tone}`}>{b.label}</span> File · version {f.version}</div>
+              <div className="record-kind"><span className={`ftype ${b.tone}`}>{b.label}</span> File · version {f.version} {f.archivedAt && <span className="pstat s-cancelled">Archived</span>}</div>
               <h1 className="record-title file-name">{f.name}</h1>
             </div>
             <RecordBar editing={editing} saving={saving} canEdit={can("files.edit") && !lockedByOther} canDelete={can("files.delete") && !lockedByOther}
@@ -124,6 +127,10 @@ export function FileRecord() {
               <button className="btn ghost" onClick={() => act(() => api(`/api/files/${f.id}/undo-checkout`, { method: "POST" }))}>{mine ? "Undo check-out" : "Release check-out"}</button>
             )}
             {can("files.upload") && !lockedByOther && !mine && <button className="btn" onClick={() => versionInput.current?.click()}>Upload new version</button>}
+            {can("files.share") && !f.archivedAt && <button className="btn ghost" onClick={() => setSharing(true)}>Share</button>}
+            {can("files.archive") && !f.archivedAt && <button className="btn ghost" disabled={!!f.checkedOutById} title={f.checkedOutById ? "Check it in first." : undefined} onClick={() => act(() => api(`/api/files/${f.id}/archive`, { method: "POST" }))}>Archive</button>}
+            {can("files.archive") && f.archivedAt && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/restore`, { method: "POST" }))}>Restore</button>}
+            {sharing && <ShareDialog kind="file" targetId={f.id} name={f.name} onClose={() => setSharing(false)} />}
             <input ref={versionInput} type="file" hidden onChange={(e) => { newVersion(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
           {can("files.upload") && !lockedByOther && <div className="drop-hint no-print">Drop a file on this card to save it as the next version. The name stays {f.name}.</div>}

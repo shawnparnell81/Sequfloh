@@ -245,12 +245,17 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
 
         var editor = await UserWith(admin, "wi@example.test", "engineering.view", "wi.edit");
         Assert.Equal(HttpStatusCode.OK, (await editor.PostAsync($"/api/eng/wi/{id}/submit", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await editor.PostAsync($"/api/eng/wi/{id}/approve", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await editor.PostAsJsonAsync($"/api/eng/wi/{id}/approve", new { password = "test-password-2", signature = "Test wi@example.test" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/eng/wi/{id}/reject", new { reason = "" })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/eng/wi/{id}/approve", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await admin.PostAsJsonAsync($"/api/eng/wi/{id}/approve", new { password = "wrong-password", signature = "Test Admin" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/eng/wi/{id}/approve", new { password = "test-password-1", signature = "Someone Else" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/eng/wi/{id}/approve", new { password = "test-password-1", signature = "test admin", meaning = "Approved for release" })).StatusCode);
         var w = await Json(await admin.GetAsync($"/api/eng/wi/{id}"));
         Assert.Equal("Released", w.GetProperty("status").GetString());
         Assert.Equal("Test Admin", w.GetProperty("approvedByName").GetString());
+        Assert.Equal("test admin", w.GetProperty("approvalSignature").GetString());
+        Assert.Equal("Approved for release", w.GetProperty("approvalMeaning").GetString());
+        Assert.Equal("A", w.GetProperty("approvedRevision").GetString());
 
         var rev = new MultipartFormDataContent { { new StringContent("B"), "revision" }, { new ByteArrayContent(Text("wi b")), "file", "Test WI-001 B.docx" } };
         Assert.Equal(HttpStatusCode.OK, (await editor.PostAsync($"/api/eng/wi/{id}/revisions", rev)).StatusCode);

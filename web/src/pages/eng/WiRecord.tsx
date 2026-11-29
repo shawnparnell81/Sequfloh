@@ -9,6 +9,7 @@ import { fmtSize } from "../../lib/files";
 import { RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
+import { fmtDateTime } from "../../lib/dates";
 import { EngFrame } from "./EngFrame";
 
 export function WiRecord() {
@@ -22,6 +23,7 @@ export function WiRecord() {
   const [revising, setRevising] = useState(false);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [signing, setSigning] = useState(false);
   useTabTitle(w?.number);
   const load = useCallback(() => api<WiDetail>(`/api/eng/wi/${id}`).then(setW).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, [load]);
@@ -54,6 +56,7 @@ export function WiRecord() {
             <dt>Product line</dt><dd>{w.lineName ?? "—"}</dd>
             <dt>Current revision</dt><dd className="mono">{cur?.revision} · {cur?.fileName}</dd>
             <dt>Approval</dt><dd>{w.approvedAt ? <span className="sig">Approved by {w.approvedByName} · {fmtDate(w.approvedAt)}</span> : w.status === "In review" ? "Waiting for approval" : "Not approved"}</dd>
+            {w.approvedAt && w.approvalSignature && <><dt>Signature</dt><dd><div className="esig"><span className="esig-name">{w.approvalSignature}</span><span className="esig-meta">{w.approvalMeaning} · Rev <b className="mono">{w.approvedRevision}</b> · {fmtDateTime(w.approvedAt)} · password confirmed</span></div></dd></>}
             {w.rejectReason && <><dt>Rejected</dt><dd className="flag">{w.rejectedByName}: {w.rejectReason}</dd></>}
             <dt>Last change</dt><dd>{fmtDate(w.updatedAt)}{w.updatedByName && ` · ${w.updatedByName}`}</dd>
           </dl>
@@ -62,7 +65,7 @@ export function WiRecord() {
           {cur && <a className="btn primary" href={`/api/eng/wi/revisions/${cur.id}/file`}>Download</a>}
           {can("wi.edit") && w.status !== "Archived" && <button className="btn dark" onClick={() => setRevising(true)}>Revise</button>}
           {can("wi.edit") && w.status === "Draft" && <button className="btn" onClick={() => post("submit")}>Submit for approval</button>}
-          {can("wi.approve") && w.status === "In review" && <button className="btn approve" onClick={() => post("approve")}>Approve and sign</button>}
+          {can("wi.approve") && w.status === "In review" && <button className="btn approve" onClick={() => setSigning(true)}>Approve and sign</button>}
           {can("wi.approve") && w.status === "In review" && <button className="btn" onClick={() => setRejecting("")}>Reject</button>}
           {can("wi.edit") && w.status !== "Archived" && <button className="btn ghost" onClick={() => post("archive")}>Archive</button>}
           {can("wi.edit") && w.status === "Archived" && <button className="btn" onClick={() => post("restore")}>Restore</button>}
@@ -87,6 +90,7 @@ export function WiRecord() {
           <label>Reason<textarea rows={3} value={rejecting} onChange={(e) => setRejecting(e.target.value)} autoFocus /></label>
         </Modal>
       )}
+      {signing && <SignApproval w={w} onClose={() => setSigning(false)} onSigned={async () => { setSigning(false); await load(); }} />}
     </EngFrame>
   );
 }
@@ -112,6 +116,34 @@ function WiRevise({ id, onClose, onSaved }: { id: string; onClose: () => void; o
         <label>Note <small>optional</small><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
       <p className="muted">A new revision goes back to Draft and needs approval again.</p>
+    </Modal>
+  );
+}
+
+/** Electronic signature: password again, the approver's name typed as the signature, and what the signature means. */
+function SignApproval({ w, onClose, onSigned }: { w: WiDetail; onClose: () => void; onSigned: () => void }) {
+  const { state } = useAuth();
+  const myName = state.status === "signedIn" ? state.me.displayName : "";
+  const [password, setPassword] = useState("");
+  const [signature, setSignature] = useState("");
+  const [meaning, setMeaning] = useState("Approved for release");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const cur = w.revisions[0];
+  const sign = async () => {
+    setBusy(true);
+    try { await api(`/api/eng/wi/${w.id}/approve`, { method: "POST", body: { password, signature, meaning } }); onSigned(); }
+    catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  return (
+    <Modal title={`Approve and sign ${w.number} Rev ${cur?.revision ?? ""}`} onClose={onClose}
+      actions={<button className="rb primary" disabled={busy || !password || !signature.trim()} onClick={sign}>{busy ? "Signing…" : "Sign and approve"}</button>}>
+      {error && <div className="error">{error}</div>}
+      <p className="hint">Your signature is recorded with your name, the time, this revision and what it means. A new revision needs a new signature.</p>
+      <label>Meaning<select value={meaning} onChange={(e) => setMeaning(e.target.value)}>{["Approved for release", "Reviewed and approved", "Approved by quality"].map((m) => <option key={m}>{m}</option>)}</select></label>
+      <label>Type your full name to sign <small>{myName}</small><input value={signature} autoComplete="off" onChange={(e) => setSignature(e.target.value)} className="esig-in" /></label>
+      <label>Your password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
     </Modal>
   );
 }

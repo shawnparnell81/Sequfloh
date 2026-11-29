@@ -87,6 +87,9 @@ public class StoredFile
     public Guid? CheckedOutById { get; set; }
     public string? CheckedOutByName { get; set; }
     public DateTime? CheckedOutAt { get; set; }
+    /// <summary>Archived files are kept with all versions but left out of the Explorer and search until restored.</summary>
+    public DateTime? ArchivedAt { get; set; }
+    public string? ArchivedByName { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string? CreatedByName { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

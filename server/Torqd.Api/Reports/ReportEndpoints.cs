@@ -104,24 +104,27 @@ public static class ReportEndpoints
             return Results.Ok(new { id });
         }).RequireAny(Permissions.ReportsEdit);
 
-        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, Torqd.Api.Files.IFileStore store, AuditTrail audit) =>
         {
             var r = await db.SavedReports.FirstOrDefaultAsync(x => x.Id == id);
             if (r is null) return Results.NotFound();
+            var runKeys = await db.ReportRuns.Where(x => x.ReportId == id).Select(x => x.StorageKey).ToListAsync();
             db.SavedReports.Remove(r);
             await db.SaveChangesAsync();
+            foreach (var k in runKeys) { try { await store.DeleteAsync(k, default); } catch { /* the record is gone; a stray stored copy is harmless */ } }
             await audit.RecordAsync("delete", "report", id.ToString(), $"Deleted {ReportKind.Label(r.Kind)} {r.Seq} {r.Title}");
             return Results.NoContent();
         }).RequireAny(Permissions.ReportsDelete);
 
-        g.MapGet("/{id:guid}/export", async (Guid id, TorqdDb db) =>
+        g.MapGet("/{id:guid}/export", async (Guid id, string? format, TorqdDb db) =>
         {
             var r = await db.SavedReports.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (r is null) return Results.NotFound();
-            var d = await ReportBuilder.BuildAsync(db, r);
-            var names = await FilterNamesAsync(db, r);
-            return Results.File(Excel(r, d, names), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{ReportKind.Label(r.Kind)} {r.Seq} - {ProjectEndpoints.SafeName(r.Title)}.xlsx");
+            var (bytes, type, name) = await ExportAsync(db, r, format == "csv" ? "csv" : "xlsx");
+            return Results.File(bytes, type, name);
         }).RequireAny(Permissions.ReportsView);
+
+        ReportScheduleEndpoints.Map(g);
     }
 
     static void Apply(SavedReport r, ReportSave req)
@@ -161,14 +164,14 @@ public static class ReportEndpoints
         public string Text => string.Join(" · ", new[] { Type is null ? null : $"Type {Type}", Line is null ? null : $"Line {Line}", Project is null ? null : $"Project {Project}", Person is null ? null : $"Person {Person}", Status is null ? null : $"Status {Status}" }.Where(x => x is not null));
     }
 
-    static async Task<FilterNames> FilterNamesAsync(TorqdDb db, SavedReport r) => new(
+    internal static async Task<FilterNames> FilterNamesAsync(TorqdDb db, SavedReport r) => new(
         r.FilterTypeId is null ? null : await db.WorkOrderTypes.Where(x => x.Id == r.FilterTypeId).Select(x => x.Name).FirstOrDefaultAsync(),
         r.FilterLineId is null ? null : await db.ProductLines.Where(x => x.Id == r.FilterLineId).Select(x => x.Name).FirstOrDefaultAsync(),
         r.FilterProjectId is null ? null : await db.Projects.Where(x => x.Id == r.FilterProjectId).Select(x => x.Name).FirstOrDefaultAsync(),
         r.FilterUserId is null ? null : await db.Users.Where(x => x.Id == r.FilterUserId).Select(x => x.DisplayName).FirstOrDefaultAsync(),
         r.FilterStatus);
 
-    static async Task<object> DetailAsync(TorqdDb db, SavedReport r)
+    internal static async Task<object> DetailAsync(TorqdDb db, SavedReport r)
     {
         var d = await ReportBuilder.BuildAsync(db, r);
         var names = await FilterNamesAsync(db, r);
@@ -180,12 +183,13 @@ public static class ReportEndpoints
         };
     }
 
-    // ---------- Excel: one sheet per ticked section ----------
-    static byte[] Excel(SavedReport r, ReportData d, FilterNames names)
+    public record ReportTable(string Name, string[] Head, List<object?[]> Rows);
+
+    /// <summary>The ticked sections as tables: one Excel sheet each, or one block each in the CSV.</summary>
+    static List<ReportTable> Tables(SavedReport r, ReportData d, FilterNames names)
     {
         var on = r.Sections.Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
-        using var wb = new XLWorkbook();
-        var ws = wb.AddWorksheet("Report");
+        var list = new List<ReportTable>();
         var rows = new List<object?[]>
         {
             new object?[] { "Report", $"{ReportKind.Label(r.Kind)} {r.Seq}" }, new object?[] { "Title", r.Title }, new object?[] { "Period", r.PeriodLabel },
@@ -194,14 +198,9 @@ public static class ReportEndpoints
         if (r.Status == ChargebackStatus.Cancelled) rows.Add(new object?[] { "Cancelled", $"{r.CancelledByName}: {r.CancelReason}" });
         if (on.Contains("summary")) foreach (var k in d.Summary) rows.Add(new object?[] { k.Label, k.Value });
         if (on.Contains("notes") && r.Notes is not null) rows.Add(new object?[] { "Notes", r.Notes });
-        ProjectEndpoints.Table(ws, ["Item", "Value"], rows);
+        list.Add(new("Report", ["Item", "Value"], rows));
 
-        void Sheet(string key, string name, string[] head, IEnumerable<object?[]> data)
-        {
-            if (!on.Contains(key)) return;
-            var s = wb.AddWorksheet(name);
-            ProjectEndpoints.Table(s, head, data);
-        }
+        void Sheet(string key, string name, string[] head, IEnumerable<object?[]> data) { if (on.Contains(key)) list.Add(new(name, head, data.ToList())); }
         var groupHead = new[] { "Group", "Orders", "Opened", "Closed", "Cancelled", "People hours", "Crew hours", "Total hours" };
         object?[] G(GroupRow x) => [x.Label, x.Orders, x.Opened, x.Closed, x.Cancelled, x.People, x.Crew, x.Total];
         var orderHead = new[] { "Number", "Type", "Description", "Part", "Product line", "Project", "Status now", "Created", "Closed", "Closed by", "Cancelled", "People hours", "Crew hours", "Total hours" };
@@ -212,7 +211,7 @@ public static class ReportEndpoints
         Sheet("projects", "Projects", ["Project", "Status", "Orders worked", "People hours", "Crew hours", "Total hours", "Opened this month", "Closed this month"],
             d.Projects.Select(p => new object?[] { p.Name, p.Status, p.Orders, p.People, p.Crew, p.Total, p.OpenedIn, p.ClosedIn }));
         Sheet("people", "People", ["Person", "Entries", "Hours", "First", "Last"], d.People.Select(p => new object?[] { p.Person, p.Entries, p.Hours, p.First, p.Last }));
-        Sheet("days", "Days", ["Day", "Weekday", "Entries", "People hours", "Crew hours", "Total hours"], d.Days.Select(x => new object?[] { Services.DateFormats.ParseDayKey(x.Label), x.Sub, x.Entries, x.People, x.Crew, x.Total }));
+        Sheet("days", "Days", ["Day", "Weekday", "Entries", "People hours", "Crew hours", "Total hours"], d.Days.Select(x => new object?[] { DateFormats.ParseDayKey(x.Label), x.Sub, x.Entries, x.People, x.Crew, x.Total }));
         Sheet("orders", r.Kind == ReportKind.Time ? "By order" : "Work orders", r.Kind == ReportKind.Time ? ["Work order or project", "Type", "Entries", "People hours", "Crew hours", "Total hours"] : orderHead,
             r.Kind == ReportKind.Time ? d.OrderHours.Select(x => new object?[] { x.Label, x.Sub, x.Entries, x.People, x.Crew, x.Total }) : d.Orders.Select(O));
         Sheet("toporders", "Most hours", orderHead, d.TopOrders.Select(O));
@@ -220,8 +219,56 @@ public static class ReportEndpoints
         Sheet("entries", "Time entries", ["Person", "On", "Start", "End", "Hours", "Source"], d.Entries.Select(e => new object?[] { e.Person, e.On, e.Start, e.End, e.Hours, e.Source }));
         Sheet("chargebacks", "Chargebacks", ["Report", "Title", "Supplier", "Hours", "Total"], d.Chargebacks.Select(c => new object?[] { $"Chargeback {c.Seq}", c.Title, c.Supplier, c.TotalHours, c.Total }));
         Sheet("forms", "Forms", ["Form", "Reference", "Status", "Submitted", "Signed off"], d.Forms.Select(f => new object?[] { f.Form, f.Reference, f.Status, f.SubmittedAt, f.SignedOffAt }));
+        return list;
+    }
+
+    // ---------- Excel: one sheet per ticked section ----------
+    static byte[] Excel(List<ReportTable> tables)
+    {
+        using var wb = new XLWorkbook();
+        foreach (var t in tables) ProjectEndpoints.Table(wb.AddWorksheet(t.Name), t.Head, t.Rows);
         var ms = new MemoryStream();
         wb.SaveAs(ms);
         return ms.ToArray();
+    }
+
+    // ---------- CSV: the same sections one after another, each under its name, dates as MM/DD/YYYY ----------
+    public static string CsvCell(object? v)
+    {
+        var s = v switch
+        {
+            null => "", DateTime d => d.TimeOfDay == TimeSpan.Zero && d.Kind != DateTimeKind.Utc ? DateFormats.Day(d) : DateFormats.DateTime(d),
+            decimal m => m.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), double x => x.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture),
+            var o => o.ToString() ?? "",
+        };
+        // Leading = + - @ would run as a formula in Excel; a quote mark keeps it as text.
+        if (s.Length > 0 && "=+-@".Contains(s[0]) && v is string) s = "'" + s;
+        return s.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
+    }
+
+    public static byte[] Csv(List<ReportTable> tables)
+    {
+        var sb = new System.Text.StringBuilder();
+        var first = true;
+        foreach (var t in tables)
+        {
+            if (!first) sb.Append("\r\n");
+            first = false;
+            sb.Append(CsvCell(t.Name)).Append("\r\n");
+            sb.Append(string.Join(",", t.Head.Select(CsvCell))).Append("\r\n");
+            foreach (var row in t.Rows) sb.Append(string.Join(",", row.Select(CsvCell))).Append("\r\n");
+        }
+        return System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
+    }
+
+    /// <summary>The report as Excel or CSV, worked out from the records now. Shared by the download, share links and schedules.</summary>
+    public static async Task<(byte[] Bytes, string ContentType, string FileName)> ExportAsync(TorqdDb db, SavedReport r, string format)
+    {
+        var d = await ReportBuilder.BuildAsync(db, r);
+        var tables = Tables(r, d, await FilterNamesAsync(db, r));
+        var baseName = $"{ReportKind.Label(r.Kind)} {r.Seq} - {ProjectEndpoints.SafeName(r.Title)}";
+        return format == "csv"
+            ? (Csv(tables), "text/csv", baseName + ".csv")
+            : (Excel(tables), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", baseName + ".xlsx");
     }
 }

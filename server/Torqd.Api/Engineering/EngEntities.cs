@@ -41,6 +41,8 @@ public class Drawing
     public string NumberKey { get; set; } = "";
     public string? Title { get; set; }
     public Guid? ProductLineId { get; set; }
+    /// <summary>The drawing folder a person moved it into (none until someone does). Moving never touches the number, revisions or files.</summary>
+    public Guid? FolderId { get; set; }
     public Guid? CheckedOutById { get; set; }
     public string? CheckedOutByName { get; set; }
     public DateTime? CheckedOutAt { get; set; }
@@ -49,6 +51,16 @@ public class Drawing
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? UpdatedByName { get; set; }
     public List<DrawingRevision> Revisions { get; set; } = new();
+}
+
+/// <summary>A folder for drawings, named exactly as the person typed it.</summary>
+public class DrawingFolder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string? CreatedByName { get; set; }
 }
 
 public static class RevisionStatus
@@ -127,6 +139,12 @@ public class WorkInstruction
     public string? StatusBeforeArchive { get; set; }
     public string? ApprovedByName { get; set; }
     public DateTime? ApprovedAt { get; set; }
+    /// <summary>The approver's electronic signature: their name as they typed it, after re-entering their password.</summary>
+    public string? ApprovalSignature { get; set; }
+    /// <summary>What the signature means, e.g. "Approved for release".</summary>
+    public string? ApprovalMeaning { get; set; }
+    /// <summary>The revision that was signed.</summary>
+    public string? ApprovedRevision { get; set; }
     public string? RejectedByName { get; set; }
     public string? RejectReason { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

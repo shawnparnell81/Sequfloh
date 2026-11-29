@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
@@ -9,6 +10,8 @@ namespace Torqd.Api.Engineering;
 
 public record WiSave(string Number, string Title, Guid? ProductLineId);
 public record WiReject(string Reason);
+/// <summary>Electronic signature on approval: the approver's password, their name typed as their signature, and what it means.</summary>
+public record WiApprove(string? Password, string? Signature, string? Meaning);
 
 /// <summary>Work instructions saved as files: the company's own number, revisions it types, and a simple review: submit, approve (signed) or reject.</summary>
 public static class WorkInstructionEndpoints
@@ -46,7 +49,7 @@ public static class WorkInstructionEndpoints
             var lineName = w.ProductLineId is { } lid ? await db.ProductLines.Where(x => x.Id == lid).Select(x => x.Name).FirstOrDefaultAsync() : null;
             return Results.Ok(new
             {
-                w.Id, w.Number, w.Title, w.ProductLineId, lineName, w.Status, w.ApprovedByName, w.ApprovedAt, w.RejectedByName, w.RejectReason,
+                w.Id, w.Number, w.Title, w.ProductLineId, lineName, w.Status, w.ApprovedByName, w.ApprovedAt, w.ApprovalSignature, w.ApprovalMeaning, w.ApprovedRevision, w.RejectedByName, w.RejectReason,
                 w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName, revisions,
             });
         }).RequireAny(Permissions.EngView);
@@ -120,7 +123,7 @@ public static class WorkInstructionEndpoints
             var me = (await current.GetAsync())?.DisplayName;
             var (sk, size) = await DrawingEndpoints.StoreAsync(store, file, ct);
             db.WorkInstructionRevisions.Add(new WorkInstructionRevision { WorkInstructionId = id, Seq = seq, Revision = rev, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, Note = NoteOf(form) });
-            w.Status = WiStatus.Draft; w.ApprovedByName = null; w.ApprovedAt = null; w.RejectedByName = null; w.RejectReason = null;
+            w.Status = WiStatus.Draft; w.ApprovedByName = null; w.ApprovedAt = null; w.ApprovalSignature = null; w.ApprovalMeaning = null; w.ApprovedRevision = null; w.RejectedByName = null; w.RejectReason = null;
             w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = me;
             await db.SaveChangesAsync(ct);
             await audit.RecordAsync("edit", "work-instruction", id.ToString(), $"Revised work instruction {w.Number} to {rev}");
@@ -130,10 +133,21 @@ public static class WorkInstructionEndpoints
         g.MapPost("/{id:guid}/submit", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
             Move(id, db, current, audit, [WiStatus.Draft], WiStatus.InReview, "Submitted", w => { w.RejectedByName = null; w.RejectReason = null; })).RequireAny(Permissions.WiEdit);
 
-        g.MapPost("/{id:guid}/approve", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        g.MapPost("/{id:guid}/approve", async (Guid id, WiApprove req, TorqdDb db, CurrentUser current, AuditTrail audit, IPasswordHasher<User> hasher) =>
         {
             var me = (await current.GetAsync())!;
-            return await Move(id, db, current, audit, [WiStatus.InReview], WiStatus.Released, "Approved", w => { w.ApprovedByName = me.DisplayName; w.ApprovedAt = DateTime.UtcNow; });
+            if (string.IsNullOrEmpty(req.Password) || hasher.VerifyHashedPassword(me, me.PasswordHash, req.Password) == PasswordVerificationResult.Failed)
+                return Validate.Problem("Enter your own password to sign.", 401);
+            var typed = (req.Signature ?? "").Trim();
+            if (!string.Equals(typed, me.DisplayName.Trim(), StringComparison.OrdinalIgnoreCase))
+                return Validate.Problem($"Type your name exactly as it is in TORQ'D ({me.DisplayName}) to sign.");
+            var meaning = string.IsNullOrWhiteSpace(req.Meaning) ? "Approved for release" : req.Meaning.Trim();
+            if (meaning.Length > 200) return Validate.Problem("The meaning is too long.");
+            var rev = await db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefaultAsync();
+            return await Move(id, db, current, audit, [WiStatus.InReview], WiStatus.Released, $"Approved and signed ({meaning})", w =>
+            {
+                w.ApprovedByName = me.DisplayName; w.ApprovedAt = DateTime.UtcNow; w.ApprovalSignature = typed; w.ApprovalMeaning = meaning; w.ApprovedRevision = rev;
+            });
         }).RequireAny(Permissions.WiApprove);
 
         g.MapPost("/{id:guid}/reject", async (Guid id, WiReject req, TorqdDb db, CurrentUser current, AuditTrail audit) =>

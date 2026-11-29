@@ -1,19 +1,19 @@
 // Written by tools/parity-check/parity_check.py. Don't edit by hand; run the check again.
 export const PARITY_RUN = {
- "ranAt": "11/28/2026 11:51 PM",
+ "ranAt": "11/29/2026 03:53 AM",
  "base": "http://localhost:5080",
  "results": [
   {
    "record": "Work orders",
    "action": "New",
    "result": "pass",
-   "detail": "TW-0010"
+   "detail": "TW-0011"
   },
   {
    "record": "Work orders",
    "action": "Open",
    "result": "pass",
-   "detail": "TW-0010"
+   "detail": "TW-0011"
   },
   {
    "record": "Work orders",
@@ -79,7 +79,7 @@ export const PARITY_RUN = {
    "record": "Work orders",
    "action": "Duplicate",
    "result": "pass",
-   "detail": "TW-0011"
+   "detail": "TW-0012"
   },
   {
    "record": "Work orders",
@@ -103,13 +103,13 @@ export const PARITY_RUN = {
    "record": "Work orders",
    "action": "Export CSV",
    "result": "pass",
-   "detail": "2374 bytes"
+   "detail": "2531 bytes"
   },
   {
    "record": "Work orders",
    "action": "Export Excel",
    "result": "pass",
-   "detail": "8014 bytes"
+   "detail": "8078 bytes"
   },
   {
    "record": "Work orders",
@@ -133,7 +133,7 @@ export const PARITY_RUN = {
    "record": "Repair orders",
    "action": "Add parts list lines",
    "result": "pass",
-   "detail": "TR-0009"
+   "detail": "TR-0010"
   },
   {
    "record": "Repair orders",
@@ -269,15 +269,21 @@ export const PARITY_RUN = {
   },
   {
    "record": "Drawings",
-   "action": "Move to folder",
-   "result": "not built",
-   "detail": "Drawings aren't kept in folders in TORQ'D; they're listed by product line and number"
+   "action": "New drawing folder",
+   "result": "pass",
+   "detail": "folder made, 2 drawings imported"
   },
   {
    "record": "Drawings",
-   "action": "Delete all",
-   "result": "not built",
-   "detail": "Delete is one drawing at a time"
+   "action": "Move to folder",
+   "result": "pass",
+   "detail": "2 moved; numbers, revisions and file names unchanged"
+  },
+  {
+   "record": "Drawings",
+   "action": "Delete all (preview, type the count)",
+   "result": "pass",
+   "detail": "preview 2 drawings / 2 revisions; wrong count refused; deleted 2"
   },
   {
    "record": "Work instructions and documents",
@@ -293,9 +299,9 @@ export const PARITY_RUN = {
   },
   {
    "record": "Work instructions and documents",
-   "action": "Sign approval",
-   "result": "not built",
-   "detail": "Approve records who and when; there's no separate e-signature step"
+   "action": "Sign approval (password, typed name, meaning)",
+   "result": "pass",
+   "detail": "wrong password refused; signed \"Test Admin\" · Approved for release · Rev A"
   },
   {
    "record": "Forms",
@@ -319,7 +325,7 @@ export const PARITY_RUN = {
    "record": "Files and folders",
    "action": "New folder",
    "result": "pass",
-   "detail": "Parity check 235136 folder"
+   "detail": "Parity check 035306 folder"
   },
   {
    "record": "Files and folders",
@@ -383,15 +389,15 @@ export const PARITY_RUN = {
   },
   {
    "record": "Files and folders",
-   "action": "Share",
-   "result": "not built",
-   "detail": "No outside sharing links; people open files inside TORQ'D with permissions"
+   "action": "Share (expiring link)",
+   "result": "pass",
+   "detail": "opened without signing in ('parity share'); turned off, then refused"
   },
   {
    "record": "Files and folders",
    "action": "Archive, Restore",
-   "result": "not built",
-   "detail": "Files are kept or deleted; there's no archive state for Explorer files"
+   "result": "pass",
+   "detail": "archived (left out of the folder), listed under Archived, restored"
   },
   {
    "record": "Time",
@@ -451,7 +457,7 @@ export const PARITY_RUN = {
    "record": "Projects and chargebacks",
    "action": "New",
    "result": "pass",
-   "detail": "Parity check 235136 project"
+   "detail": "Parity check 035306 project"
   },
   {
    "record": "Projects and chargebacks",
@@ -469,7 +475,7 @@ export const PARITY_RUN = {
    "record": "Projects and chargebacks",
    "action": "Export Excel",
    "result": "pass",
-   "detail": "10293 bytes"
+   "detail": "10294 bytes"
   },
   {
    "record": "Projects and chargebacks",
@@ -493,7 +499,7 @@ export const PARITY_RUN = {
    "record": "Reports",
    "action": "Export Excel",
    "result": "pass",
-   "detail": "11262 bytes"
+   "detail": "11336 bytes"
   },
   {
    "record": "Reports",
@@ -503,21 +509,27 @@ export const PARITY_RUN = {
   },
   {
    "record": "Reports",
-   "action": "Schedule",
-   "result": "not built",
-   "detail": "Deferred in Phase 7 (scheduled reports)"
+   "action": "New report for the check",
+   "result": "pass",
+   "detail": "Parity check 035306 report"
   },
   {
    "record": "Reports",
    "action": "Export CSV",
-   "result": "not built",
-   "detail": "Reports export Excel; CSV export is on work orders, time and parts"
+   "result": "pass",
+   "detail": "2091 bytes, 58 lines"
   },
   {
    "record": "Reports",
-   "action": "Share",
-   "result": "not built",
-   "detail": "No outside share links; send the PDF or Excel in Messages"
+   "action": "Share (expiring link)",
+   "result": "pass",
+   "detail": "read-only view opened without signing in (Parity check 035306 report); Excel 14308 bytes; link turned off"
+  },
+  {
+   "record": "Reports",
+   "action": "Schedule",
+   "result": "pass",
+   "detail": "Monthly on day 1 at 7:00 AM; run now saved Monthly report 2 - Parity check 035306 report.csv (Saved here. Email isn't set up, so nothing was sent.)"
   },
   {
    "record": "Messages",
@@ -553,7 +565,7 @@ export const PARITY_RUN = {
    "record": "Admin",
    "action": "Add user (Admin sets the first password)",
    "result": "pass",
-   "detail": "parity.f9e104@example.test"
+   "detail": "parity.b88aed@example.test"
   },
   {
    "record": "Admin",
@@ -570,8 +582,8 @@ export const PARITY_RUN = {
   {
    "record": "Admin",
    "action": "Invite by email",
-   "result": "not built",
-   "detail": "Admin adds the person and gives them their first password; there are no invite emails yet"
+   "result": "pass",
+   "detail": "invite for parity.035310@example.test (email not set up, link to copy); accepted with their own password; link then refused"
   },
   {
    "record": "Admin",

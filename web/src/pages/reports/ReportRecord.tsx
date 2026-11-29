@@ -9,6 +9,8 @@ import { KINDS, kindLabel, monthRange, type Report, type ReportFilters, type Rep
 import { RecordBar } from "../../components/RecordBar";
 import { CancelDialog } from "../projects/ProjectRecord";
 import { ReportDoc } from "./ReportDoc";
+import { ReportSchedulePanel } from "./ReportSchedule";
+import { ShareDialog } from "../../components/ShareDialog";
 import { fmtDate } from "../admin/AdminFrame";
 
 type PeriodKind = "keep" | "day" | "week" | "month" | "custom";
@@ -41,6 +43,7 @@ export function ReportRecord() {
   const [editing, setEditing] = useState(isNew);
   const [saving, setSaving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [error, setError] = useState("");
   useTabTitle(isNew ? `New ${kindLabel(kind).toLowerCase()}` : r ? `${r.kindLabel} ${r.seq}` : undefined);
 
@@ -103,6 +106,8 @@ export function ReportRecord() {
           <div className="wo-actions">
             <button className="btn" onClick={() => load()}>Refresh figures</button>
             <a className="btn ghost" href={`/api/reports/${id}/export`}>Export Excel</a>
+            <a className="btn ghost" href={`/api/reports/${id}/export?format=csv`}>Export CSV</a>
+            {can("reports.share") && <button className="btn ghost" onClick={() => setSharing(true)}>Share</button>}
             <button className="btn ghost" onClick={() => { if (!openFull(`/view/report/${id}`, `rep-${id}`)) setError("Your browser blocked the new window. Allow pop-ups for this site, then click again."); }}>Save as PDF</button>
             {can("reports.edit") && active && <button className="btn ghost danger-text" onClick={() => setCancelling(true)}>Cancel report</button>}
             {can("reports.edit") && !active && <button className="btn" onClick={() => act(() => api(`/api/reports/${id}/reopen`, { method: "POST" }))}>Reopen</button>}
@@ -111,6 +116,8 @@ export function ReportRecord() {
       </article>
 
       {editing && f && filters ? <Editor kind={kind} f={f} setF={setF} filters={filters} hasSaved={!isNew} /> : r && <div className="print-area"><ReportDoc r={r} /></div>}
+      {r && !editing && (can("reports.schedule") || can("reports.view")) && <ReportSchedulePanel key={r.id} reportId={r.id} people={filters?.people ?? []} canEdit={can("reports.schedule")} active={active} />}
+      {sharing && r && <ShareDialog kind="report" targetId={r.id} name={`${r.kindLabel} ${r.seq}`} onClose={() => setSharing(false)} />}
       {editing && <div className="form-actions no-print"><button className="btn primary" disabled={saving || !f} onClick={save}>{saving ? "Saving…" : isNew ? "Make report" : "Save"}</button><button className="btn ghost" onClick={() => (isNew ? navigate(-1) : setEditing(false))}>Cancel</button></div>}
       {cancelling && <CancelDialog what="report" onClose={() => setCancelling(false)} onConfirm={(reason) => act(async () => { await api(`/api/reports/${id}/cancel`, { method: "POST", body: { reason } }); setCancelling(false); })} />}
     </section>

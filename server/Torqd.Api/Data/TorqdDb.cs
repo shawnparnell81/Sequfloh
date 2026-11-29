@@ -44,9 +44,54 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<Markup> Markups => Set<Markup>();
     public DbSet<WorkInstruction> WorkInstructions => Set<WorkInstruction>();
     public DbSet<WorkInstructionRevision> WorkInstructionRevisions => Set<WorkInstructionRevision>();
+    public DbSet<DrawingFolder> DrawingFolders => Set<DrawingFolder>();
+    public DbSet<ShareLink> ShareLinks => Set<ShareLink>();
+    public DbSet<UserInvite> UserInvites => Set<UserInvite>();
+    public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
+    public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<DrawingFolder>(e =>
+        {
+            e.ToTable("drawing_folders");
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.NameKey).HasMaxLength(200);
+            e.HasIndex(x => x.NameKey).IsUnique();
+            e.HasMany<Drawing>().WithOne().HasForeignKey(d => d.FolderId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<ShareLink>(e =>
+        {
+            e.ToTable("share_links");
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.Property(x => x.Note).HasMaxLength(300);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => new { x.Kind, x.TargetId });
+        });
+        b.Entity<UserInvite>(e =>
+        {
+            e.ToTable("user_invites");
+            e.Property(x => x.Email).HasMaxLength(256);
+            e.Property(x => x.DisplayName).HasMaxLength(120);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+        });
+        b.Entity<ReportSchedule>(e =>
+        {
+            e.ToTable("report_schedules");
+            e.HasIndex(x => x.ReportId).IsUnique();
+            e.Property(x => x.Frequency).HasMaxLength(20);
+            e.Property(x => x.Period).HasMaxLength(20);
+            e.Property(x => x.Format).HasMaxLength(10);
+            e.HasOne<SavedReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ReportRun>(e =>
+        {
+            e.ToTable("report_runs");
+            e.HasIndex(x => new { x.ReportId, x.RanAt });
+            e.HasOne<SavedReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<User>(e =>
         {
             e.ToTable("users");

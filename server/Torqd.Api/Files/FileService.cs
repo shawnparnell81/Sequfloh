@@ -21,7 +21,9 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
         if (await db.Folders.AnyAsync(f => f.ParentId == parentId && f.NameKey == key && f.Id != exceptFolder))
             return "A folder with that name is already here.";
         if (await db.Files.AnyAsync(f => f.FolderId == parentId && f.Scope == FileScope.Files && f.NameKey == key && f.Id != exceptFile))
-            return "A file with that name is already here.";
+            return await db.Files.AnyAsync(f => f.FolderId == parentId && f.Scope == FileScope.Files && f.NameKey == key && f.Id != exceptFile && f.ArchivedAt != null)
+                ? "An archived file with that name is here. Restore it, or pick another name."
+                : "A file with that name is already here.";
         return null;
     }
 
@@ -61,6 +63,8 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
         if (problem is not null) return new("invalid", Message: problem);
         var key = FileNames.Key(name);
         var existing = await db.Files.FirstOrDefaultAsync(f => f.FolderId == folderId && f.Scope == FileScope.Files && f.NameKey == key, ct);
+        if (existing is { ArchivedAt: not null })
+            return new("conflict", existing, "An archived file with that name is here. Restore it first, or pick another name.");
         if (existing is not null)
             return mode == AddMode.Version
                 ? await AddVersionAsync(existing, content, actor, note, ct)

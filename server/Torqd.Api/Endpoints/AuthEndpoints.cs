@@ -61,7 +61,7 @@ public static class AuthEndpoints
         });
     }
 
-    private static Task SignInAsync(HttpContext http, User user)
+    internal static Task SignInAsync(HttpContext http, User user)
     {
         var identity = new ClaimsIdentity(new[]
         {

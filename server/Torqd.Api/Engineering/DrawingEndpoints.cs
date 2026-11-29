@@ -11,6 +11,10 @@ namespace Torqd.Api.Engineering;
 public record DrawingSave(string DrawingNumber, string? Title, Guid? ProductLineId);
 public record StatusSave(string Status);
 public record MarkupSave(int Page, string Kind, JsonElement Geometry, string? Color, string? Text);
+public record DrawingFolderSave(string Name);
+public record DrawingMove(List<Guid> DrawingIds, Guid? FolderId);
+/// <summary>Delete all: a product line or a drawing folder, and the person must type the exact count shown in the preview.</summary>
+public record DrawingDeleteAll(Guid? LineId, Guid? FolderId, bool Unfiled, string? Confirm);
 
 public static class DrawingEndpoints
 {
@@ -29,10 +33,12 @@ public static class DrawingEndpoints
     {
         var g = app.MapGroup("/api/eng/drawings");
 
-        g.MapGet("", async (Guid? lineId, string? q, TorqdDb db) =>
+        g.MapGet("", async (Guid? lineId, Guid? folderId, bool? unfiled, string? q, TorqdDb db) =>
         {
             var ds = db.Drawings.AsNoTracking().AsQueryable();
             if (lineId is { } l) ds = ds.Where(d => d.ProductLineId == l);
+            if (folderId is { } fo) ds = ds.Where(d => d.FolderId == fo);
+            else if (unfiled == true) ds = ds.Where(d => d.FolderId == null);
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
@@ -40,8 +46,9 @@ public static class DrawingEndpoints
             }
             var rows = await ds.OrderBy(d => d.NumberKey).Select(d => new
             {
-                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, d.CheckedOutByName, d.UpdatedAt,
+                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, d.FolderId, d.CheckedOutByName, d.UpdatedAt,
                 lineName = db.ProductLines.Where(x => x.Id == d.ProductLineId).Select(x => x.Name).FirstOrDefault(),
+                folderName = db.DrawingFolders.Where(x => x.Id == d.FolderId).Select(x => x.Name).FirstOrDefault(),
                 revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
                 status = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
                 fileName = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault(),
@@ -63,9 +70,10 @@ public static class DrawingEndpoints
                                orderby p.PartKey
                                select new { p.Id, p.PartNumber, p.Description, line = l.Name, k.LinkedAt, k.LinkedByName, k.Method }).ToListAsync();
             var lineName = d.ProductLineId is { } lid ? await db.ProductLines.Where(x => x.Id == lid).Select(x => x.Name).FirstOrDefaultAsync() : null;
+            var folderName = d.FolderId is { } fid ? await db.DrawingFolders.Where(x => x.Id == fid).Select(x => x.Name).FirstOrDefaultAsync() : null;
             return Results.Ok(new
             {
-                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, lineName, d.CheckedOutById, d.CheckedOutByName, d.CheckedOutAt,
+                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, lineName, d.FolderId, folderName, d.CheckedOutById, d.CheckedOutByName, d.CheckedOutAt,
                 d.CreatedAt, d.CreatedByName, d.UpdatedAt, d.UpdatedByName, revisions, parts,
             });
         }).RequireAny(Permissions.EngView);
@@ -138,6 +146,96 @@ public static class DrawingEndpoints
             await audit.RecordAsync("delete", "drawing", id.ToString(), $"Deleted drawing {d.DrawingNumber}");
             return Results.NoContent();
         }).RequireAny(Permissions.DrawingsDelete);
+
+        // ---------- Drawing folders and Move to folder (never touches numbers, revisions or files) ----------
+        g.MapGet("/folders", async (TorqdDb db) => Results.Ok(await db.DrawingFolders.AsNoTracking().OrderBy(f => f.NameKey)
+            .Select(f => new { f.Id, f.Name, drawings = db.Drawings.Count(d => d.FolderId == f.Id) }).ToListAsync())).RequireAny(Permissions.EngView);
+
+        g.MapPost("/folders", async (DrawingFolderSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            if (Validate.Required(req.Name, "Folder name", 200) is { } err) return Validate.Problem(err);
+            var name = req.Name.Trim(); var key = name.ToLowerInvariant();
+            if (await db.DrawingFolders.AnyAsync(f => f.NameKey == key)) return Validate.Problem("A drawing folder with that name already exists.", 409);
+            var f = new DrawingFolder { Name = name, NameKey = key, CreatedByName = (await current.GetAsync())?.DisplayName };
+            db.DrawingFolders.Add(f);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("create", "drawing-folder", f.Id.ToString(), $"Added drawing folder {f.Name}");
+            return Results.Ok(new { f.Id, f.Name });
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        g.MapPut("/folders/{fid:guid}", async (Guid fid, DrawingFolderSave req, TorqdDb db, AuditTrail audit) =>
+        {
+            var f = await db.DrawingFolders.FirstOrDefaultAsync(x => x.Id == fid);
+            if (f is null) return Results.NotFound();
+            if (Validate.Required(req.Name, "Folder name", 200) is { } err) return Validate.Problem(err);
+            var key = req.Name.Trim().ToLowerInvariant();
+            if (await db.DrawingFolders.AnyAsync(x => x.NameKey == key && x.Id != fid)) return Validate.Problem("A drawing folder with that name already exists.", 409);
+            var was = f.Name; f.Name = req.Name.Trim(); f.NameKey = key;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "drawing-folder", fid.ToString(), $"Renamed drawing folder {was} to {f.Name}");
+            return Results.Ok(new { f.Id, f.Name });
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        g.MapDelete("/folders/{fid:guid}", async (Guid fid, TorqdDb db, AuditTrail audit) =>
+        {
+            var f = await db.DrawingFolders.FirstOrDefaultAsync(x => x.Id == fid);
+            if (f is null) return Results.NotFound();
+            if (await db.Drawings.AnyAsync(d => d.FolderId == fid)) return Validate.Problem("Move the drawings out of this folder first.", 409);
+            db.DrawingFolders.Remove(f);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("delete", "drawing-folder", fid.ToString(), $"Deleted drawing folder {f.Name}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        g.MapPost("/move", async (DrawingMove req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var ids = (req.DrawingIds ?? []).Distinct().ToList();
+            if (ids.Count == 0) return Validate.Problem("Pick at least one drawing.");
+            string? folderName = null;
+            if (req.FolderId is { } fo && (folderName = await db.DrawingFolders.Where(f => f.Id == fo).Select(f => f.Name).FirstOrDefaultAsync()) is null) return Validate.Problem("That folder doesn't exist.");
+            var me = await current.GetAsync();
+            var list = await db.Drawings.Where(d => ids.Contains(d.Id)).ToListAsync();
+            if (list.Count != ids.Count) return Results.NotFound();
+            if (list.FirstOrDefault(d => d.CheckedOutById is { } h && h != me!.Id) is { } held) return Validate.Problem($"{held.DrawingNumber} is checked out by {held.CheckedOutByName}.", 409);
+            foreach (var d in list) { d.FolderId = req.FolderId; d.UpdatedAt = DateTime.UtcNow; d.UpdatedByName = me?.DisplayName; }
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "drawing", list.Count == 1 ? list[0].Id.ToString() : "many", $"Moved {list.Count} drawing(s) to {folderName ?? "no folder"}");
+            return Results.Ok(new { moved = list.Count });
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        // ---------- Delete all: preview first, then confirm with the exact count ----------
+        IQueryable<Drawing> Scope(TorqdDb db, DrawingDeleteAll req) =>
+            req.FolderId is { } fo ? db.Drawings.Where(d => d.FolderId == fo)
+            : req.LineId is { } l ? db.Drawings.Where(d => d.ProductLineId == l)
+            : db.Drawings.Where(d => false);
+
+        g.MapPost("/delete-all/preview", async (DrawingDeleteAll req, TorqdDb db) =>
+        {
+            if (req.LineId is null && req.FolderId is null) return Validate.Problem("Pick a product line or a drawing folder.");
+            var q = Scope(db, req);
+            return Results.Ok(new
+            {
+                drawings = await q.CountAsync(), revisions = await db.DrawingRevisions.CountAsync(r => q.Any(d => d.Id == r.DrawingId)),
+                partLinks = await db.PartDrawingLinks.CountAsync(k => q.Any(d => d.Id == k.DrawingId)),
+                checkedOut = await q.CountAsync(d => d.CheckedOutById != null),
+                workOrders = await db.WorkOrders.CountAsync(w => w.DrawingId != null && q.Any(d => d.Id == w.DrawingId)),
+            });
+        }).RequireAny(Permissions.DrawingsDeleteAll);
+
+        g.MapPost("/delete-all", async (DrawingDeleteAll req, TorqdDb db, IFileStore store, AuditTrail audit, CancellationToken ct) =>
+        {
+            if (req.LineId is null && req.FolderId is null) return Validate.Problem("Pick a product line or a drawing folder.");
+            var list = await Scope(db, req).Include(d => d.Revisions).ToListAsync(ct);
+            if (list.Count == 0) return Validate.Problem("There are no drawings there.");
+            if ((req.Confirm ?? "").Trim() != list.Count.ToString()) return Validate.Problem($"Type {list.Count} to confirm deleting {list.Count} drawings.");
+            if (list.FirstOrDefault(d => d.CheckedOutById != null) is { } held) return Validate.Problem($"{held.DrawingNumber} is checked out by {held.CheckedOutByName}. Check it in first.", 409);
+            var keys = list.SelectMany(d => d.Revisions.Select(r => r.StorageKey)).ToList();
+            db.Drawings.RemoveRange(list);
+            await db.SaveChangesAsync(ct);
+            foreach (var k in keys) { try { await store.DeleteAsync(k, ct); } catch { /* the records are gone; a stray stored copy is harmless */ } }
+            await audit.RecordAsync("delete", "drawing", "many", $"Deleted all {list.Count} drawings in the {(req.FolderId is not null ? "folder" : "product line")}");
+            return Results.Ok(new { deleted = list.Count });
+        }).RequireAny(Permissions.DrawingsDeleteAll);
 
         // Revise: the engineer uploads the file and types the revision. The system never works out a revision.
         g.MapPost("/{id:guid}/revisions", async (Guid id, HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>

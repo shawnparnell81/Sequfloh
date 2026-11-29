@@ -163,7 +163,7 @@ public static class PeopleEndpoints
         return null;
     }
 
-    private static async Task<List<Guid>?> ValidRoleIds(TorqdDb db, List<Guid>? ids)
+    internal static async Task<List<Guid>?> ValidRoleIds(TorqdDb db, List<Guid>? ids)
     {
         var wanted = (ids ?? new()).Distinct().ToList();
         if (wanted.Count == 0) return wanted;

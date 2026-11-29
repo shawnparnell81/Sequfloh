@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import type { DrawingDetail, Line, MarkupRec } from "../../lib/eng";
+import type { DrawingDetail, DrawingFolder, Line, MarkupRec } from "../../lib/eng";
 import { REV_STATUSES, statusTone } from "../../lib/eng";
 import { fmtSize } from "../../lib/files";
 import { RecordBar } from "../../components/RecordBar";
@@ -12,6 +12,7 @@ import { DrawingViewer, type Tool } from "../../components/DrawingViewer";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { LinkByNumber } from "./LinkDialogs";
+import { MoveToFolder } from "./Drawings";
 
 export function DrawingRecord() {
   const { id } = useParams();
@@ -29,6 +30,7 @@ export function DrawingRecord() {
   const [selMark, setSelMark] = useState<string | null>(null);
   const [revising, setRevising] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [moving, setMoving] = useState<DrawingFolder[] | null>(null);
   useTabTitle(d?.drawingNumber);
 
   const load = useCallback(() => api<DrawingDetail>(`/api/eng/drawings/${id}`).then(setD).catch((e) => setError(e.message)), [id]);
@@ -55,7 +57,7 @@ export function DrawingRecord() {
           <article className="record full">
             <div className="record-head">
               <div>
-                <div className="record-kind">Drawing{d.lineName && ` · ${d.lineName}`}</div>
+                <div className="record-kind">Drawing{d.lineName && ` · ${d.lineName}`} · {d.folderName ? `Folder: ${d.folderName}` : "No folder"}</div>
                 <h1 className="record-title mono">{d.drawingNumber}</h1>
                 {d.title && <div className="record-sub">{d.title}</div>}
               </div>
@@ -77,6 +79,7 @@ export function DrawingRecord() {
               {can("drawings.revise") && !lockedByOther && <button className="btn dark" onClick={() => setRevising(true)}>Revise</button>}
               {can("drawings.edit") && !d.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/eng/drawings/${d.id}/checkout`, { method: "POST" }))}>Check out to edit</button>}
               {(mine || (lockedByOther && can("drawings.revise"))) && <button className="btn ghost" onClick={() => act(() => api(`/api/eng/drawings/${d.id}/undo-checkout`, { method: "POST" }))}>{mine ? "Undo check-out" : "Release check-out"}</button>}
+              {can("drawings.edit") && <button className="btn ghost" onClick={() => api<DrawingFolder[]>("/api/eng/drawings/folders").then(setMoving).catch((e) => setError(e.message))}>Move to folder</button>}
               {d.checkedOutByName && <span className="lock">Checked out by {mine ? "you" : d.checkedOutByName} · {fmtDate(d.checkedOutAt!)}</span>}
             </div>
             {mine && <div className="drop-hint inset">Edit the file on your computer, then use Revise to check it back in with the revision you give it.</div>}
@@ -152,6 +155,7 @@ export function DrawingRecord() {
       </div>
 
       {revising && <Revise drawing={d} onClose={() => setRevising(false)} onSaved={async () => { setRevising(false); setRevId(null); await load(); }} />}
+      {moving && <MoveToFolder ids={[d.id]} folders={moving} current={d.folderId} onClose={() => setMoving(null)} onSaved={async () => { setMoving(null); await load(); }} />}
       {linking && <LinkByNumber title={`Link parts · ${d.drawingNumber}`} scope={{ drawingId: d.id }} onClose={() => setLinking(false)} onSaved={load} />}
     </EngFrame>
   );

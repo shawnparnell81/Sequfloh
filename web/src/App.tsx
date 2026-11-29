@@ -46,12 +46,17 @@ import { ChargebackPrint } from "./pages/view/ChargebackPrint";
 import { SavedReports } from "./pages/reports/SavedReports";
 import { ReportRecord } from "./pages/reports/ReportRecord";
 import { ReportPrint } from "./pages/view/ReportPrint";
+import { InvitePage, SharePage } from "./pages/public/PublicPages";
 import { Messages } from "./pages/messages/Messages";
 
 export function App() {
   const { state, can } = useAuth();
   const location = useLocation();
   if (state.status === "loading") return <div className="boot" />;
+  // Links opened by people outside or not signed in: an invite, or one shared file or report.
+  if (location.pathname.startsWith("/invite/") || location.pathname.startsWith("/share/")) {
+    return <Routes><Route path="/invite/:token" element={<InvitePage />} /><Route path="/share/:token" element={<SharePage />} /></Routes>;
+  }
   if (state.status === "setup") return <Setup />;
   if (state.status === "signedOut") return <Login />;
 
