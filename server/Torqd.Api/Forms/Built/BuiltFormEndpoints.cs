@@ -102,7 +102,7 @@ public static class BuiltFormEndpoints
             return Results.Ok(new { definition = JsonDocument.Parse(d.DraftJson).RootElement });
         }).RequireAny(Permissions.FormsManage);
 
-        // Release: the working definition becomes a new numbered version with a new revision, signed by the person releasing it.
+        // Release: the working definition becomes a new numbered version with the Rev the person releasing types (it may stay the same), signed by them.
         g.MapPost("/{id:guid}/release", async (Guid id, ReleaseRequest req, TorqdDb db, CurrentUser current, AuditTrail audit, Microsoft.AspNetCore.Identity.IPasswordHasher<User> hasher) =>
         {
             var d = await db.FormDesigns.FirstOrDefaultAsync(x => x.Id == id);
@@ -113,8 +113,7 @@ public static class BuiltFormEndpoints
                 return Validate.Problem("Enter your own password to release.", 401);
             var rev = (req.Rev ?? "").Trim().ToUpperInvariant();
             var change = (req.ChangeDescription ?? "").Trim();
-            var previous = await db.FormDesignVersions.Where(v => v.DesignId == id).Select(v => v.Rev).ToListAsync();
-            var problems = FormatRules.ReleaseProblems(d, FormDefinitions.Parse(d.DraftJson), rev, change, previous);
+            var problems = FormatRules.ReleaseProblems(d, FormDefinitions.Parse(d.DraftJson), rev, change);
             if (problems.Count > 0) return Validate.Problem(string.Join(" ", problems));
             var v = new FormDesignVersion
             {
@@ -133,9 +132,8 @@ public static class BuiltFormEndpoints
         {
             var d = await db.FormDesigns.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (d is null) return Results.NotFound();
-            var previous = await db.FormDesignVersions.Where(v => v.DesignId == id).Select(v => v.Rev).ToListAsync();
             var def = FormDefinitions.Parse(d.DraftJson);
-            return Results.Ok(new { problems = FormatRules.ReleaseProblems(d, def, (rev ?? "").Trim().ToUpperInvariant(), "-", previous) });
+            return Results.Ok(new { problems = FormatRules.ReleaseProblems(d, def, (rev ?? "").Trim().ToUpperInvariant(), "-") });
         }).RequireAny(Permissions.FormsView);
 
         g.MapPost("/{id:guid}/retire", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) => SetStatus(id, db, current, audit, retire: true)).RequireAny(Permissions.FormsManage);

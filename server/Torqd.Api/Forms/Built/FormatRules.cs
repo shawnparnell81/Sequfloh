@@ -6,7 +6,8 @@ namespace Torqd.Api.Forms.Built;
 
 /// <summary>
 /// What a built form needs before it can be released, from the document format policy (docs/format-policy.rules.json, embedded as a copy):
-/// a Document ID shaped TYPE-SUBJECT-NNN with a listed type and subject, a single capital-letter Rev that comes after the last released one,
+/// a Document ID shaped TYPE-SUBJECT-NNN with a listed type and subject, a single capital-letter Rev typed by the person releasing
+/// (the app never requires, suggests or bumps a revision; keeping the same Rev is allowed),
 /// a title, and a change description. Nothing about which sections a form has is checked.
 /// </summary>
 public static class FormatRules
@@ -39,15 +40,12 @@ public static class FormatRules
         return p;
     }
 
-    public static List<string> ReleaseProblems(FormDesign d, FormDefinition def, string rev, string change, IReadOnlyCollection<string> previousRevs)
+    public static List<string> ReleaseProblems(FormDesign d, FormDefinition def, string rev, string change)
     {
         var p = DocumentIdProblems(d.DocumentId);
         if (string.IsNullOrWhiteSpace(d.Title)) p.Add("Give the form a title.");
         if (string.IsNullOrWhiteSpace(rev)) p.Add("Enter the revision.");
         else if (!Rules.Rev.IsMatch(rev)) p.Add("The revision is a single capital letter (A, B, C …).");
-        else if (previousRevs.Contains(rev)) p.Add($"Rev {rev} was already released. Use a new revision.");
-        else if (previousRevs.Where(x => Rules.Rev.IsMatch(x)).DefaultIfEmpty("").Max(StringComparer.Ordinal) is { Length: > 0 } last && string.CompareOrdinal(rev, last) < 0)
-            p.Add($"Rev {rev} comes before the last released Rev {last}.");
         if (string.IsNullOrWhiteSpace(change)) p.Add("Describe what changed in this revision.");
         else if (change.Length > 1000) p.Add("The change description is too long.");
         return p;

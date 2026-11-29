@@ -9,7 +9,7 @@ public static class DesignStatus
 
 /// <summary>
 /// A form built in TORQ'D: its working definition (edited in the designer) and its controlled header. Releasing it makes a numbered version
-/// with a new revision; records are always filled against a released version and keep it.
+/// with the Rev the person releasing types; records are always filled against a released version and keep it.
 /// </summary>
 public class FormDesign
 {

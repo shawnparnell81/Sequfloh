@@ -68,7 +68,7 @@ export function BuiltDesign() {
           </div>
           <div className="file-actions no-print">
             {can("forms.fill") && x.status === "Released" && <button className="btn primary" onClick={() => setStarting(true)}>Fill a new record</button>}
-            {manage && !retired && <button className="btn" onClick={() => setReleasing(true)} disabled={dirty}>{x.currentVersion ? "Release a new revision" : "Release"}</button>}
+            {manage && !retired && <button className="btn" onClick={() => setReleasing(true)} disabled={dirty}>{x.currentVersion ? "Release again" : "Release"}</button>}
             {manage && !editing && <button className="btn" onClick={() => { setMeta({ title: x.title, documentId: x.documentId ?? "", category: x.category ?? "", description: x.description ?? "", recordPrefix: x.recordPrefix ?? "" }); setEditing(true); }}>Edit details</button>}
             {manage && (retired ? <button className="btn" onClick={() => act("/restore")}>Restore</button> : <button className="btn" onClick={() => act("/retire")}>Retire</button>)}
             {manage && x.entries === 0 && <button className="btn danger" onClick={() => confirm(`Delete ${x.title}? This can't be undone.`) && act("", "DELETE")}>Delete</button>}
@@ -198,14 +198,14 @@ function ReleaseDialog({ id, first, onClose, onDone }: { id: string; first: bool
     return () => clearTimeout(t);
   }, [id, f.rev]);
   return (
-    <Modal title={first ? "Release this form" : "Release a new revision"} onClose={onClose}
+    <Modal title={first ? "Release this form" : "Release the changes"} onClose={onClose}
       actions={<button className="rb primary" disabled={!f.password || !f.rev.trim()} onClick={async () => {
         try { await api(`/api/forms/built/${id}/release`, { method: "POST", body: f }); onDone(); } catch (e) { setError((e as Error).message); }
       }}>Sign and release</button>}>
       {error && <div className="error">{error}</div>}
       {check && check.problems.length > 0 && <ul className="check-list bad">{check.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
       <div className="fields">
-        <label>Revision <small>the letter for this release, e.g. A</small><input className="mono" value={f.rev} onChange={(e) => setF({ ...f, rev: e.target.value.toUpperCase() })} autoFocus /></label>
+        <label>Revision <small>you choose it; keep the same letter unless the document's structure changed</small><input className="mono" value={f.rev} onChange={(e) => setF({ ...f, rev: e.target.value.toUpperCase() })} autoFocus /></label>
         <label>Description of change <small>goes in the revision history</small><input value={f.changeDescription} onChange={(e) => setF({ ...f, changeDescription: e.target.value })} /></label>
         <label>Your password <small>you sign as Approved By</small><input type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></label>
       </div>

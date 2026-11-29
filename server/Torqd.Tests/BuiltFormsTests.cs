@@ -51,8 +51,7 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         var c = await app.SetupAdminAsync();
         var id = await Released(c);
 
-        // A released revision can't be released again, and a wrong password can't release.
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "A", changeDescription = "Again", password = "test-password-1" })).StatusCode);
+        // A wrong password can't release.
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "B", changeDescription = "x", password = "nope-nope-1" })).StatusCode);
         // A bad formula is refused by the designer.
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/forms/built/{id}/definition", new { definition = new { schemaVersion = 2, sections = new[] { new { key = "s", title = "S" } }, fields = new[] { new { key = "x", label = "X", type = "calc", section = "s", formula = "1 +" } } } })).StatusCode);

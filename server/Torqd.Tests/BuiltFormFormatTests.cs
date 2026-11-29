@@ -30,7 +30,7 @@ public class BuiltFormFormatTests(TestApp app) : IAsyncLifetime
     public void Document_IDs_follow_the_policy(string id, bool ok) => Assert.Equal(ok, FormatRules.DocumentIdProblems(id).Count == 0);
 
     [Fact]
-    public async Task Release_needs_a_policy_Document_ID_and_a_later_single_letter_Rev_and_sections_are_not_checked()
+    public async Task Release_needs_a_policy_Document_ID_and_a_single_letter_Rev_chosen_by_the_releaser_and_sections_are_not_checked()
     {
         var c = await app.SetupAdminAsync();
         var r = await c.PostAsJsonAsync("/api/forms/built", new { title = "Test Format", documentId = "FRM-QUA-012" });
@@ -44,8 +44,9 @@ public class BuiltFormFormatTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/{id}", new { title = "Test Format", documentId = "FRM-GEN-012" })).StatusCode);
         await Release(c, id, "AA", HttpStatusCode.BadRequest);
         await Release(c, id, "B", HttpStatusCode.OK);
-        await Release(c, id, "A", HttpStatusCode.BadRequest);
-        await Release(c, id, "C", HttpStatusCode.OK);
+        // The person releasing chooses the Rev: keeping the same letter is allowed and no order is forced.
+        await Release(c, id, "B", HttpStatusCode.OK);
+        await Release(c, id, "A", HttpStatusCode.OK);
     }
 
     static async Task Release(HttpClient c, Guid id, string rev, HttpStatusCode want) =>
