@@ -191,10 +191,10 @@ function Preview({ def, header }: { def: FormDef; header: { documentId: string; 
 
 function ReleaseDialog({ id, first, onClose, onDone }: { id: string; first: boolean; onClose: () => void; onDone: () => void }) {
   const [f, setF] = useState({ rev: "", changeDescription: first ? "Initial release" : "", password: "" });
-  const [check, setCheck] = useState<{ problems: string[]; notes: string[] } | null>(null);
+  const [check, setCheck] = useState<{ problems: string[] } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    const t = setTimeout(() => api<{ problems: string[]; notes: string[] }>(`/api/forms/built/${id}/check?rev=${encodeURIComponent(f.rev)}`).then(setCheck).catch(() => setCheck(null)), 200);
+    const t = setTimeout(() => api<{ problems: string[] }>(`/api/forms/built/${id}/check?rev=${encodeURIComponent(f.rev)}`).then(setCheck).catch(() => setCheck(null)), 200);
     return () => clearTimeout(t);
   }, [id, f.rev]);
   return (
@@ -204,7 +204,6 @@ function ReleaseDialog({ id, first, onClose, onDone }: { id: string; first: bool
       }}>Sign and release</button>}>
       {error && <div className="error">{error}</div>}
       {check && check.problems.length > 0 && <ul className="check-list bad">{check.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-      {check && check.notes.length > 0 && <ul className="check-list">{check.notes.map((p) => <li key={p}>{p}</li>)}</ul>}
       <div className="fields">
         <label>Revision <small>the letter for this release, e.g. A</small><input className="mono" value={f.rev} onChange={(e) => setF({ ...f, rev: e.target.value.toUpperCase() })} autoFocus /></label>
         <label>Description of change <small>goes in the revision history</small><input value={f.changeDescription} onChange={(e) => setF({ ...f, changeDescription: e.target.value })} /></label>

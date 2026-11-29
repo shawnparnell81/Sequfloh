@@ -135,7 +135,7 @@ public static class BuiltFormEndpoints
             if (d is null) return Results.NotFound();
             var previous = await db.FormDesignVersions.Where(v => v.DesignId == id).Select(v => v.Rev).ToListAsync();
             var def = FormDefinitions.Parse(d.DraftJson);
-            return Results.Ok(new { problems = FormatRules.ReleaseProblems(d, def, (rev ?? "").Trim().ToUpperInvariant(), "-", previous), notes = FormatRules.Notes(def) });
+            return Results.Ok(new { problems = FormatRules.ReleaseProblems(d, def, (rev ?? "").Trim().ToUpperInvariant(), "-", previous) });
         }).RequireAny(Permissions.FormsView);
 
         g.MapPost("/{id:guid}/retire", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) => SetStatus(id, db, current, audit, retire: true)).RequireAny(Permissions.FormsManage);

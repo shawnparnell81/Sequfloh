@@ -30,7 +30,7 @@ public class BuiltFormFormatTests(TestApp app) : IAsyncLifetime
     public void Document_IDs_follow_the_policy(string id, bool ok) => Assert.Equal(ok, FormatRules.DocumentIdProblems(id).Count == 0);
 
     [Fact]
-    public async Task Release_needs_a_policy_Document_ID_and_a_later_single_letter_Rev_and_the_six_sections_are_only_a_note()
+    public async Task Release_needs_a_policy_Document_ID_and_a_later_single_letter_Rev_and_sections_are_not_checked()
     {
         var c = await app.SetupAdminAsync();
         var r = await c.PostAsJsonAsync("/api/forms/built", new { title = "Test Format", documentId = "FRM-QUA-012" });
@@ -39,7 +39,7 @@ public class BuiltFormFormatTests(TestApp app) : IAsyncLifetime
         await Release(c, id, "A", HttpStatusCode.BadRequest);
         var check = await c.GetFromJsonAsync<JsonElement>($"/api/forms/built/{id}/check?rev=A");
         Assert.Contains(check.GetProperty("problems").EnumerateArray(), p => p.GetString()!.Contains("QUA"));
-        Assert.Contains(check.GetProperty("notes").EnumerateArray(), p => p.GetString()!.Contains("Purpose") && p.GetString()!.Contains("isn't blocked"));
+        Assert.False(check.TryGetProperty("notes", out _));
 
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/{id}", new { title = "Test Format", documentId = "FRM-GEN-012" })).StatusCode);
         await Release(c, id, "AA", HttpStatusCode.BadRequest);
