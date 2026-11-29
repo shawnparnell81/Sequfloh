@@ -2,10 +2,10 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 /** The carbon page header: hazard edge, giant title (second word outlined), optional kicker and actions. */
-export function Hero({ title, kicker, actions, children }: { title: string; kicker?: string; actions?: ReactNode; children?: ReactNode }) {
+export function Hero({ title, kicker, actions, children, compact }: { title: string; kicker?: string; actions?: ReactNode; children?: ReactNode; compact?: boolean }) {
   const [first, ...rest] = title.split(" ");
   return (
-    <header className="hero no-print">
+    <header className={`hero no-print${compact ? " compact" : ""}`}>
       <div className="hazard" aria-hidden />
       <div className="hero-main">
         {kicker && <div className="kicker">{kicker}</div>}
@@ -20,11 +20,11 @@ export function Hero({ title, kicker, actions, children }: { title: string; kick
   );
 }
 
-export function SubStrip({ items, active }: { items: { path: string; label: string }[]; active: string }) {
+export function SubStrip({ items, active }: { items: { path: string; label: string; on?: boolean }[]; active: string }) {
   return (
     <nav className="substrip no-print" aria-label="Section pages">
       {items.map((i) => (
-        <Link key={i.path} to={i.path} className={active.startsWith(i.path) ? "on" : ""}>
+        <Link key={i.path} to={i.path} className={(i.on ?? active.startsWith(i.path)) ? "on" : ""}>
           {i.label}
         </Link>
       ))}

@@ -34,6 +34,30 @@ Quality, engineering and shop-floor system. ASP.NET Core API (.NET 10), React + 
   It reports "not configured" until `DocumentServer__Url`, `DocumentServer__JwtSecret` and `DocumentServer__AppUrl` are set.
   Untested against a real document server until it exists.
 
+## Phase 3: Engineering
+- Product lines: add, rename, drag to reorder, leave out of the rail and show again. A line with parts can't be deleted.
+- Part Master: product-line rail with part counts (left-out lines at the bottom), search, filters (All, No drawing, Linked,
+  Changed this week) with live counts, inline add and edit (double-click a row), side panel with Print/Edit/Cancel/Delete and link actions,
+  full part record page, Export CSV/Excel, Delete all in a line (type the line name to confirm).
+- Parts import (Excel or CSV, drag and drop or button): finds the header row and the Part number, Description, Drawing number,
+  Customer and Notes columns, shows a preview (add, skip, not usable, with reasons) and saves only on confirm.
+  Values are kept exactly as written; existing parts are never overwritten; importing never links drawings.
+- Link drawings (Part Master) / Link parts (Drawings and each drawing): runs only when pressed. Preview of matches, parts with no
+  matching drawing, parts with no Drawing number and parts already linked; untick any match; nothing is saved until Save links.
+  Matching is the part's Drawing number against drawing numbers, ignoring case and outer spaces only. Each pair is re-checked on save.
+  Drawings are never changed by linking. Manual link, change link and unlink stay available.
+- Drawings: import files or a whole folder; the person confirms each drawing number (starts as the file name without its extension),
+  types the revision if known (never read from the file name) and picks the status. Files keep their exact names.
+  Drawing record: PDF and image viewing, Revise (file + typed revision + status), set any revision Draft/Released/Superseded,
+  check out to edit on the desktop, linked parts, Print/Edit/Cancel/Delete.
+- Markups: pen, box and pinned notes on a separate layer per revision; the drawing file is never changed.
+- Revision history: product lines, then each line's drawings and their revision trail.
+- Work instructions: company number, title, line and typed revision with the file; Submit, Approve and sign (name and time),
+  Reject with a reason, Revise (back to Draft), Archive and Restore.
+- Search and scanner: parts, drawings and work instructions; exact matches first.
+- Permissions (Admin assigns): `engineering.view`, `lines.manage`, `parts.edit`, `parts.delete`, `parts.link`, `drawings.add`,
+  `drawings.edit`, `drawings.revise`, `drawings.delete`, `wi.edit`, `wi.approve`, `wi.delete`. Existing roles need these added.
+
 ## Run locally
 Requirements: .NET 10 SDK, Node 24, PostgreSQL 17.
 
@@ -56,8 +80,8 @@ For live frontend editing run `npm run dev` in `web` (http://localhost:5173, pro
 
 ## Tests
 ```bash
-dotnet test server/Torqd.Tests      # API: Phase 1 plus files: names, folders, versions, check-out, zip, previews, permissions, connector tokens
-cd web && npm test                  # tabs, scanner detection, Ask button position, file helpers
+dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs
+cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers
 ```
 API tests use `TORQD_TEST_DB` if set, otherwise `Host=localhost;Port=5544;Database=torqd_test;Username=torqd`.
 The test database is wiped before each test.

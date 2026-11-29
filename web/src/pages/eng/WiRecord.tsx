@@ -1,0 +1,117 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, upload } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { useTabTitle } from "../../lib/tabsContext";
+import type { Line, WiDetail } from "../../lib/eng";
+import { statusTone } from "../../lib/eng";
+import { fmtSize } from "../../lib/files";
+import { RecordBar } from "../../components/RecordBar";
+import { Modal } from "../../components/Modal";
+import { fmtDate } from "../admin/AdminFrame";
+import { EngFrame } from "./EngFrame";
+
+export function WiRecord() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { can } = useAuth();
+  const [w, setW] = useState<WiDetail | null>(null);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState({ number: "", title: "", productLineId: "" });
+  const [revising, setRevising] = useState(false);
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  useTabTitle(w?.number);
+  const load = useCallback(() => api<WiDetail>(`/api/eng/wi/${id}`).then(setW).catch((e) => setError(e.message)), [id]);
+  useEffect(() => { load(); api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, [load]);
+  if (!w) return <EngFrame title="Work Instructions">{error && <div className="error">{error}</div>}</EngFrame>;
+  const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
+  const post = (verb: string, body?: unknown) => act(() => api(`/api/eng/wi/${w.id}/${verb}`, { method: "POST", body }));
+  const cur = w.revisions[0];
+
+  return (
+    <EngFrame title="Work Instructions">
+      <nav className="crumbs no-print"><Link to="/engineering/wi">Work instructions</Link><span><i>/</i><a>{w.number}</a></span></nav>
+      {error && <div className="error">{error}</div>}
+      <article className="record">
+        <div className="record-head">
+          <div><div className="record-kind">Work instruction · <span className={`stat t-${statusTone(w.status)}`}>{w.status}</span></div><h1 className="record-title mono">{w.number}</h1><div className="record-sub">{w.title}</div></div>
+          <RecordBar editing={editing} canEdit={can("wi.edit")} canDelete={can("wi.delete")} recordName={`work instruction ${w.number} with every revision`}
+            onEdit={() => { setForm({ number: w.number, title: w.title, productLineId: w.productLineId ?? "" }); setEditing(true); }}
+            onSave={() => act(async () => { await api(`/api/eng/wi/${w.id}`, { method: "PUT", body: { ...form, productLineId: form.productLineId || null } }); setEditing(false); })}
+            onCancel={() => (editing ? setEditing(false) : navigate("/engineering/wi"))}
+            onDelete={async () => { try { await api(`/api/eng/wi/${w.id}`, { method: "DELETE" }); navigate("/engineering/wi"); } catch (e) { setError((e as Error).message); } }} />
+        </div>
+        {editing ? (
+          <div className="fields two">
+            <label>Number<input value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} /></label>
+            <label>Title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+            <label>Product line<select value={form.productLineId} onChange={(e) => setForm({ ...form, productLineId: e.target.value })}><option value="">None</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+          </div>
+        ) : (
+          <dl className="props">
+            <dt>Product line</dt><dd>{w.lineName ?? "—"}</dd>
+            <dt>Current revision</dt><dd className="mono">{cur?.revision} · {cur?.fileName}</dd>
+            <dt>Approval</dt><dd>{w.approvedAt ? <span className="sig">Approved by {w.approvedByName} · {fmtDate(w.approvedAt)}</span> : w.status === "In review" ? "Waiting for approval" : "Not approved"}</dd>
+            {w.rejectReason && <><dt>Rejected</dt><dd className="flag">{w.rejectedByName}: {w.rejectReason}</dd></>}
+            <dt>Last change</dt><dd>{fmtDate(w.updatedAt)}{w.updatedByName && ` · ${w.updatedByName}`}</dd>
+          </dl>
+        )}
+        <div className="file-actions no-print">
+          {cur && <a className="btn primary" href={`/api/eng/wi/revisions/${cur.id}/file`}>Download</a>}
+          {can("wi.edit") && w.status !== "Archived" && <button className="btn dark" onClick={() => setRevising(true)}>Revise</button>}
+          {can("wi.edit") && w.status === "Draft" && <button className="btn" onClick={() => post("submit")}>Submit for approval</button>}
+          {can("wi.approve") && w.status === "In review" && <button className="btn approve" onClick={() => post("approve")}>Approve and sign</button>}
+          {can("wi.approve") && w.status === "In review" && <button className="btn" onClick={() => setRejecting("")}>Reject</button>}
+          {can("wi.edit") && w.status !== "Archived" && <button className="btn ghost" onClick={() => post("archive")}>Archive</button>}
+          {can("wi.edit") && w.status === "Archived" && <button className="btn" onClick={() => post("restore")}>Restore</button>}
+        </div>
+      </article>
+
+      <div className="section-label">Revisions</div>
+      <table className="grid-table">
+        <thead><tr><th>Rev</th><th>File</th><th className="num">Size</th><th>Added</th><th>Note</th><th /></tr></thead>
+        <tbody>{w.revisions.map((r) => (
+          <tr key={r.id} className="static">
+            <td className="mono b">{r.revision}</td><td className="mono small">{r.fileName}</td><td className="num mono">{fmtSize(r.size)}</td>
+            <td>{fmtDate(r.createdAt)}{r.createdByName && ` · ${r.createdByName}`}</td><td>{r.note}</td>
+            <td><a className="mini" href={`/api/eng/wi/revisions/${r.id}/file`}>Download</a>{r.fileName.toLowerCase().endsWith(".pdf") && <> <a className="mini ghost" href={`/api/eng/wi/revisions/${r.id}/file?inline=true`} target="_blank" rel="noreferrer">View</a></>}</td>
+          </tr>))}</tbody>
+      </table>
+
+      {revising && <WiRevise id={w.id} onClose={() => setRevising(false)} onSaved={async () => { setRevising(false); await load(); }} />}
+      {rejecting !== null && (
+        <Modal title={`Reject ${w.number}`} onClose={() => setRejecting(null)}
+          actions={<button className="rb danger solid" disabled={!rejecting.trim()} onClick={async () => { await post("reject", { reason: rejecting }); setRejecting(null); }}>Reject</button>}>
+          <label>Reason<textarea rows={3} value={rejecting} onChange={(e) => setRejecting(e.target.value)} autoFocus /></label>
+        </Modal>
+      )}
+    </EngFrame>
+  );
+}
+
+function WiRevise({ id, onClose, onSaved }: { id: string; onClose: () => void; onSaved: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [revision, setRevision] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const send = async () => {
+    try {
+      const f = new FormData(); f.append("file", file!); f.append("revision", revision); f.append("note", note);
+      await upload(`/api/eng/wi/${id}/revisions`, f);
+      onSaved();
+    } catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <Modal title="Revise work instruction" onClose={onClose} actions={<button className="rb primary" disabled={!file || !revision.trim()} onClick={send}>Add revision</button>}>
+      {error && <div className="error">{error}</div>}
+      <div className="fields">
+        <label>File <small>kept exactly as named</small><input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+        <label>Revision<input value={revision} onChange={(e) => setRevision(e.target.value)} /></label>
+        <label>Note <small>optional</small><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      </div>
+      <p className="muted">A new revision goes back to Draft and needs approval again.</p>
+    </Modal>
+  );
+}

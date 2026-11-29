@@ -15,6 +15,14 @@ import { Audit } from "./pages/admin/Audit";
 import { Explorer } from "./pages/files/Explorer";
 import { FileRecord } from "./pages/files/FileRecord";
 import { Editor } from "./pages/files/Editor";
+import { PartMaster } from "./pages/eng/PartMaster";
+import { PartRecord } from "./pages/eng/PartRecord";
+import { Drawings } from "./pages/eng/Drawings";
+import { DrawingRecord } from "./pages/eng/DrawingRecord";
+import { History } from "./pages/eng/History";
+import { WorkInstructions } from "./pages/eng/WorkInstructions";
+import { WiRecord } from "./pages/eng/WiRecord";
+import { ProductLines } from "./pages/eng/ProductLines";
 
 export function App() {
   const { state, can } = useAuth();
@@ -31,6 +39,14 @@ export function App() {
           {can("files.view") && <Route path="/files/folder/:id" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/file/:id" element={<FileRecord />} />}
           {can("files.view") && <Route path="/files/file/:id/edit" element={<Editor />} />}
+          {can("engineering.view") && <Route path="/engineering" element={<PartMaster />} />}
+          {can("engineering.view") && <Route path="/engineering/parts/:id" element={<PartRecord />} />}
+          {can("engineering.view") && <Route path="/engineering/drawings" element={<Drawings />} />}
+          {can("engineering.view") && <Route path="/engineering/drawings/:id" element={<DrawingRecord />} />}
+          {can("engineering.view") && <Route path="/engineering/history" element={<History />} />}
+          {can("engineering.view") && <Route path="/engineering/wi" element={<WorkInstructions />} />}
+          {can("engineering.view") && <Route path="/engineering/wi/:id" element={<WiRecord />} />}
+          {(can("engineering.view") || can("lines.manage")) && <Route path="/engineering/lines" element={<ProductLines />} />}
           <Route path="/admin" element={<AdminHome />} />
           {(can("users.view") || can("users.manage")) && <Route path="/admin/users" element={<Users />} />}
           {(can("users.view") || can("users.manage")) && <Route path="/admin/users/:id" element={<UserRecord />} />}

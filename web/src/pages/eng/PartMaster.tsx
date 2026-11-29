@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import type { Line, PartList, PartRow } from "../../lib/eng";
+import { statusTone } from "../../lib/eng";
+import { PrintButton, RecordBar } from "../../components/RecordBar";
+import { Modal } from "../../components/Modal";
+import { fmtDate } from "../admin/AdminFrame";
+import { EngFrame } from "./EngFrame";
+import { LinkByNumber, PickDrawing } from "./LinkDialogs";
+import { PartsImport } from "./PartsImport";
+
+type Draft = { partNumber: string; description: string; drawingNumber: string; customer: string };
+const blank: Draft = { partNumber: "", description: "", drawingNumber: "", customer: "" };
+const FILTERS = [["all", "All"], ["noDrawing", "No drawing"], ["linked", "Linked"], ["recent", "Changed this week"]] as const;
+
+export function PartMaster() {
+  const { can } = useAuth();
+  const navigate = useNavigate();
+  const [lines, setLines] = useState<Line[] | null>(null);
+  const [lineId, setLineId] = useState<string>(() => localStorage.getItem("torqd.pm.line") ?? "");
+  const [showHidden, setShowHidden] = useState(false);
+  const [filter, setFilter] = useState<string>("all");
+  const [q, setQ] = useState("");
+  const [data, setData] = useState<PartList | null>(null);
+  const [error, setError] = useState("");
+  const [editId, setEditId] = useState<string | null>(null); // a part id, or "new"
+  const [draft, setDraft] = useState<Draft>(blank);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [picking, setPicking] = useState<PartRow | null>(null);
+  const [linking, setLinking] = useState(false);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [deleteAll, setDeleteAll] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  const loadLines = useCallback(() => api<Line[]>("/api/eng/lines").then((l) => {
+    setLines(l);
+    setLineId((cur) => (cur && l.some((x) => x.id === cur) ? cur : l.find((x) => !x.isHidden)?.id ?? l[0]?.id ?? ""));
+  }).catch((e) => setError(e.message)), []);
+  const load = useCallback(() => {
+    if (!lineId) { setData(null); return Promise.resolve(); }
+    return api<PartList>(`/api/eng/parts?lineId=${lineId}&filter=${filter}&q=${encodeURIComponent(q)}`).then(setData).catch((e) => setError(e.message));
+  }, [lineId, filter, q]);
+  useEffect(() => { loadLines(); }, [loadLines]);
+  useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
+  useEffect(() => { if (lineId) localStorage.setItem("torqd.pm.line", lineId); setSelected(null); setEditId(null); }, [lineId]);
+  const refresh = async () => { await Promise.all([load(), loadLines()]); };
+
+  const line = lines?.find((l) => l.id === lineId);
+  const sel = data?.rows.find((r) => r.id === selected) ?? null;
+
+  const startEdit = (r: PartRow | null) => {
+    setEditId(r?.id ?? "new");
+    setDraft(r ? { partNumber: r.partNumber, description: r.description ?? "", drawingNumber: r.drawingNumber ?? "", customer: r.customer ?? "" } : blank);
+  };
+  const save = async () => {
+    const existing = data?.rows.find((r) => r.id === editId);
+    const body = { productLineId: lineId, ...draft, notes: existing?.notes ?? null };
+    try {
+      if (editId === "new") await api("/api/eng/parts", { method: "POST", body });
+      else await api(`/api/eng/parts/${editId}`, { method: "PUT", body });
+      setEditId(null); setError("");
+      await refresh();
+    } catch (e) { setError((e as Error).message); }
+  };
+  const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await refresh(); } catch (e) { setError((e as Error).message); } };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault(); setDropping(false);
+    const f = e.dataTransfer.files[0];
+    if (f && can("parts.edit") && line) setImportFile(f);
+  };
+
+  const visibleLines = lines?.filter((l) => !l.isHidden) ?? [];
+  const hiddenLines = lines?.filter((l) => l.isHidden) ?? [];
+
+  return (
+    <EngFrame title="Part Master" wide
+      actions={can("parts.link") && line && <button className="btn primary" onClick={() => setLinking(true)}>Link drawings</button>}>
+      {error && <div className="error">{error}</div>}
+      {lines && lines.length === 0 && (
+        <div className="phase-note"><span className="phase-stamp">Start here</span>
+          <p>No product lines yet. {can("lines.manage") ? <Link to="/engineering/lines">Add a product line</Link> : "Ask an Admin to add product lines."} and then add or import parts into it.</p></div>
+      )}
+      {lines && lines.length > 0 && (
+        <div className="pm">
+          <nav className="pm-rail no-print" aria-label="Product lines">
+            <div className="rail-head">Product lines</div>
+            {visibleLines.map((l) => (
+              <button key={l.id} className={l.id === lineId ? "on" : ""} onClick={() => setLineId(l.id)}>
+                <span>{l.name}</span><b>{l.parts}</b>
+              </button>
+            ))}
+            {hiddenLines.length > 0 && (
+              <>
+                <button className="rail-more" onClick={() => setShowHidden(!showHidden)}>{showHidden ? "Hide" : "Show"} {hiddenLines.length} left out</button>
+                {showHidden && hiddenLines.map((l) => (
+                  <button key={l.id} className={`left-out ${l.id === lineId ? "on" : ""}`} onClick={() => setLineId(l.id)}><span>{l.name}</span><b>{l.parts}</b></button>
+                ))}
+              </>
+            )}
+          </nav>
+
+          <div className={`pm-main ${dropping ? "drop" : ""}`}
+            onDragOver={(e) => { if (can("parts.edit") && Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDropping(true); } }}
+            onDragLeave={() => setDropping(false)} onDrop={onDrop}>
+            <div className="pm-title">
+              <h2>{line?.name}</h2>
+              {line && <span className="count">{line.parts} parts · {line.noDrawing} without a drawing</span>}
+            </div>
+            <div className="pm-tools no-print">
+              <input type="search" className="pm-search" placeholder="Search part, description, drawing or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+              <div className="chips-filter">
+                {FILTERS.map(([k, label]) => (
+                  <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{label} <b>{data?.counts[k as keyof PartList["counts"]] ?? "–"}</b></button>
+                ))}
+              </div>
+            </div>
+            <div className="pm-tools no-print">
+              {can("parts.edit") && <button className="btn" onClick={() => startEdit(null)} disabled={editId !== null}>+ Add part</button>}
+              {can("parts.edit") && <button className="btn" onClick={() => fileInput.current?.click()}>Import parts</button>}
+              <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}`}>Export CSV</a>
+              <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}&format=xlsx`}>Export Excel</a>
+              <span className="spacer" />
+              {can("parts.delete") && line && line.parts > 0 && <button className="btn ghost danger-text" onClick={() => setDeleteAll("")}>Delete all in line</button>}
+              <PrintButton />
+              <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setImportFile(f); e.target.value = ""; }} />
+            </div>
+
+            <div className="pm-body">
+              <table className="grid-table pm-table">
+                <thead><tr><th>Part number</th><th>Description</th><th>Drawing number <small>(from file)</small></th><th>Linked drawing</th><th>Customer</th><th className="no-print" /></tr></thead>
+                <tbody>
+                  {editId === "new" && <EditRow draft={draft} setDraft={setDraft} onSave={save} onCancel={() => setEditId(null)} />}
+                  {data?.rows.map((r) => editId === r.id ? (
+                    <EditRow key={r.id} draft={draft} setDraft={setDraft} onSave={save} onCancel={() => setEditId(null)} />
+                  ) : (
+                    <tr key={r.id} className={selected === r.id ? "sel" : ""} onClick={() => setSelected(r.id)} onDoubleClick={() => can("parts.edit") && startEdit(r)}>
+                      <td className="strong mono"><Link to={`/engineering/parts/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.partNumber}</Link></td>
+                      <td>{r.description}</td>
+                      <td className="mono">{r.drawingNumber}</td>
+                      <td>
+                        {r.drawing ? (
+                          <Link className={`dchip t-${statusTone(r.drawing.status)}`} to={`/engineering/drawings/${r.drawing.id}`} onClick={(e) => e.stopPropagation()}>
+                            {r.drawing.drawingNumber}{r.drawing.revision ? <i>Rev {r.drawing.revision}</i> : null}
+                          </Link>
+                        ) : (
+                          <span className="nodwg">No drawing{can("parts.link") && <button className="mini" onClick={(e) => { e.stopPropagation(); setPicking(r); }}>Link</button>}</span>
+                        )}
+                      </td>
+                      <td>{r.customer}</td>
+                      <td className="no-print row-acts">{can("parts.edit") && <button className="mini ghost" onClick={(e) => { e.stopPropagation(); startEdit(r); }}>Edit</button>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {data && data.rows.length === 0 && editId !== "new" && (
+                <div className="drop-empty"><b>{q || filter !== "all" ? "Nothing matches" : "No parts in this line yet"}</b>
+                  {can("parts.edit") && !q && filter === "all" && <span>Drop an Excel or CSV parts file here, or use Add part.</span>}</div>
+              )}
+              {can("parts.edit") && <div className="drop-hint no-print">Double-click a row to edit it in place · drop an Excel or CSV file anywhere here to import into {line?.name}</div>}
+            </div>
+          </div>
+
+          {sel && (
+            <aside className="pm-panel no-print">
+              <div className="panel-kind">Part</div>
+              <h3 className="mono">{sel.partNumber}</h3>
+              <p>{sel.description}</p>
+              <RecordBar editing={false} canEdit={can("parts.edit")} canDelete={can("parts.delete")} recordName={`part ${sel.partNumber}`}
+                onEdit={() => startEdit(sel)} onSave={() => undefined} onCancel={() => setSelected(null)}
+                onDelete={() => act(async () => { await api(`/api/eng/parts/${sel.id}`, { method: "DELETE" }); setSelected(null); })} />
+              <div className="panel-sec">
+                <div className="panel-label">Drawing</div>
+                {sel.drawing ? (
+                  <>
+                    <div className={`dchip big t-${statusTone(sel.drawing.status)}`}>{sel.drawing.drawingNumber}{sel.drawing.revision ? <i>Rev {sel.drawing.revision}</i> : null}</div>
+                    <small className="muted">{sel.drawing.title} · {sel.drawing.status}</small>
+                    <div className="panel-acts">
+                      <button className="btn" onClick={() => navigate(`/engineering/drawings/${sel.drawing!.id}`)}>Open drawing</button>
+                      {can("parts.link") && <button className="btn" onClick={() => setPicking(sel)}>Change link</button>}
+                      {can("parts.link") && <button className="btn ghost" onClick={() => act(() => api(`/api/eng/parts/${sel.id}/link`, { method: "DELETE" }))}>Unlink</button>}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="nodwg">No drawing linked</div>
+                    {can("parts.link") && <div className="panel-acts"><button className="btn" onClick={() => setPicking(sel)}>Link a drawing</button></div>}
+                  </>
+                )}
+              </div>
+              <dl className="props tight">
+                <dt>Drawing number</dt><dd className="mono">{sel.drawingNumber ?? "—"}</dd>
+                <dt>Customer</dt><dd>{sel.customer ?? "—"}</dd>
+                <dt>Last change</dt><dd>{fmtDate(sel.updatedAt)}{sel.updatedByName && ` · ${sel.updatedByName}`}</dd>
+              </dl>
+              <Link className="linkish" to={`/engineering/parts/${sel.id}`}>Open full record →</Link>
+            </aside>
+          )}
+        </div>
+      )}
+
+      {picking && (
+        <PickDrawing partNumber={picking.partNumber} onClose={() => setPicking(null)}
+          onPick={async (d) => { await act(() => api(`/api/eng/parts/${picking.id}/link`, { method: "PUT", body: { drawingId: d.id } })); setPicking(null); }} />
+      )}
+      {linking && line && <LinkByNumber title={`Link drawings · ${line.name}`} scope={{ productLineId: line.id }} onClose={() => setLinking(false)} onSaved={refresh} />}
+      {importFile && line && <PartsImport file={importFile} lineId={line.id} lineName={line.name} onClose={() => setImportFile(null)} onSaved={refresh} />}
+      {deleteAll !== null && line && (
+        <Modal title={`Delete all ${line.parts} parts in ${line.name}?`} onClose={() => setDeleteAll(null)}
+          actions={<button className="rb danger solid" disabled={deleteAll !== line.name}
+            onClick={() => act(async () => { await api(`/api/eng/lines/${line.id}/delete-parts`, { method: "POST", body: { confirm: deleteAll } }); setDeleteAll(null); })}>Delete all</button>}>
+          <p>This removes every part in the line and their drawing links. Drawings stay. It can't be undone.</p>
+          <label>Type <b>{line.name}</b> to confirm<input value={deleteAll} onChange={(e) => setDeleteAll(e.target.value)} autoFocus /></label>
+        </Modal>
+      )}
+    </EngFrame>
+  );
+}
+
+function EditRow({ draft, setDraft, onSave, onCancel }: { draft: Draft; setDraft: (d: Draft) => void; onSave: () => void; onCancel: () => void }) {
+  const f = (k: keyof Draft, ph: string, auto = false) => (
+    <input value={draft[k]} placeholder={ph} autoFocus={auto} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+      onKeyDown={(e) => { if (e.key === "Enter") onSave(); if (e.key === "Escape") onCancel(); }} />
+  );
+  return (
+    <tr className="editing static">
+      <td>{f("partNumber", "Part number", true)}</td>
+      <td>{f("description", "Description")}</td>
+      <td>{f("drawingNumber", "Drawing number")}</td>
+      <td className="muted">Link after saving</td>
+      <td>{f("customer", "Customer")}</td>
+      <td className="row-acts"><button className="mini save" onClick={onSave}>Save</button><button className="mini ghost" onClick={onCancel}>Cancel</button></td>
+    </tr>
+  );
+}

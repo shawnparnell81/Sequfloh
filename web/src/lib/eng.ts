@@ -1,0 +1,50 @@
+export type Line = { id: string; name: string; description: string | null; isHidden: boolean; sortOrder: number; parts: number; noDrawing: number };
+export type DrawingChip = { id: string; drawingNumber: string; title: string | null; revision: string | null; status: string | null };
+export type PartRow = {
+  id: string; productLineId: string; partNumber: string; description: string | null; drawingNumber: string | null; customer: string | null; notes: string | null;
+  updatedAt: string; updatedByName: string | null; drawing: DrawingChip | null;
+};
+export type PartList = { counts: { all: number; noDrawing: number; linked: number; recent: number }; rows: PartRow[] };
+export type PartDetail = Omit<PartRow, "drawing"> & {
+  lineName: string; createdAt: string; createdByName: string | null;
+  drawing: (DrawingChip & { revisionId: string | null; fileName: string | null; linkedAt: string; linkedByName: string | null; method: string }) | null;
+};
+export type DrawingRow = {
+  id: string; drawingNumber: string; title: string | null; productLineId: string | null; lineName: string | null; checkedOutByName: string | null;
+  updatedAt: string; revision: string | null; status: string | null; fileName: string | null; parts: number;
+};
+export type RevisionRec = {
+  id: string; seq: number; revision: string; status: string; fileName: string; contentType: string; size: number; note: string | null;
+  createdAt: string; createdByName: string | null; statusChangedAt: string | null; statusChangedByName: string | null; markups: number;
+};
+export type DrawingDetail = {
+  id: string; drawingNumber: string; title: string | null; productLineId: string | null; lineName: string | null;
+  checkedOutById: string | null; checkedOutByName: string | null; checkedOutAt: string | null;
+  createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
+  revisions: RevisionRec[];
+  parts: { id: string; partNumber: string; description: string | null; line: string; linkedAt: string; linkedByName: string | null; method: string }[];
+};
+export type MarkupRec = { id: string; page: number; kind: "pen" | "box" | "note"; geometry: number[]; color: string; text: string | null; createdAt: string; createdByName: string | null; createdById: string | null };
+export type LinkPreview = {
+  matches: { partId: string; partNumber: string; line: string; drawingNumber: string; drawingId: string; drawing: string; revision: string | null }[];
+  unmatched: { partId: string; partNumber: string; line: string; drawingNumber: string }[];
+  alreadyLinked: { partId: string; partNumber: string; line: string; drawingNumber: string | null; linkedDrawing: string; same: boolean }[];
+  noDrawingNumber: number;
+};
+export type WiRow = { id: string; number: string; title: string; productLineId: string | null; lineName: string | null; status: string; updatedAt: string; approvedByName: string | null; approvedAt: string | null; revision: string | null; fileName: string | null };
+export type WiDetail = {
+  id: string; number: string; title: string; productLineId: string | null; lineName: string | null; status: string;
+  approvedByName: string | null; approvedAt: string | null; rejectedByName: string | null; rejectReason: string | null;
+  createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
+  revisions: { id: string; seq: number; revision: string; fileName: string; contentType: string; size: number; note: string | null; createdAt: string; createdByName: string | null }[];
+};
+export const REV_STATUSES = ["Draft", "Released", "Superseded"] as const;
+
+/** A suggested drawing number from a file name: the name without its extension, exactly as written. The person confirms or changes it. */
+export function numberFromFileName(name: string): string {
+  const i = name.lastIndexOf(".");
+  return (i > 0 ? name.slice(0, i) : name).trim();
+}
+
+export const statusTone = (s: string | null | undefined) =>
+  s === "Released" ? "ok" : s === "Superseded" ? "off" : s === "In review" ? "review" : s === "Archived" ? "off" : "draft";

@@ -1,0 +1,25 @@
+import type { ReactNode } from "react";
+import { useLocation } from "react-router-dom";
+import { Hero, SubStrip } from "../../components/Hero";
+
+export function engItems(path: string) {
+  return [
+    { path: "/engineering", label: "Part Master", on: path === "/engineering" || path.startsWith("/engineering/parts") },
+    { path: "/engineering/drawings", label: "Drawings" },
+    { path: "/engineering/history", label: "Revision history" },
+    { path: "/engineering/wi", label: "Work instructions" },
+    { path: "/engineering/lines", label: "Product lines" },
+  ];
+}
+
+/** Engineering pages share a compact hero so the work sits high on the screen. */
+export function EngFrame({ title, kicker, actions, children, wide }: { title: string; kicker?: string; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
+  const location = useLocation();
+  return (
+    <>
+      <Hero title={title} kicker={kicker ?? "Engineering"} actions={actions} compact />
+      <SubStrip items={engItems(location.pathname)} active={location.pathname} />
+      <section className={`content print-area${wide ? " wide" : ""}`}>{children}</section>
+    </>
+  );
+}
