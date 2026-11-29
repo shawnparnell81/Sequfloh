@@ -90,9 +90,57 @@ The starting values are in `format-policy.rules.json`. Admin can change any of t
 
 1. The ID matches `TYPE-SUBJECT-NNN`, with TYPE and SUBJECT taken from the Admin lists above.
 2. The file name matches `ID - Title - Rev X.ext`, and the ID and Rev in the name match the header.
-3. The header block has Page X of Y, ID: Title, and Document ID / Rev / Title / Date / Approved By.
+3. The header block has Page X of Y, the title line, and `Document ID: … | Rev: … | Title: … | Date: MM/DD/YYYY | Approved By: …`.
 4. Fonts are Arial or Calibri, 11 or 12 pt (titles excepted, as in the template).
-5. The required sections for the type are present, ending with a Revision History table (Rev · Date · Description of Change · Authorized By).
+5. The six required sections (1.0 Purpose, 2.0 Scope, 3.0 Responsibilities, 4.0 Procedure, 5.0 Related Documents, 6.0 Revision History) are present, ending with a Revision History table (Rev · Date · Description of Change · Authorized By).
 6. Completed records use `Prefix-Year-Sequence - part/position - work`.
 
-Still to decide (the files don't settle these): M/D/YYYY or M/D/YY; `Document ID:` or `ID:`; which PRO section list is required (§4.2's six sections or the eight-section layout most files use); whether the 12 non-matching file names get renamed. That's Shawn's call. The app never renames files on its own.
+## Decisions (Shawn Parnell, 11/28/2026)
+
+These override the "in use" notes above wherever they differ:
+
+1. **Date format: `MM/DD/YYYY`** (two-digit month, two-digit day, four-digit year, e.g. `07/17/2026`). Note: POL-GEN-001 Rev E itself shows `7/17/2026` in its header and `6/17/26` in its revision history, so it doesn't meet this either.
+2. **Header label: `Document ID:`**, which is what POL-GEN-001 Rev E uses:
+   `Document ID: POL-GEN-001 | Rev: E | Title: Document Hierarchy and Naming Policy | Date: 7/17/2026 | Approved By: Maxwell Tollefson`. That's ` | ` (space, bar, space) between fields and `Page X of Y` at top right. POL-GEN-001's title line above the metadata is `POL-GEN-001 – Document Hierarchy and Naming Policy` (ID, en dash, title).
+3. **Sections: the list POL-GEN-001 follows and PRO-GEN-001 §4.2 requires** ("all Procedures shall follow this structure"): Header · 1.0 Purpose · 2.0 Scope · 3.0 Responsibilities · 4.0 Procedure · 5.0 Related Documents · 6.0 Revision History. POL-GEN-001 Rev E uses exactly these six (its 4.0 is titled "Procedure (Policy Details)").
+   - The policy gives no separate list for work instructions or test methods, so per this decision the same six apply to every controlled document.
+4. Nothing in QualGuard is renamed or edited. The list below is for Shawn to decide on.
+
+## 11. Procedures in 02_Procedures that don't match POL-GEN-001
+
+Checked against the decisions above, using the notes already taken (no new scan). Section lists come from text extraction, which can miss a heading, so the section column says which layout a file uses, not which heading is missing. `External/OR Product Alert Expectations and Work Flow.pdf` is an outside document and isn't checked.
+
+**Date not MM/DD/YYYY.** Only WIN-TST-015, 016, 017 and 018 match (10/19/2026, 10/20/2026, 10/19/2026, 10/25/2026).
+- Two-digit year: PRO-GEN-003 (7/17/26), PRO-GEN-004 (7/14/26), TST-DIM-001 (2/12/26), TST-GEN-001 (7/15/26), TST-SPR-001 (2/12/26).
+- Single-digit month or day: all the others, e.g. PRO-GEN-001 (6/17/2026), WIN-TST-014 (10/1/2026). WIN-TST-012/013 show only the template's date (2/4/2026).
+
+**Header label or separators.**
+- PRO-GEN-001: label is `ID:`, not `Document ID:`.
+- WIN-TST-017: the header has no proper ID or Rev field (`Document ID: WIN-TST-017-43GM1000PS CSA Spacer Inspection- | Title:`).
+- WIN-TST-015, WIN-TST-016: no `|` between the ID and `Rev:`.
+- No space before `|` (`TST-DIM-001| Rev`): TST-DIM-001, TST-GEN-001, TST-SPR-001, WIN-GEN-001, WIN-GEN-002, WIN-SPR-001, WIN-TST-001, 002, 003, 004, 008, 009, 010, 011, 014.
+- Title line: none uses POL-GEN-001's `ID – Title`. Most PRO-GEN, PRO-NCR, PRO-RPN, TST and several WIN-TST files use `ID: Title`. PRO-DEV, PRO-VAL, WIN-GEN, WIN-SPR and WIN-TST-007, 009 and 014–018 start straight at the `Document ID` line.
+
+**Sections not the six-section list.** WIN-TST-007 matches. PRO-GEN-001, 002, 003, 004 match.
+- PRO-DEV-001, PRO-DEV-002, PRO-GEN-005, PRO-VAL-001, 002, 003: eight sections (adds 4.0 Definitions, 6.0 Records, 7.0 References; Revision History is 8.0).
+- PRO-NCR-001: adds 6.0 Training (Revision History is 7.0).
+- PRO-RPN-001: Revision History numbered 8.0 after 5.0.
+- TST-DIM-001, TST-GEN-001, TST-SPR-001: their own test-method layouts (Equipment & Reagents, Acceptance Criteria, Reporting…).
+- Every other WIN file (WIN-GEN-001, 002, WIN-SPR-001, WIN-TST-001 to 006 and 008 to 018): the work-instruction layout (Safety & PPE, Tools & Materials, Troubleshooting / References…) or its own sections. WIN-TST-017 starts at 6.0.
+
+**File name not `ID - Title - Rev X.ext`.**
+- Extra `.doc`: PRO-DEV-002 (`.doc.pdf`), WIN-TST-007 (`.doc.pdf`), WIN-TST-009 (`.doc.doc.pdf`).
+- No space before `- Rev`: WIN-TST-001, WIN-TST-011, WIN-TST-012.
+- No `- Rev X`: WIN-TST-014, WIN-TST-018 (WIN-TST-018 also uses underscores).
+- Hyphen instead of ` - ` after the ID: WIN-TST-015, WIN-TST-016 (also no `-` before `Rev A`), WIN-TST-017 (also `-Rev A`).
+
+**Header mistakes.**
+- PRO-DEV-002: header says `PRO-DEV-001 … Fuel Pump Development`.
+- PRO-VAL-002 (GDI Validation) and PRO-VAL-003 (Fuel Injector Validation): header title says `Fuel Pump Validation`.
+- WIN-TST-001: ID typed `Win-TST-001`.
+- WIN-TST-009: header Rev B, file name Rev C.
+- WIN-TST-010: ID typed `WIN- TST-010`; header title `Breaker Calibration Methods` (file: Beaker).
+- WIN-TST-012, WIN-TST-013: still the template's header (`TMP-WIN-001 … Work Instruction Template`) and title `WORK INSTRUCTION: [INSERT TITLE HERE]`.
+- WIN-TST-014: header ID `TMP-WIN-014`.
+- WIN-TST-017: see header label above.
+- Header title differs from the file name: PRO-GEN-002 (Control of Quality and Technical Records / Control of Records), WIN-TST-004 (adds "& Benchmarking"), WIN-TST-005 (Electronic Shock/Strut Testing & Benchmarking / Electronic Shock Performance Testing), WIN-TST-008 (adds "& Testing"), WIN-TST-016 (KATOOL / Ktool).
