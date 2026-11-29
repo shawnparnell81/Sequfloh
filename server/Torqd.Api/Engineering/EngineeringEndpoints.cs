@@ -402,10 +402,7 @@ public static class EngineeringEndpoints
             d.Id, d.DrawingNumber, d.NumberKey,
             revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
         }).ToListAsync();
-        // A number held by more than one drawing (possible in imported data) is never matched: a person links those by hand.
-        var groups = drawings.Where(d => d.NumberKey.Length > 0).GroupBy(d => d.NumberKey).ToList();
-        var byKey = groups.Where(x => x.Count() == 1).ToDictionary(x => x.Key, x => x.First());
-        var ambiguous = groups.Where(x => x.Count() > 1).Select(x => x.Key).ToHashSet();
+        var byKey = drawings.Where(d => d.NumberKey.Length > 0).ToDictionary(d => d.NumberKey);
         var allDrawings = await db.Drawings.AsNoTracking().Select(d => new { d.Id, d.DrawingNumber }).ToDictionaryAsync(d => d.Id, d => d.DrawingNumber);
         var links = (await db.PartDrawingLinks.AsNoTracking().Select(k => new { k.PartId, k.DrawingId }).ToListAsync())
             .GroupBy(k => k.PartId).ToDictionary(x => x.Key, x => x.First().DrawingId);
@@ -425,8 +422,6 @@ public static class EngineeringEndpoints
             if (key.Length == 0) { if (req.DrawingId is null) noNumber++; continue; }
             if (byKey.TryGetValue(key, out var d))
                 matches.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, drawingId = d.Id, drawing = d.DrawingNumber, d.revision });
-            else if (ambiguous.Contains(key))
-                unmatched.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, reason = "More than one drawing has this number. Link it by hand." });
             else if (req.DrawingId is null)
                 unmatched.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber });
         }

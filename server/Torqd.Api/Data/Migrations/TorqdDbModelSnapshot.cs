@@ -562,7 +562,8 @@ namespace Torqd.Api.Data.Migrations
 
                     b.HasIndex("FolderId");
 
-                    b.HasIndex("NumberKey");
+                    b.HasIndex("NumberKey")
+                        .IsUnique();
 
                     b.HasIndex("ProductLineId");
 

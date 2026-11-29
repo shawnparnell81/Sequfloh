@@ -449,8 +449,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
             e.Property(x => x.NumberKey).HasMaxLength(100);
             e.Property(x => x.Title).HasMaxLength(300);
-            // Not unique: imported data can hold two different drawings with the same number. People still can't make a second one.
-            e.HasIndex(x => x.NumberKey);
+            // One drawing per number. Many parts (e.g. each retailer's part number) may link to it.
+            e.HasIndex(x => x.NumberKey).IsUnique();
             e.HasIndex(x => x.SourceId).IsUnique();
             e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(x => x.Revisions).WithOne().HasForeignKey(r => r.DrawingId).OnDelete(DeleteBehavior.Cascade);
@@ -470,7 +470,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
         b.Entity<PartDrawingLink>(e =>
         {
             e.ToTable("part_drawing_links");
-            // A part can have more than one drawing when the source data linked it to several.
+            // Many parts (e.g. each retailer's part number) can link to one drawing; a part can have more than one drawing when the source linked it to several.
             e.HasKey(x => new { x.PartId, x.DrawingId });
             e.Property(x => x.Method).HasMaxLength(20);
             e.HasIndex(x => x.DrawingId);

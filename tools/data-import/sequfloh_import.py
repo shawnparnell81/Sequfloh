@@ -11,7 +11,14 @@ Runs only against LOCAL databases. It reads the source copy, never changes it, a
   # parts: the review workbook only. Parts are NOT imported (on hold until Shawn decides).
   python3 tools/data-import/sequfloh_import.py parts-review --out /workspace/torqd-exports
 
-Drawing rules: every drawing comes over with its number, title, revisions, file names and file references exactly as
+Drawing rules: one drawing per drawing number (TORQ'D keeps numbers unique; many part numbers may link to one drawing).
+When the source holds several drawings with the same number (compared trimmed, upper case), one is kept:
+  1. if any copies are linked to parts, only those are candidates; otherwise all copies are
+  2. of the candidates, the one whose newest revision was uploaded most recently
+  3. tie: the one linked to more parts, then the newest drawing update, then the lowest source Id
+The other copies are not imported (their source rows and stored files are left alone). A number already used in
+TORQ'D by a drawing that didn't come from this source is not imported either; it is reported.
+Every drawing that comes over keeps with its number, title, revisions, file names and file references exactly as
 they are in the source. Files are not copied: each revision keeps the source storage key, so TORQ'D reads the files
 already in storage. No part links are made. Running it again adds only drawings it hasn't brought over before.
 
@@ -80,6 +87,26 @@ def source_drawings():
     for v in by.values(): v.sort(key=lambda r: (r["CreatedAt"], r["Id"]))
     return ds, by
 
+def source_links():
+    out = defaultdict(list)
+    for l in rows(args.source_db, f'select "PartId", "DrawingId" from {S}.drawing_part_links'): out[l["DrawingId"]].append(l["PartId"])
+    return out
+
+def key_of(d): return number_of(d).strip().upper()
+
+def keepers(ds, revs, dlinks):
+    """Duplicate groups by number key and the kept drawing Id for every key (see the rule at the top)."""
+    groups = defaultdict(list)
+    for d in ds: groups[key_of(d)].append(d)
+    keep = {}
+    for k, g in groups.items():
+        cand = [d for d in g if dlinks.get(d["Id"])] or g
+        last = lambda d: max((r["CreatedAt"] for r in revs.get(d["Id"], [])), default="")
+        cand = sorted(cand, key=lambda d: d["Id"])
+        cand.sort(key=lambda d: (last(d), len(dlinks.get(d["Id"], [])), d["UpdatedAt"] or ""), reverse=True)
+        keep[k] = cand[0]["Id"]
+    return {k: g for k, g in groups.items() if len(g) > 1}, keep
+
 def number_of(d):
     # The source keeps most drawing numbers in Title and leaves DrawingNumber empty; the number is taken as written.
     return d["DrawingNumber"] if (d["DrawingNumber"] or "").strip() else d["Title"]
@@ -87,24 +114,35 @@ def number_of(d):
 # ---------- drawings ----------
 if args.command == "drawings":
     ds, revs = source_drawings(); names = users()
+    dups, keep = keepers(ds, revs, source_links()); kept = set(keep.values())
     have = {r["SourceId"] for r in rows(args.target_db, 'select "SourceId" from drawings where "SourceId" is not null')}
+    other_keys = {r["NumberKey"] for r in rows(args.target_db, 'select "NumberKey" from drawings where "SourceId" is null')}
+    extra_in_db = [d["Id"] for d in ds if d["Id"] in have and d["Id"] not in kept]
     problems = []
     for d in ds:
         if not revs.get(d["Id"]): problems.append((d, "no revision or file"))
         for r in revs.get(d["Id"], []):
             if len(r["StorageKey"]) > 80: problems.append((d, "storage key longer than TORQ'D keeps"))
         if len(number_of(d)) > 100: problems.append((d, "number longer than 100 characters"))
+    for d in ds:
+        if d["Id"] in kept and key_of(d) in other_keys: problems.append((d, "number already used by a TORQ'D drawing that isn't from this source"))
     bad = {d["Id"] for d, _ in problems}
-    new = [d for d in ds if d["Id"] not in have and d["Id"] not in bad]
-    keys = Counter(number_of(d).strip().upper() for d in ds)
+    new = [d for d in ds if d["Id"] in kept and d["Id"] not in have and d["Id"] not in bad]
     nrev = sum(len(revs[d["Id"]]) for d in new)
     print(f"Source drawings: {len(ds)} ({sum(len(v) for v in revs.values())} revisions), already in TORQ'D: {len(have & {d['Id'] for d in ds})}, "
           f"to add: {len(new)} with {nrev} revisions, not addable: {len(bad)}")
-    print(f"Numbers shared by more than one drawing in the source: {sum(1 for v in keys.values() if v > 1)} numbers, {sum(v for v in keys.values() if v > 1)} drawings (kept as separate drawings)")
+    print(f"Numbers shared by more than one drawing in the source: {len(dups)} numbers, {sum(len(g) for g in dups.values())} drawings; "
+          f"one kept per number, {sum(len(g) - 1 for g in dups.values())} extra copies not imported")
+    print(f"Extra copies already in TORQ'D from an earlier run (their TORQ'D rows are removed on --apply; files untouched): {len(extra_in_db)}")
     print(f"Drawings whose number comes from Title (DrawingNumber empty in the source): {sum(1 for d in ds if not (d['DrawingNumber'] or '').strip())}")
     for d, why_ in problems[:20]: print("  not addable:", d["Title"], "-", why_)
     if not args.apply:
         print("Dry run. Nothing written. Add --apply to write."); sys.exit(0)
+    if extra_in_db:
+        ids = ",".join(f"'{i}'" for i in extra_in_db)
+        psql(args.target_db, "-q", input=f"""BEGIN;
+DELETE FROM drawings WHERE "SourceId" IN ({ids}) AND NOT EXISTS (SELECT 1 FROM part_drawing_links l WHERE l."DrawingId" = drawings."Id");
+COMMIT;""")
     tmp = tempfile.mkdtemp()
     dpath, rpath = os.path.join(tmp, "d.csv"), os.path.join(tmp, "r.csv")
     with open(dpath, "w", newline="") as f:
@@ -151,10 +189,16 @@ if args.command == "parts-review":
         while fid and fid in folders and fid not in seen:
             seen.add(fid); parts.append(folders[fid]["Name"]); fid = folders[fid]["ParentId"]
         return " / ".join(reversed(parts))
-    links = defaultdict(list); linked_drawings = set()
-    for l in rows(args.source_db, f'select "PartId", "DrawingId" from {S}.drawing_part_links'):
-        links[l["PartId"]].append(dmap[l["DrawingId"]]); linked_drawings.add(l["DrawingId"])
-    for v in links.values(): v.sort(key=lambda d: number_of(d).upper())
+    dlinks = source_links(); dups, keep = keepers(ds, revs, dlinks); kept = set(keep.values())
+    pn = {p["Id"]: p["PartNumber"] for p in ps}
+    # every source link points at the kept drawing of its number (same number, so nothing is guessed)
+    links = defaultdict(dict); only_extra = set(); linked_drawings = set()
+    for did, pids in dlinks.items():
+        k = key_of(dmap[did])
+        for pid in pids: links[pid][keep[k]] = dmap[keep[k]]; linked_drawings.add(keep[k])
+    for pid in {pid for pids in dlinks.values() for pid in pids}:
+        if not any(did in kept for did, pids in dlinks.items() if pid in pids): only_extra.add(pid)
+    links = {pid: sorted(v.values(), key=lambda d: key_of(d)) for pid, v in links.items()}
     rank = {k: i for i, k in enumerate(LINES)}
     stats = defaultdict(Counter); with_dwg, no_dwg, missing = [], [], []
     for p in ps:
@@ -167,17 +211,30 @@ if args.command == "parts-review":
         if upc: s["with UPC"] += 1
         else: s["missing UPC"] += 1; missing.append([p["PartNumber"], line, "Yes" if dw else "No", "; ".join(number_of(d) for d in dw)])
         if dw:
-            for d in dw: with_dwg.append([line, p["PartNumber"], number_of(d), upc])
+            note = "Linked in the source only to a duplicate copy of this drawing number; shown with the kept drawing" if p["Id"] in only_extra else ""
+            for d in dw: with_dwg.append([line, p["PartNumber"], number_of(d), upc, note])
         elif upc: no_dwg.append([p["PartNumber"], line, upc])
     key = lambda line, pn: (rank.get(line, 99), line, pn.upper())
     with_dwg.sort(key=lambda r: key(r[0], r[1])); no_dwg.sort(key=lambda r: key(r[1], r[0])); missing.sort(key=lambda r: key(r[1], r[0]))
     unlinked = []
     for d in ds:
-        if d["Id"] in linked_drawings: continue
+        if d["Id"] in linked_drawings or d["Id"] not in kept: continue
         r = revs.get(d["Id"], [])[-1:] or [{"Revision": "", "FileName": ""}]
         unlinked.append([number_of(d), r[0]["Revision"], r[0]["FileName"], "", folder_path(d["FolderId"])])
     unlinked.sort(key=lambda r: r[0].upper())
 
+    from zoneinfo import ZoneInfo
+    def day(ts):
+        if not ts: return ""
+        t = datetime.datetime.fromisoformat(ts.replace(" ", "T"))
+        if t.tzinfo is None: t = t.replace(tzinfo=datetime.timezone.utc)
+        return t.astimezone(ZoneInfo("America/New_York")).strftime("%m/%d/%Y")
+    duprows = []
+    for k in sorted(dups):
+        for d in sorted(dups[k], key=lambda d: (d["Id"] != keep[k], d["Id"])):
+            r = revs.get(d["Id"], [])[-1:] or [{"Revision": "", "FileName": "", "CreatedAt": ""}]
+            parts_ = sorted({pn[x] for x in dlinks.get(d["Id"], []) if x in pn}, key=str.upper)
+            duprows.append([number_of(d), r[0]["Revision"], r[0]["FileName"], folder_path(d["FolderId"]), day(r[0]["CreatedAt"]), "; ".join(parts_), "Yes" if d["Id"] == keep[k] else "No"])
     os.makedirs(args.out, exist_ok=True)
     wb = Workbook(); wb.properties.creator = "Shawn Parnell"; wb.properties.lastModifiedBy = "Shawn Parnell"; wb.properties.title = "TORQ'D parts review"
     bold = Font(bold=True)
@@ -190,15 +247,18 @@ if args.command == "parts-review":
         ws.freeze_panes = "A2"; ws.auto_filter.ref = ws.dimensions
         for i, w in enumerate(widths, 1): ws.column_dimensions[get_column_letter(i)].width = w
     t1 = wb.active; t1.title = "Parts with Drawings"
-    sheet(t1, ["Product Line", "Part Number", "DWG Number", "UPC Code"], with_dwg, [20, 20, 30, 18], ["B", "C", "D"])
+    sheet(t1, ["Product Line", "Part Number", "DWG Number", "UPC Code", "Note"], with_dwg, [20, 20, 30, 18, 60], ["B", "C", "D"])
     sheet(wb.create_sheet("Parts No Drawing"), ["Part Number", "Product Line", "UPC Code"], no_dwg, [20, 20, 18], ["A", "C"])
     sheet(wb.create_sheet("Drawings Not Linked"), ["DWG Number", "Rev", "File Name", "Product Line", "Folder"], unlinked, [30, 8, 34, 16, 60], ["A", "B"])
     sheet(wb.create_sheet("Missing UPC"), ["Part Number", "Product Line", "Has Drawing", "DWG Number"], missing, [20, 20, 12, 30], ["A", "D"])
+    sheet(wb.create_sheet("Duplicate Drawings"), ["DWG Number", "Rev", "File Name", "Folder", "Upload Date", "Linked Part Numbers", "Kept"], duprows, [30, 8, 34, 50, 12, 60, 8], ["A", "B"])
     stamp = datetime.date.today().strftime("%Y-%m-%d")
     xl = os.path.join(args.out, f"TORQD-parts-review-{stamp}.xlsx"); wb.save(xl)
     mc = os.path.join(args.out, f"TORQD-parts-missing-UPC-{stamp}.csv")
     with open(mc, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f); w.writerow(["Part Number", "Product Line", "Has Drawing", "DWG Number"]); w.writerows(missing)
     print(f"Wrote {xl} and {mc}")
+    print(f"Duplicate groups {len(dups)}, drawings in them {len(duprows)}, kept {len(dups)}; parts whose only source link was a non-kept copy: {len(only_extra)} "
+          f"(in scope and listed: {len({r[1] for r in with_dwg if r[4]})})")
     print(f"Tab 1 rows {len(with_dwg)} ({len({(r[0], r[1]) for r in with_dwg})} parts), tab 2 {len(no_dwg)}, tab 3 {len(unlinked)}, missing UPC {len(missing)}")
     for k in sorted(stats, key=lambda k: (rank.get(k, 99), k)): print(k, dict(stats[k]))
