@@ -14,7 +14,7 @@ public static class DesignStatus
 public class FormDesign
 {
     public Guid Id { get; set; } = Guid.NewGuid();
-    /// <summary>The controlled Document ID (e.g. FRM-QUA-012). Typed by a person; checked against the format rules when released.</summary>
+    /// <summary>The controlled Document ID (e.g. FRM-GEN-001). Typed by a person; checked against the format rules when released.</summary>
     public string? DocumentId { get; set; }
     public string Title { get; set; } = "";
     public string TitleKey { get; set; } = "";

@@ -18,5 +18,6 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Forms/Built/Library/*.qgt" LogicalName="template-library/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Forms/Built/format-policy.rules.json" LogicalName="format-policy.rules.json" />
   </ItemGroup>
 </Project>

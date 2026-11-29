@@ -71,7 +71,7 @@ export function NewDesign({ libraryKey, title: start, onClose, onMade }: { libra
       {error && <div className="error">{error}</div>}
       <div className="fields">
         <label>Title<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} autoFocus /></label>
-        <label>Document ID <small>e.g. FRM-QUA-012; can be added before release</small><input className="mono" value={f.documentId} onChange={(e) => setF({ ...f, documentId: e.target.value })} /></label>
+        <label>Document ID <small>e.g. FRM-GEN-001; can be added before release</small><input className="mono" value={f.documentId} onChange={(e) => setF({ ...f, documentId: e.target.value })} /></label>
         <label>Category <small>optional, your own grouping</small><input value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></label>
         <label>Record number prefix <small>optional, e.g. TRP gives TRP-2026-001; blank uses the Document ID</small><input className="mono" value={f.recordPrefix} onChange={(e) => setF({ ...f, recordPrefix: e.target.value })} /></label>
       </div>
