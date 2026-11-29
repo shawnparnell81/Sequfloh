@@ -105,4 +105,43 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/forms/built/entries/{eid}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/forms/built/entries/{eid}/files/{fid}")).StatusCode);
     }
+
+    [Fact]
+    public async Task A_record_started_from_a_part_fills_only_what_TORQD_holds()
+    {
+        var c = await app.SetupAdminAsync();
+        static async Task<Guid> Id(HttpResponseMessage r) { Assert.Equal(HttpStatusCode.Created, r.StatusCode); return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid(); }
+        var line = await Id(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test CSA", description = (string?)null, isHidden = false }));
+        var part = await Id(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-PN-1", description = "Test strut", drawingNumber = (string?)null, customer = "Test Customer", notes = (string?)null }));
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/eng/parts/{part}/assembly", new { values = new Dictionary<string, string?> { ["topNutPn"] = "TEST-NUT" } })).StatusCode);
+
+        var r = await c.PostAsJsonAsync("/api/forms/built", new { title = "Test Prefill", documentId = "FRM-TST-902" });
+        var id = (await Json(r)).GetProperty("id").GetGuid();
+        var def = new
+        {
+            schemaVersion = 2,
+            sections = new[] { new { key = "s", title = "Part" } },
+            fields = new object[]
+            {
+                new { key = "pn", label = "Part number", type = "text", section = "s", prefill = "part.number" },
+                new { key = "nut", label = "Top nut", type = "text", section = "s", prefill = "assembly.topNutPn" },
+                new { key = "spring", label = "Spring", type = "text", section = "s", prefill = "assembly.springPn" },
+                new { key = "wo", label = "Order", type = "text", section = "s", prefill = "wo.number" },
+                new { key = "cust", label = "Customer", type = "customer", section = "s" },
+                new { key = "qty", label = "Quantity", type = "number", section = "s", prefill = "part.number" },
+            },
+        };
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/{id}/definition", new { definition = def })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "A", changeDescription = "Initial release", password = "test-password-1" })).StatusCode);
+        var eid = (await Json(await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { partId = part }))).GetProperty("id").GetGuid();
+        var v = (await Json(await c.GetAsync($"/api/forms/built/entries/{eid}"))).GetProperty("values");
+        Assert.Equal("TEST-PN-1", v.GetProperty("pn").GetString());
+        Assert.Equal("TEST-NUT", v.GetProperty("nut").GetString());
+        Assert.Equal("Test Customer", v.GetProperty("cust").GetString());
+        Assert.False(v.TryGetProperty("spring", out _));
+        Assert.False(v.TryGetProperty("wo", out _));
+        Assert.False(v.TryGetProperty("qty", out _));
+        // The part itself is untouched.
+        Assert.Equal("TEST-PN-1", (await Json(await c.GetAsync($"/api/eng/parts/{part}"))).GetProperty("partNumber").GetString());
+    }
 }

@@ -23,6 +23,7 @@ export function BuiltDesign() {
   const [editing, setEditing] = useState(false);
   const [meta, setMeta] = useState({ title: "", documentId: "", category: "", description: "", recordPrefix: "" });
   const [releasing, setReleasing] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   useTabTitle(d?.design.title);
@@ -52,10 +53,6 @@ export function BuiltDesign() {
     try { await api(`/api/forms/built/${x.id}${path}`, { method }); if (method === "DELETE") navigate("/forms/built"); else await load(); }
     catch (e) { setError((e as Error).message); }
   };
-  const startRecord = async () => {
-    try { const r = await api<{ id: string }>(`/api/forms/built/${x.id}/entries`, { method: "POST", body: {} }); navigate(`/forms/records/${r.id}`); }
-    catch (e) { setError((e as Error).message); }
-  };
 
   return (
     <FormsFrame title="Built forms">
@@ -70,7 +67,7 @@ export function BuiltDesign() {
             <div className="record-sub">{x.rev ? <>Rev {x.rev} · released {fmtDay(x.releasedAt!)}{x.approvedByName && ` · approved by ${x.approvedByName}`}</> : "Not released yet"}</div>
           </div>
           <div className="file-actions no-print">
-            {can("forms.fill") && x.status === "Released" && <button className="btn primary" onClick={startRecord}>Fill a new record</button>}
+            {can("forms.fill") && x.status === "Released" && <button className="btn primary" onClick={() => setStarting(true)}>Fill a new record</button>}
             {manage && !retired && <button className="btn" onClick={() => setReleasing(true)} disabled={dirty}>{x.currentVersion ? "Release a new revision" : "Release"}</button>}
             {manage && !editing && <button className="btn" onClick={() => { setMeta({ title: x.title, documentId: x.documentId ?? "", category: x.category ?? "", description: x.description ?? "", recordPrefix: x.recordPrefix ?? "" }); setEditing(true); }}>Edit details</button>}
             {manage && (retired ? <button className="btn" onClick={() => act("/restore")}>Restore</button> : <button className="btn" onClick={() => act("/retire")}>Retire</button>)}
@@ -130,8 +127,59 @@ export function BuiltDesign() {
           <tbody>{d.versions.map((v) => <tr key={v.number} className="static"><td className="mono b">{v.rev}</td><td>{fmtDay(v.releasedAt)}</td><td>{v.changeDescription}</td><td>{v.approvedByName}</td></tr>)}</tbody>
         </table>))}
 
+      {starting && <StartRecord id={x.id} onClose={() => setStarting(false)} onMade={(eid) => navigate(`/forms/records/${eid}`)} />}
       {releasing && <ReleaseDialog id={x.id} first={!x.currentVersion} onClose={() => setReleasing(false)} onDone={async () => { setReleasing(false); setNote("Released."); await load(); }} />}
     </FormsFrame>
+  );
+}
+
+type Pick = { id: string; label: string };
+/** Start a record: optionally from a work order, a part or a drawing, so the fields set to "Fill from" start filled in. */
+function StartRecord({ id, onClose, onMade }: { id: string; onClose: () => void; onMade: (id: string) => void }) {
+  const [orders, setOrders] = useState<{ id: string; number: string; title: string }[]>([]);
+  const [wo, setWo] = useState("");
+  const [reference, setReference] = useState("");
+  const [part, setPart] = useState<Pick | null>(null);
+  const [drawing, setDrawing] = useState<Pick | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api<{ id: string; number: string; title: string }[]>("/api/wo?status=open").then(setOrders).catch(() => setOrders([])); }, []);
+  return (
+    <Modal title="Fill a new record" onClose={onClose}
+      actions={<button className="rb primary" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { const r = await api<{ id: string }>(`/api/forms/built/${id}/entries`, { method: "POST", body: { workOrderId: wo || null, partId: part?.id ?? null, drawingId: drawing?.id ?? null, reference: reference.trim() || null } }); onMade(r.id); }
+        catch (e) { setError((e as Error).message); setBusy(false); }
+      }}>{busy ? "Starting…" : "Start"}</button>}>
+      {error && <div className="error">{error}</div>}
+      <div className="fields">
+        <label>Reference <small>optional — a lot, serial or date, typed by you</small><input value={reference} onChange={(e) => setReference(e.target.value)} autoFocus /></label>
+        <label>Work order <small>optional</small><select value={wo} onChange={(e) => setWo(e.target.value)}><option value="">Not on a work order</option>{orders.map((o) => <option key={o.id} value={o.id}>{o.number} · {o.title}</option>)}</select></label>
+        <Lookup label="Part" hint="optional — type a part number" url={(q) => `/api/eng/parts?q=${encodeURIComponent(q)}`} show={(r) => String(r.partNumber ?? "")} value={part} onPick={setPart} />
+        <Lookup label="Drawing" hint="optional — type a drawing number" url={(q) => `/api/eng/drawings?q=${encodeURIComponent(q)}`} show={(r) => String(r.drawingNumber ?? "")} value={drawing} onPick={setDrawing} />
+      </div>
+      <p className="muted">Fields set to fill from a part, drawing or work order start with what TORQ'D holds for it. Anything TORQ'D doesn't hold stays blank.</p>
+    </Modal>
+  );
+}
+
+function Lookup({ label, hint, url, show, value, onPick }: { label: string; hint: string; url: (q: string) => string; show: (r: Record<string, unknown>) => string; value: Pick | null; onPick: (p: Pick | null) => void }) {
+  const [q, setQ] = useState(value?.label ?? "");
+  const [hits, setHits] = useState<Pick[]>([]);
+  useEffect(() => {
+    if (!q.trim() || q === value?.label) { setHits([]); return; }
+    const t = setTimeout(() => api<Record<string, unknown>[] | { rows?: Record<string, unknown>[] }>(url(q.trim())).then((r) => {
+      const list = Array.isArray(r) ? r : r.rows ?? [];
+      setHits(list.slice(0, 8).map((x) => ({ id: String(x.id), label: show(x) })));
+    }).catch(() => setHits([])), 200);
+    return () => clearTimeout(t);
+  }, [q]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <label className="lookup">{label} <small>{hint}</small>
+      <input className="mono" value={q} onChange={(e) => { setQ(e.target.value); if (value) onPick(null); }} />
+      {hits.length > 0 && <div className="lookup-hits">{hits.map((h) => <button key={h.id} type="button" onClick={() => { onPick(h); setQ(h.label); setHits([]); }}>{h.label}</button>)}</div>}
+      {value && <small className="ok">Picked {value.label}</small>}
+    </label>
   );
 }
 
