@@ -19,6 +19,13 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
     public DbSet<TimeCorrection> TimeCorrections => Set<TimeCorrection>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectCost> ProjectCosts => Set<ProjectCost>();
+    public DbSet<CrewSession> CrewSessions => Set<CrewSession>();
+    public DbSet<ChargebackReport> Chargebacks => Set<ChargebackReport>();
+    public DbSet<ChargebackLink> ChargebackLinks => Set<ChargebackLink>();
+    public DbSet<ChargebackPart> ChargebackParts => Set<ChargebackPart>();
+    public DbSet<ChargebackCost> ChargebackCosts => Set<ChargebackCost>();
     public DbSet<FormTemplate> FormTemplates => Set<FormTemplate>();
     public DbSet<FormAssignment> FormAssignments => Set<FormAssignment>();
     public DbSet<FilledForm> FilledForms => Set<FilledForm>();
@@ -146,6 +153,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.HasOne<DrawingRevision>().WithMany().HasForeignKey(x => x.DrawingRevisionId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<WorkInstruction>().WithMany().HasForeignKey(x => x.WorkInstructionId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.ValidationFormId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.ProjectId);
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<WorkOrderCrew>(e =>
         {
@@ -177,6 +186,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             // One running clock per person.
             e.HasIndex(x => x.UserId).IsUnique().HasFilter("\"EndedAt\" IS NULL").HasDatabaseName("IX_time_entries_running");
             e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.ProjectId);
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<TimeCorrection>(e =>
         {
@@ -187,6 +198,86 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.DecisionNote).HasMaxLength(1000);
             e.HasIndex(x => x.Status);
             e.HasOne<TimeEntry>().WithMany().HasForeignKey(x => x.TimeEntryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<Project>(e =>
+        {
+            e.ToTable("projects");
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.NameKey).HasMaxLength(200);
+            e.Property(x => x.Reference).HasMaxLength(100);
+            e.Property(x => x.Customer).HasMaxLength(200);
+            e.Property(x => x.Description).HasMaxLength(2000);
+            e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasIndex(x => x.NameKey).IsUnique();
+            e.HasIndex(x => x.Status);
+        });
+        b.Entity<ProjectCost>(e =>
+        {
+            e.ToTable("project_costs");
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.Note).HasMaxLength(1000);
+            e.Property(x => x.Amount).HasPrecision(14, 2);
+            e.HasIndex(x => new { x.ProjectId, x.Seq });
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<CrewSession>(e =>
+        {
+            e.ToTable("crew_sessions");
+            e.Property(x => x.Lead).HasMaxLength(200);
+            e.Property(x => x.Note).HasMaxLength(1000);
+            e.HasIndex(x => x.WorkOrderId);
+            e.HasIndex(x => x.ProjectId);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<ChargebackReport>(e =>
+        {
+            e.ToTable("chargebacks");
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Scope).HasMaxLength(20);
+            e.Property(x => x.PeriodLabel).HasMaxLength(100);
+            foreach (var p in new[] { "Supplier", "SupplierReference", "WorkOrderNumber", "PartNumber", "SupplierPartNumber", "DiscoveryMethod", "Result" })
+                e.Property(p).HasMaxLength(300);
+            foreach (var p in new[] { "PartDescription", "LotCodes" }) e.Property(p).HasMaxLength(1000);
+            foreach (var p in new[] { "TaskDescription", "RootCause", "CorrectiveAction", "Notes" }) e.Property(p).HasMaxLength(8000);
+            e.Property(x => x.Sections).HasMaxLength(1000);
+            e.Property(x => x.HourlyRate).HasPrecision(12, 2);
+            foreach (var p in new[] { "CrewHours", "PeopleHours", "TotalHours" }) e.Property(p).HasPrecision(14, 2);
+            foreach (var p in new[] { "LaborCost", "PartsCost", "OtherCost", "Total" }) e.Property(p).HasPrecision(14, 2);
+            e.Property(x => x.TimeFingerprint).HasMaxLength(64);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasIndex(x => x.Seq).IsUnique();
+            e.HasIndex(x => x.ProjectId);
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<ChargebackLink>(e =>
+        {
+            e.ToTable("chargeback_links");
+            e.HasKey(x => new { x.ReportId, x.WorkOrderId });
+            e.HasOne<ChargebackReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ChargebackPart>(e =>
+        {
+            e.ToTable("chargeback_parts");
+            e.Property(x => x.PartNumber).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Quantity).HasPrecision(12, 3);
+            e.Property(x => x.UnitCost).HasPrecision(14, 2);
+            e.HasIndex(x => new { x.ReportId, x.Seq });
+            e.HasOne<ChargebackReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<ChargebackCost>(e =>
+        {
+            e.ToTable("chargeback_costs");
+            e.Property(x => x.Description).HasMaxLength(300);
+            e.Property(x => x.Amount).HasPrecision(14, 2);
+            e.HasIndex(x => new { x.ReportId, x.Seq });
+            e.HasOne<ChargebackReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<FormTemplate>(e =>

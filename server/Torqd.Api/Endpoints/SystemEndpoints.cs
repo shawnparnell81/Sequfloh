@@ -134,6 +134,20 @@ public static class SystemEndpoints
                 results.AddRange(filled.Select(f => new SearchHit("filled", f.Reference!, $"{f.Title} · {f.Status}", $"/forms/filled/{f.Id}",
                     string.Equals(f.Reference, term, StringComparison.OrdinalIgnoreCase))));
             }
+            if (perms.Contains(Permissions.ProjectsView))
+            {
+                var projects = await db.Projects.AsNoTracking().Where(p => EF.Functions.ILike(p.Name, like, "\\") || EF.Functions.ILike(p.Reference ?? "", like, "\\") || EF.Functions.ILike(p.Customer ?? "", like, "\\"))
+                    .OrderBy(p => p.NameKey).Take(20).ToListAsync();
+                results.AddRange(projects.Select(p => new SearchHit("project", p.Name, $"Project · {p.Status}{(p.Reference is null ? "" : $" · {p.Reference}")}", $"/projects/{p.Id}",
+                    string.Equals(p.Name, term, StringComparison.OrdinalIgnoreCase) || string.Equals(p.Reference, term, StringComparison.OrdinalIgnoreCase))));
+            }
+            if (perms.Contains(Permissions.ChargebacksView))
+            {
+                var cbs = await db.Chargebacks.AsNoTracking().Where(c => EF.Functions.ILike(c.Title, like, "\\") || EF.Functions.ILike(c.Supplier ?? "", like, "\\") || EF.Functions.ILike(c.WorkOrderNumber ?? "", like, "\\"))
+                    .OrderByDescending(c => c.Seq).Take(20).ToListAsync();
+                results.AddRange(cbs.Select(c => new SearchHit("chargeback", $"Chargeback {c.Seq}", $"{c.Title}{(c.Supplier is null ? "" : $" · {c.Supplier}")}", $"/reports/chargebacks/{c.Id}",
+                    string.Equals(c.Title, term, StringComparison.OrdinalIgnoreCase))));
+            }
             // Exact matches first so a scan lands on the record it names.
             results = results.OrderByDescending(r => r.Exact).ToList();
             return Results.Ok(results);

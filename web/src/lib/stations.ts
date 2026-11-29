@@ -4,12 +4,12 @@ export type Station = { path: string; label: string; title: string; phase?: numb
 export const stations: Station[] = [
   { path: "/", label: "Floor", title: "Shop Floor", blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
   { path: "/work-orders", label: "Work Orders", title: "Work Orders", blurb: "Every work order type, with optional sign-off, repair parts lists and FAI links." },
-  { path: "/projects", label: "Projects", title: "Projects", phase: 6, blurb: "Projects roll up every work order created under them and feed chargebacks." },
+  { path: "/projects", label: "Projects", title: "Projects", blurb: "Projects roll up every work order created under them and feed chargebacks." },
   { path: "/engineering", label: "Engineering", title: "Engineering", blurb: "Part Master by product line, drawings, revisions and work instructions." },
   { path: "/files", label: "Files", title: "Files", blurb: "File Explorer-style storage. Names are always exactly what you type." },
   { path: "/forms", label: "Forms", title: "Forms", blurb: "Blank forms library, filled forms saved alongside, copy-to-reuse and product-line assignments." },
   { path: "/time", label: "Time", title: "Time", blurb: "Clocks against work orders, projects and general work." },
-  { path: "/reports", label: "Reports", title: "Reports", phase: 6, blurb: "Chargebacks, monthly reports and every export." },
+  { path: "/reports", label: "Reports", title: "Chargeback reports", blurb: "Chargebacks now; monthly, time and work order reports later." },
   { path: "/messages", label: "Messages", title: "Messages", phase: 7, blurb: "Direct messages, channels and work order threads." },
 ];
 
@@ -38,6 +38,10 @@ export function titleFor(path: string): string {
   if (path === "/forms/assign") return "Form assignments";
   if (path.startsWith("/forms/filled/")) return "Filled form";
   if (path.startsWith("/forms/")) return "Blank form";
+  if (path === "/projects/new") return "New project";
+  if (path.startsWith("/projects/")) return "Project";
+  if (path === "/reports/chargebacks/new") return "New chargeback";
+  if (path.startsWith("/reports/chargebacks/")) return "Chargeback";
   if (path === "/work-orders/new") return "New work order";
   if (path.startsWith("/work-orders/")) return "Work order";
   if (path.startsWith("/files/")) return path.endsWith("/edit") ? "Editor" : "Files";

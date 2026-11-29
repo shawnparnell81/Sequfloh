@@ -37,6 +37,11 @@ import { FilledRecord } from "./pages/forms/FilledRecord";
 import { Assignments } from "./pages/forms/Assignments";
 import { SignInSettings } from "./pages/admin/SignInSettings";
 import { Traveler } from "./pages/view/Traveler";
+import { Projects } from "./pages/projects/Projects";
+import { NewProject, ProjectRecord } from "./pages/projects/ProjectRecord";
+import { Reports } from "./pages/reports/Reports";
+import { ChargebackRecord } from "./pages/reports/ChargebackRecord";
+import { ChargebackPrint } from "./pages/view/ChargebackPrint";
 
 export function App() {
   const { state, can } = useAuth();
@@ -56,6 +61,7 @@ export function App() {
         {can("wo.view") && <Route path="/view/wo-file/:fid" element={<FullWoFile />} />}
         {can("forms.view") && <Route path="/view/form/:id" element={<FullBlank />} />}
         {can("forms.view") && <Route path="/view/filled/:id" element={<FullFilled />} />}
+        {can("chargebacks.view") && <Route path="/view/chargeback/:id" element={<ChargebackPrint />} />}
         <Route path="*" element={<div className="fv-msg">You don't have access to this, or it doesn't exist.</div>} />
       </Routes>
     );
@@ -71,6 +77,12 @@ export function App() {
           {can("wo.create") && <Route path="/work-orders/new" element={<NewWorkOrder />} />}
           {can("wo.view") && <Route path="/work-orders/:id" element={<WoRecord />} />}
           {(can("time.log") || can("time.manage")) && <Route path="/time" element={<Time />} />}
+          {can("projects.view") && <Route path="/projects" element={<Projects />} />}
+          {can("projects.edit") && <Route path="/projects/new" element={<NewProject />} />}
+          {can("projects.view") && <Route path="/projects/:id" element={<ProjectRecord />} />}
+          {can("chargebacks.view") && <Route path="/reports" element={<Reports />} />}
+          {can("chargebacks.edit") && <Route path="/reports/chargebacks/new" element={<ChargebackRecord />} />}
+          {can("chargebacks.view") && <Route path="/reports/chargebacks/:id" element={<ChargebackRecord />} />}
           {(can("wo.types") || can("wo.view")) && <Route path="/admin/wo-types" element={<WoTypes />} />}
           {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
           {can("forms.view") && <Route path="/forms" element={<FormsLibrary />} />}

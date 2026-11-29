@@ -1,0 +1,96 @@
+import type { ReactNode } from "react";
+import { hrs, money, type Chargeback } from "../../lib/projects";
+import { fmtDate } from "../admin/AdminFrame";
+
+const SCOPE: Record<string, (r: Chargeback) => string> = {
+  wo: () => "One work order",
+  wos: (r) => `${r.orders.filter((o) => !o.excluded).length} linked work orders`,
+  project: (r) => `Project ${r.projectName ?? ""}${r.includeProjectTime ? " (with time on the project itself)" : ""}`,
+  period: (r) => `Period ${r.periodLabel ?? ""}${[r.typeName, r.lineName].filter(Boolean).length ? ` · ${[r.typeName, r.lineName].filter(Boolean).join(" · ")}` : ""}${r.projectName ? ` · project ${r.projectName}` : ""}`,
+};
+
+function Sec({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="cb-sec"><h3>{title}</h3>{children}</section>;
+}
+function Kv({ rows }: { rows: [string, ReactNode][] }) {
+  return <dl className="cb-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v === null || v === undefined || v === "" ? "—" : v}</dd></div>)}</dl>;
+}
+function Text({ v }: { v: string | null }) { return <p className="pre">{v ?? "—"}</p>; }
+
+/** The chargeback as a document: the same sections, in the same order, on screen, on paper (PDF) and in Excel. */
+export function ChargebackDoc({ r }: { r: Chargeback }) {
+  const on = new Set(r.sections);
+  const included = r.orders.filter((o) => !o.excluded);
+  const d = (s: string | null) => (s ? fmtDate(s) : "—");
+  return (
+    <div className="cb-doc">
+      <header className="cb-top">
+        <div><small>Chargeback {r.seq}</small><h2>{r.title}</h2></div>
+        <div className="cb-total"><small>Total</small><b>{money(r.total)}</b><span>{hrs(r.totalHours)} man hours</span></div>
+      </header>
+      {r.status === "Cancelled" && <div className="cb-void">CANCELLED · {r.cancelledByName} · {r.cancelReason}</div>}
+
+      {on.has("details") && <Sec title="Chargeback details"><Kv rows={[["Report", `Chargeback ${r.seq}`], ["Covers", SCOPE[r.scope](r)], ["Supplier", r.supplier], ["Supplier reference", r.supplierReference], ["Created by", r.createdByName], ["Created", d(r.createdAt)]]} /></Sec>}
+      {on.has("job") && <Sec title="Job"><Kv rows={[["Work order number", r.workOrderNumber ?? included[0]?.number ?? null], ["Type", included[0]?.typeName ?? null]]} /></Sec>}
+      {on.has("part") && <Sec title="Part details"><Kv rows={[["Part number", r.partNumber], ["Description", r.partDescription]]} /></Sec>}
+      {on.has("task") && <Sec title="Task description"><Text v={r.taskDescription} /></Sec>}
+      {on.has("result") && <Sec title="Result and quantities"><Kv rows={[["Result", r.result], ["Quantity inspected", r.quantityInspected], ["Quantity bad", r.quantityBad]]} /></Sec>}
+      {on.has("hours") && <Sec title="Total personnel and man hours"><Kv rows={[["Total personnel", r.personnel], ["Total man hours", hrs(r.totalHours)], ["Crew and day-worker hours", hrs(r.crewHours)], ["Registered people hours", hrs(r.peopleHours)], ["Date from", d(r.dateFrom)], ["Date to", d(r.dateTo)]]} /></Sec>}
+      {on.has("linked") && <Sec title="Linked work orders">
+        <table className="cb-table"><thead><tr><th>Number</th><th>Type</th><th>Description</th><th>Status</th><th className="num">Hours</th></tr></thead>
+          <tbody>{r.orders.length === 0 ? <tr><td colSpan={5}>None linked{r.workOrderNumber ? ` (typed number ${r.workOrderNumber})` : ""}.</td></tr> : r.orders.map((o) => (
+            <tr key={o.id} className={o.excluded ? "left-out" : ""}><td className="mono">{o.number}</td><td>{o.typeName}</td><td>{o.title}</td><td>{o.status}</td><td className="num mono">{o.excluded ? "left out" : hrs(o.hours)}</td></tr>))}</tbody></table>
+      </Sec>}
+      {on.has("parts") && <Sec title="Parts replaced">
+        <table className="cb-table"><thead><tr><th>Part number</th><th>Description</th><th className="num">Qty</th><th className="num">Unit cost</th><th className="num">Line cost</th></tr></thead>
+          <tbody>{r.parts.length === 0 ? <tr><td colSpan={5}>None.</td></tr> : r.parts.map((p, i) => <tr key={i}><td className="mono">{p.partNumber}</td><td>{p.description ?? ""}</td><td className="num mono">{p.quantity}</td><td className="num mono">{money(p.unitCost)}</td><td className="num mono">{money(p.lineCost ?? null)}</td></tr>)}</tbody></table>
+      </Sec>}
+      {on.has("findings") && <Sec title="Findings"><Kv rows={[["Discovery method", r.discoveryMethod], ["Supplier part number", r.supplierPartNumber], ["Lot or date codes", r.lotCodes]]} /></Sec>}
+      {on.has("rootcause") && <Sec title="Supplier root cause"><Text v={r.rootCause} /></Sec>}
+      {on.has("corrective") && <Sec title="Corrective action requested"><Text v={r.correctiveAction} /></Sec>}
+      {on.has("workers") && <Sec title="Worker time summary">
+        <table className="cb-table"><thead><tr><th>Person</th><th className="num">Entries</th><th>First</th><th>Last</th><th className="num">Hours</th></tr></thead>
+          <tbody>{r.workers.length === 0 ? <tr><td colSpan={5}>No registered time.</td></tr> : r.workers.map((w) => <tr key={w.userName}><td>{w.userName}</td><td className="num mono">{w.entries}</td><td>{d(w.first)}</td><td>{d(w.last)}</td><td className="num mono">{hrs(w.hours)}</td></tr>)}</tbody></table>
+      </Sec>}
+      {on.has("crew") && <Sec title="Crew time sessions">
+        <table className="cb-table"><thead><tr><th>On</th><th>Started</th><th>Stopped</th><th className="num">Paused</th><th className="num">Crew</th><th>Lead</th><th className="num">Labor h</th></tr></thead>
+          <tbody>{r.sessions.length === 0 ? <tr><td colSpan={7}>No crew sessions.</td></tr> : r.sessions.map((s, i) => <tr key={i}><td className="mono">{s.on}</td><td>{d(s.startedAt)}</td><td>{d(s.endedAt)}</td><td className="num mono">{s.pausedMinutes} min</td><td className="num mono">{s.crewSize}</td><td>{s.lead ?? ""}</td><td className="num mono">{hrs(s.laborHours)}</td></tr>)}</tbody></table>
+      </Sec>}
+      {on.has("bytech") && <Sec title="Man hours by technician">
+        <table className="cb-table"><thead><tr><th>Person</th><th>On</th><th className="num">Hours</th></tr></thead>
+          <tbody>{r.byTech.length === 0 ? <tr><td colSpan={3}>No registered time.</td></tr> : r.byTech.map((t, i) => <tr key={i}><td>{t.userName}</td><td className="mono">{t.on}</td><td className="num mono">{hrs(t.hours)}</td></tr>)}</tbody></table>
+      </Sec>}
+      {on.has("notes") && <Sec title="Notes"><Text v={r.notes} /></Sec>}
+      {on.has("summary") && <Sec title="Chargeback summary">
+        <table className="cb-table cb-money"><tbody>
+          <tr><td>Hourly rate</td><td className="num mono">{r.hourlyRate === null ? "— (labor stays blank)" : money(r.hourlyRate)}</td></tr>
+          <tr><td>Total hours</td><td className="num mono">{hrs(r.totalHours)}</td></tr>
+          <tr><td>Labor cost</td><td className="num mono">{money(r.laborCost)}</td></tr>
+          <tr><td>Parts cost</td><td className="num mono">{money(r.partsCost)}</td></tr>
+          {r.costs.map((c, i) => <tr key={i} className="sub"><td>{c.description}</td><td className="num mono">{money(c.amount)}</td></tr>)}
+          <tr><td>Other cost</td><td className="num mono">{money(r.otherCost)}</td></tr>
+          <tr className="grand"><td>Total</td><td className="num mono">{money(r.total)}</td></tr>
+        </tbody></table>
+      </Sec>}
+      {on.has("signoff") && <Sec title="Sign-off and signatures"><div className="cb-sign">{["Prepared by", "Approved by", "Supplier acknowledgement"].map((x) => <div key={x}><span>{x}</span><i /><small>Signature · Date</small></div>)}</div></Sec>}
+      {on.has("timelog") && <Sec title="Detailed time log">
+        <table className="cb-table"><thead><tr><th>Person</th><th>On</th><th>Start</th><th>End</th><th className="num">Hours</th></tr></thead>
+          <tbody>{r.timeLog.length === 0 ? <tr><td colSpan={5}>No registered time.</td></tr> : r.timeLog.map((t, i) => <tr key={i}><td>{t.userName}{t.source === "manual" && <small> (added)</small>}</td><td className="mono">{t.on}</td><td>{d(t.startedAt)}</td><td>{d(t.endedAt)}</td><td className="num mono">{hrs(t.hours)}</td></tr>)}</tbody></table>
+      </Sec>}
+      {on.has("p_hours") && <Sec title="Total hours"><Kv rows={[["Total hours", hrs(r.totalHours)], ["Registered people", hrs(r.peopleHours)], ["Crew and day-worker", hrs(r.crewHours)]]} /></Sec>}
+      {on.has("p_type") && <Sec title="Hours by work order type"><Group rows={r.summaries.byType} /></Sec>}
+      {on.has("p_line") && <Sec title="Hours by product line"><Group rows={r.summaries.byLine} /></Sec>}
+      {on.has("p_person") && <Sec title="Hours by person"><table className="cb-table"><tbody>{r.workers.map((w) => <tr key={w.userName}><td>{w.userName}</td><td className="num mono">{hrs(w.hours)}</td></tr>)}</tbody></table></Sec>}
+      {on.has("p_counts") && <Sec title="Work order counts"><table className="cb-table"><tbody>{r.summaries.byStatus.map((s) => <tr key={s.name}><td>{s.name}</td><td className="num mono">{s.orders}</td></tr>)}<tr className="grand"><td>All</td><td className="num mono">{included.length}</td></tr></tbody></table></Sec>}
+      {on.has("p_detail") && <Sec title="Detail of every work order">
+        <table className="cb-table"><thead><tr><th>Number</th><th>Type</th><th>Line</th><th>Part</th><th className="num">Qty</th><th className="num">People</th><th className="num">Reg. h</th><th className="num">Crew h</th><th className="num">Total h</th><th>Closed by</th></tr></thead>
+          <tbody>{included.map((o) => <tr key={o.id}><td className="mono">{o.number}</td><td>{o.typeName}</td><td>{o.lineName ?? ""}</td><td className="mono">{o.partNumber ?? ""}</td><td className="num mono">{o.quantity ?? ""}</td><td className="num mono">{o.people}</td><td className="num mono">{hrs(o.peopleHours)}</td><td className="num mono">{hrs(o.crewHours)}</td><td className="num mono">{hrs(o.hours)}</td><td>{o.closedByName ?? ""}</td></tr>)}</tbody></table>
+      </Sec>}
+      <footer className="cb-foot">Totals worked out {r.totalledAt ? fmtDate(r.totalledAt) : "—"} from the linked work orders.</footer>
+    </div>
+  );
+}
+
+function Group({ rows }: { rows: { name: string; orders: number; hours: number }[] }) {
+  return <table className="cb-table"><thead><tr><th>Name</th><th className="num">Orders</th><th className="num">Hours</th></tr></thead><tbody>{rows.map((x) => <tr key={x.name}><td>{x.name}</td><td className="num mono">{x.orders}</td><td className="num mono">{hrs(x.hours)}</td></tr>)}</tbody></table>;
+}

@@ -8,8 +8,8 @@ using Torqd.Api.Services;
 
 namespace Torqd.Api.Work;
 
-public record ClockStart(string? Activity);
-public record TimeSave(Guid? WorkOrderId, string? Activity, DateTime StartedAt, DateTime EndedAt, string? Note, Guid? UserId);
+public record ClockStart(string? Activity, Guid? ProjectId = null);
+public record TimeSave(Guid? WorkOrderId, string? Activity, DateTime StartedAt, DateTime EndedAt, string? Note, Guid? UserId, Guid? ProjectId = null);
 public record CorrectionSave(DateTime StartedAt, DateTime EndedAt, string Reason);
 public record Decision(string? Note);
 
@@ -24,17 +24,24 @@ public static class TimeEndpoints
         {
             var me = (await current.GetAsync())!;
             var t = await db.TimeEntries.AsNoTracking().Where(x => x.UserId == me.Id && x.EndedAt == null)
-                .Select(x => new { x.Id, x.WorkOrderId, x.Activity, x.StartedAt, workOrderNumber = db.WorkOrders.Where(w => w.Id == x.WorkOrderId).Select(w => w.Number).FirstOrDefault() })
+                .Select(x => new { x.Id, x.WorkOrderId, x.ProjectId, x.Activity, x.StartedAt, workOrderNumber = db.WorkOrders.Where(w => w.Id == x.WorkOrderId).Select(w => w.Number).FirstOrDefault(), projectName = db.Projects.Where(p => p.Id == x.ProjectId).Select(p => p.Name).FirstOrDefault() })
                 .FirstOrDefaultAsync();
             return Results.Ok(new { running = t, serverNow = DateTime.UtcNow });
         }).RequireAny(Permissions.TimeLog, Permissions.WoWork);
 
-        // General work (not on an order). Order clocks start from the order itself.
+        // General work or a project (not on an order). Order clocks start from the order itself.
         g.MapPost("/clock/start", async (ClockStart req, TorqdDb db, CurrentUser current) =>
         {
-            if (Validate.Required(req.Activity, "What you're working on", 200) is { } err) return Validate.Problem(err);
+            if (req.ProjectId is { } pid)
+            {
+                var p = await db.Projects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pid);
+                if (p is null) return Validate.Problem("That project doesn't exist.");
+                if (p.Status != ProjectStatus.Open) return Validate.Problem("That project isn't open.", 409);
+                if ((req.Activity?.Length ?? 0) > 200) return Validate.Problem("That's too long.");
+            }
+            else if (Validate.Required(req.Activity, "What you're working on", 200) is { } err) return Validate.Problem(err);
             var me = (await current.GetAsync())!;
-            var t = await WorkClock.StartAsync(db, me, null, req.Activity!.Trim());
+            var t = await WorkClock.StartAsync(db, me, null, Clean(req.Activity), req.ProjectId);
             return Results.Ok(new { t.Id });
         }).RequireAny(Permissions.TimeLog);
 
@@ -54,7 +61,8 @@ public static class TimeEndpoints
             var list = await q.OrderByDescending(t => t.StartedAt).Take(5000)
                 .Select(t => new
                 {
-                    t.Id, t.UserId, t.UserName, t.WorkOrderId, t.Activity, t.StartedAt, t.EndedAt, t.Note, t.Source, t.UpdatedByName,
+                    t.Id, t.UserId, t.UserName, t.WorkOrderId, t.ProjectId, t.Activity, t.StartedAt, t.EndedAt, t.Note, t.Source, t.UpdatedByName,
+                    projectName = db.Projects.Where(p => p.Id == t.ProjectId).Select(p => p.Name).FirstOrDefault(),
                     workOrderNumber = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Number).FirstOrDefault(),
                     workOrderTitle = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Title).FirstOrDefault(),
                     pendingCorrection = db.TimeCorrections.Any(c => c.TimeEntryId == t.Id && c.Status == CorrectionStatus.Pending),
@@ -68,11 +76,11 @@ public static class TimeEndpoints
             if (q is null) return Validate.Problem("You can only export your own time.", 403);
             if (from is { } f) q = q.Where(t => (t.EndedAt ?? DateTime.UtcNow) >= f.ToUniversalTime());
             if (to is { } tt) q = q.Where(t => t.StartedAt < tt.ToUniversalTime());
-            var rows = await q.OrderBy(t => t.StartedAt).Select(t => new { t, number = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Number).FirstOrDefault() }).ToListAsync();
-            var sb = new StringBuilder("Person,Work order,Activity,Started (UTC),Ended (UTC),Hours,Source,Note\r\n");
+            var rows = await q.OrderBy(t => t.StartedAt).Select(t => new { t, number = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Number).FirstOrDefault(), project = db.Projects.Where(p => p.Id == t.ProjectId).Select(p => p.Name).FirstOrDefault() }).ToListAsync();
+            var sb = new StringBuilder("Person,Work order,Project,Activity,Started (UTC),Ended (UTC),Hours,Source,Note\r\n");
             var now = DateTime.UtcNow;
             foreach (var r in rows)
-                sb.Append(string.Join(",", Csv(r.t.UserName), Csv(r.number), Csv(r.t.Activity), Csv(r.t.StartedAt.ToString("yyyy-MM-dd HH:mm")),
+                sb.Append(string.Join(",", Csv(r.t.UserName), Csv(r.number), Csv(r.project), Csv(r.t.Activity), Csv(r.t.StartedAt.ToString("yyyy-MM-dd HH:mm")),
                     Csv(r.t.EndedAt?.ToString("yyyy-MM-dd HH:mm") ?? "running"), (WorkClock.Minutes(r.t, now) / 60).ToString("0.00", CultureInfo.InvariantCulture),
                     Csv(r.t.Source), Csv(r.t.Note))).Append("\r\n");
             return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "time.csv");
@@ -91,7 +99,7 @@ public static class TimeEndpoints
             if (await CheckAsync(db, req, userId, null) is { } err) return Validate.Problem(err);
             var t = new TimeEntry
             {
-                UserId = userId, UserName = user.DisplayName, WorkOrderId = req.WorkOrderId, Activity = Clean(req.Activity),
+                UserId = userId, UserName = user.DisplayName, WorkOrderId = req.WorkOrderId, ProjectId = req.WorkOrderId is null ? req.ProjectId : null, Activity = Clean(req.Activity),
                 StartedAt = req.StartedAt.ToUniversalTime(), EndedAt = req.EndedAt.ToUniversalTime(), Note = Clean(req.Note), Source = "manual", UpdatedByName = me.DisplayName,
             };
             db.TimeEntries.Add(t);
@@ -108,7 +116,7 @@ public static class TimeEndpoints
             if (t is null) return Results.NotFound();
             if (t.EndedAt is null) return Validate.Problem("Stop the clock before editing this entry.", 409);
             if (await CheckAsync(db, req, t.UserId, id) is { } err) return Validate.Problem(err);
-            t.WorkOrderId = req.WorkOrderId; t.Activity = Clean(req.Activity); t.StartedAt = req.StartedAt.ToUniversalTime(); t.EndedAt = req.EndedAt.ToUniversalTime();
+            t.WorkOrderId = req.WorkOrderId; t.ProjectId = req.WorkOrderId is null ? req.ProjectId : null; t.Activity = Clean(req.Activity); t.StartedAt = req.StartedAt.ToUniversalTime(); t.EndedAt = req.EndedAt.ToUniversalTime();
             t.Note = Clean(req.Note); t.UpdatedAt = DateTime.UtcNow; t.UpdatedByName = (await current.GetAsync())?.DisplayName;
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "time", id.ToString(), $"Edited time for {t.UserName}");
@@ -134,7 +142,7 @@ public static class TimeEndpoints
             if (t.UserId != me.Id) return Validate.Problem("You can only ask to correct your own time.", 403);
             if (t.EndedAt is null) return Validate.Problem("Stop the clock first.", 409);
             if (Validate.Required(req.Reason, "Reason", 1000) is { } err) return Validate.Problem(err);
-            if (await CheckAsync(db, new TimeSave(t.WorkOrderId, t.Activity, req.StartedAt, req.EndedAt, null, null), t.UserId, id) is { } e2) return Validate.Problem(e2);
+            if (await CheckAsync(db, new TimeSave(t.WorkOrderId, t.Activity, req.StartedAt, req.EndedAt, null, null, t.ProjectId), t.UserId, id) is { } e2) return Validate.Problem(e2);
             if (await db.TimeCorrections.AnyAsync(c => c.TimeEntryId == id && c.Status == CorrectionStatus.Pending)) return Validate.Problem("There's already a request waiting for this entry.", 409);
             var c = new TimeCorrection { TimeEntryId = id, UserId = me.Id, UserName = me.DisplayName, StartedAt = req.StartedAt.ToUniversalTime(), EndedAt = req.EndedAt.ToUniversalTime(), Reason = req.Reason.Trim(), OldStartedAt = t.StartedAt, OldEndedAt = t.EndedAt };
             db.TimeCorrections.Add(c);
@@ -162,7 +170,7 @@ public static class TimeEndpoints
             if (c.Status != CorrectionStatus.Pending) return Validate.Problem("This request was already decided.", 409);
             var t = await db.TimeEntries.FirstOrDefaultAsync(x => x.Id == c.TimeEntryId);
             if (t is null) return Validate.Problem("The time entry is gone.", 404);
-            if (await CheckAsync(db, new TimeSave(t.WorkOrderId, t.Activity, c.StartedAt, c.EndedAt, null, null), t.UserId, t.Id) is { } err) return Validate.Problem(err);
+            if (await CheckAsync(db, new TimeSave(t.WorkOrderId, t.Activity, c.StartedAt, c.EndedAt, null, null, t.ProjectId), t.UserId, t.Id) is { } err) return Validate.Problem(err);
             var me = (await current.GetAsync())!;
             t.StartedAt = c.StartedAt; t.EndedAt = c.EndedAt; t.UpdatedAt = DateTime.UtcNow; t.UpdatedByName = me.DisplayName;
             c.Status = CorrectionStatus.Approved; c.DecidedAt = DateTime.UtcNow; c.DecidedByName = me.DisplayName; c.DecisionNote = Clean(req.Note);
@@ -201,7 +209,8 @@ public static class TimeEndpoints
         if (e <= s) return "The end has to be after the start.";
         if (e > DateTime.UtcNow.AddMinutes(5)) return "Time can't end in the future.";
         if ((e - s).TotalHours > 24) return "One entry can't be longer than 24 hours.";
-        if (r.WorkOrderId is null && string.IsNullOrWhiteSpace(r.Activity)) return "Pick a work order or say what the time was for.";
+        if (r.WorkOrderId is null && r.ProjectId is null && string.IsNullOrWhiteSpace(r.Activity)) return "Pick a work order or project, or say what the time was for.";
+        if (r.WorkOrderId is null && r.ProjectId is { } p && !await db.Projects.AnyAsync(x => x.Id == p)) return "That project doesn't exist.";
         if ((r.Activity?.Length ?? 0) > 200 || (r.Note?.Length ?? 0) > 1000) return "That's too long.";
         if (r.WorkOrderId is { } w && !await db.WorkOrders.AnyAsync(x => x.Id == w)) return "That work order doesn't exist.";
         var now = DateTime.UtcNow;

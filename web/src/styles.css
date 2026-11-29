@@ -781,3 +781,72 @@ tr.dragging { opacity: .4; }
 .save-note { font-weight: 700; font-size: 12.5px; color: var(--green); align-self: center; }
 .fv-bar .save-note { color: var(--yellow); max-width: 360px; }
 .num-input { width: 90px; padding: 8px; border: 2px solid var(--ink); font-weight: 700; }
+
+/* ---------- Projects and chargebacks (Phase 6) ---------- */
+.pstat { display: inline-block; font: 700 11px/1 var(--mono); text-transform: uppercase; letter-spacing: .06em; padding: 4px 7px; border: 1.5px solid var(--ink); margin-left: 6px; vertical-align: middle; }
+.pstat.s-open, .pstat.s-active { background: #dff5e8; border-color: var(--green); }
+.pstat.s-closed { background: var(--paper-2); }
+.pstat.s-cancelled { background: var(--paper-2); color: var(--ink-2); text-decoration: line-through; }
+.proj-table td.num, .proj-table th.num { text-align: right; font-family: var(--mono); }
+.proj-head .wo-clock b { font-size: 22px; }
+.banner.stale { background: #ffe1d4; border-color: var(--orange); display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.banner.stale .mini { margin-left: auto; }
+tr.left-out td, .left-out { color: var(--ink-2); text-decoration: line-through; }
+tr.left-out td .inline-check { text-decoration: none; }
+.line-editor { display: grid; gap: 8px; margin: 0 20px 6px; }
+.line-row { display: grid; grid-template-columns: 1.2fr 2fr 90px 120px auto; gap: 8px; align-items: center; }
+.line-editor .line-row:has(> :nth-child(3):last-child) { grid-template-columns: 2fr 140px auto; }
+.line-row input { min-width: 0; }
+.line-editor > .mini { justify-self: start; }
+.pick-list { display: grid; gap: 4px; margin-top: 8px; max-height: 320px; overflow: auto; }
+.pick-row { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: baseline; text-align: left; background: var(--card); border: 1.5px solid var(--rule); padding: 8px 10px; cursor: pointer; font: inherit; }
+.pick-row:hover { border-color: var(--ink); background: #fff; }
+.pick-row.on { border-color: var(--orange); background: #fff2ea; }
+.pick-row small { color: var(--ink-2); }
+.scope-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 20px 12px; }
+.scope-pick button { text-align: left; background: var(--card); border: 2px solid var(--rule); padding: 10px 12px; cursor: pointer; font: inherit; display: grid; gap: 3px; }
+.scope-pick button.on { border-color: var(--ink); background: #fff; box-shadow: 4px 4px 0 var(--orange); }
+.scope-pick small { color: var(--ink-2); font-size: 12px; }
+.cb-links, .wo-find { margin: 0 20px 12px; }
+.wo-find { margin: 10px 0 0; }
+.period-kind { margin: 0; }
+.cb-preview { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; background: var(--paper-2); border: 1.5px solid var(--rule); padding: 10px 14px; font-size: 13px; }
+.cb-preview b { margin-left: 4px; }
+.sec-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.sec-grid > div { display: grid; gap: 6px; align-content: start; }
+.sec-grid h4 { margin: 0 0 4px; font-family: var(--display); text-transform: uppercase; font-size: 13px; letter-spacing: .06em; }
+/* the paper document */
+.cb-doc { background: #fff; border: 2px solid var(--ink); margin: 16px 20px; padding: 26px 30px; color: #000; font-size: 13px; }
+.cb-top { display: flex; justify-content: space-between; gap: 20px; border-bottom: 3px solid #000; padding-bottom: 12px; margin-bottom: 14px; }
+.cb-top h2 { margin: 0; font-family: var(--display); font-weight: 900; font-size: 24px; text-transform: uppercase; }
+.cb-top small { display: block; font-family: var(--mono); color: #444; }
+.cb-total { text-align: right; } .cb-total b { display: block; font: 900 26px/1.1 var(--display); }
+.cb-void { border: 3px solid var(--red); color: var(--red); font: 900 16px var(--display); text-transform: uppercase; padding: 8px 12px; margin-bottom: 12px; text-align: center; }
+.cb-sec { margin: 0 0 16px; break-inside: avoid; }
+.cb-sec h3 { margin: 0 0 6px; font: 800 12px var(--display); text-transform: uppercase; letter-spacing: .08em; border-bottom: 1.5px solid #000; padding-bottom: 3px; }
+.cb-kv { display: grid; grid-template-columns: 170px 1fr 170px 1fr; gap: 4px 12px; }
+.cb-kv dt { color: #555; font-weight: 600; } .cb-kv dd { margin: 0; }
+.cb-table { width: 100%; border-collapse: collapse; }
+.cb-table th, .cb-table td { border-bottom: 1px solid #ccc; padding: 4px 6px; text-align: left; vertical-align: top; }
+.cb-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #444; border-bottom: 1.5px solid #000; }
+.cb-table .num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+.cb-money { width: 340px; margin-left: auto; border-collapse: collapse; }
+.cb-money td { padding: 4px 6px; border-bottom: 1px solid #ccc; } .cb-money td:last-child { text-align: right; font-family: var(--mono); }
+.cb-money tr.sub td { color: #555; font-size: 12px; }
+.cb-money tr.grand td { border-top: 2px solid #000; border-bottom: 3px double #000; font-weight: 900; font-size: 15px; }
+.cb-sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 26px; }
+.cb-sign div { border-top: 1.5px solid #000; padding-top: 4px; font-size: 11px; color: #444; }
+.cb-foot { margin-top: 18px; font: 11px var(--mono); color: #666; display: flex; justify-content: space-between; }
+.cb-print { background: var(--paper-2); min-height: 100vh; }
+.cb-print-bar { position: sticky; top: 0; display: flex; gap: 14px; align-items: center; background: var(--carbon); color: #fff; padding: 10px 18px; z-index: 2; }
+.cb-print-bar span { color: var(--muted-on-dark); font-size: 13px; margin-right: auto; }
+.cb-paper { max-width: 900px; margin: 0 auto; padding: 18px 0; }
+@media (max-width: 860px) {
+  .scope-pick { grid-template-columns: 1fr 1fr; } .line-row { grid-template-columns: 1fr 1fr; } .cb-kv { grid-template-columns: 130px 1fr; } .sec-grid { grid-template-columns: 1fr; }
+}
+@media print {
+  .cb-print, .cb-paper { background: #fff; padding: 0; max-width: none; }
+  .cb-doc { border: 0; margin: 0; padding: 0; }
+  .print-area:has(.cb-doc)::before { display: none; }
+  .cb-sec, .cb-table tr { break-inside: avoid; }
+}

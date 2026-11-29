@@ -47,6 +47,12 @@ public static class Permissions
     public const string FormsFill = "forms.fill";
     public const string FormsSignOff = "forms.signoff";
     public const string FormsDelete = "forms.delete";
+    public const string ProjectsView = "projects.view";
+    public const string ProjectsEdit = "projects.edit";
+    public const string ProjectsDelete = "projects.delete";
+    public const string ChargebacksView = "chargebacks.view";
+    public const string ChargebacksEdit = "chargebacks.edit";
+    public const string ChargebacksDelete = "chargebacks.delete";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -93,6 +99,12 @@ public static class Permissions
         new(FormsFill, "Forms", "Fill forms", "Start filled copies, save them, copy one to reuse, and submit them."),
         new(FormsSignOff, "Forms", "Sign off forms", "Sign off submitted forms, and reopen submitted or signed forms."),
         new(FormsDelete, "Forms", "Delete filled forms", "Delete a filled form and its file."),
+        new(ProjectsView, "Projects", "See projects", "Open projects with their work orders, time, crew sessions and cost lines, and export them."),
+        new(ProjectsEdit, "Projects", "Create and edit projects", "Make projects, edit them, add and remove work orders, enter cost lines and crew time, and close, cancel or reopen them."),
+        new(ProjectsDelete, "Projects", "Delete projects", "Delete a project that has no work orders, time or reports."),
+        new(ChargebacksView, "Reports", "See chargeback reports", "Open chargeback reports, print them and export them to Excel or PDF."),
+        new(ChargebacksEdit, "Reports", "Create and edit chargeback reports", "Build chargeback reports, edit them, regenerate their totals, and cancel or reopen them."),
+        new(ChargebacksDelete, "Reports", "Delete chargeback reports", "Delete a chargeback report."),
     };
 
     public static readonly HashSet<string> Keys = Catalog.Select(p => p.Key).ToHashSet();

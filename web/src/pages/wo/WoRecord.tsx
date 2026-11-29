@@ -10,6 +10,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { useWoActions } from "./actions";
 import { FormSelect, PartPicker, WiSelect } from "./Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
+import { CrewSessions } from "../../components/CrewSessions";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -127,6 +128,7 @@ export function WoRecord() {
         ) : (
           <dl className="props">
             <dt>Part</dt><dd>{w.partNumber ? <><b className="mono">{w.partNumber}</b>{w.partDescription && ` · ${w.partDescription}`}</> : "—"}</dd>
+            <dt>Project</dt><dd>{w.project ? (can("projects.view") ? <Link to={`/projects/${w.project.id}`}>{w.project.name}</Link> : w.project.name) : "—"}</dd>
             <dt>Customer</dt><dd>{w.customer ?? "—"}</dd>
             <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
             <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
@@ -219,6 +221,8 @@ export function WoRecord() {
           </table>
         </div>
       </div>
+
+      <CrewSessions workOrderId={w.id} canAdd={(can("wo.work") || can("wo.edit") || can("time.manage")) && open} onChange={load} />
 
       <div className="section-label">Files on this order <span className="count">{w.files.length}</span></div>
       <div className={`wo-files${drop ? " drop" : ""}`}

@@ -85,6 +85,23 @@ Quality, engineering and shop-floor system. ASP.NET Core API (.NET 10), React + 
 - **Permissions**: see forms, manage blanks, assign to product lines, fill, sign off, delete filled forms; sign-in settings.
 - Later: the phone fill-in view, and the form builder. The builder enforces the company format rules in `docs/format-policy.md` / `docs/format-policy.rules.json`.
 
+## Phase 6: Projects and chargebacks
+Built to `docs/chargeback-rules.md` (Sequfloh's rules). There's no inventory, shipping or receiving: parts and costs on a report are typed in.
+- **Projects** (Projects station): name, reference, customer, description and notes; Open, Closed or Cancelled, with print, export to Excel, edit, cancel with a reason, reopen and delete. A project can only be deleted while it has no orders, time, crew sessions or reports; after that you cancel it instead. Add existing orders (an order belongs to one project at a time) or make a **New work order** under the project. **Clock on project** logs time on the project itself, and the Time station's clock and timesheet entries can pick a project too. The record totals hours across the project and every one of its orders, by person and by order. It also has crew sessions and typed cost lines.
+- **Crew and day-worker time**: a crew session on an order or a project records start, stop, paused minutes, crew size and lead. Crew hours = (stop − start − paused) × crew size. Orders with crew sessions can't be deleted, like orders with time.
+- **Chargeback reports** (Reports station, or **Build chargeback** on a project) are numbered Chargeback 1, 2, … and cover one of four scopes:
+  - one work order, linked or typed in;
+  - several work orders, each of which can be left out;
+  - a project, which takes in all of its orders, adds orders that join it later on save or regenerate, and can include time on the project itself;
+  - a period (day, week, month or a custom range), filtered by work order type, product line and project. Time is clipped to the period.
+- **Report fields**: supplier and reference, part, task, result with quantities inspected and bad, discovery method, supplier part number, lot codes, root cause, corrective action and notes. There are also typed parts replaced (qty × unit cost) and other cost lines; a project report copies in the project's cost lines.
+- **Totals**: total hours = registered people hours + crew hours, and personnel = distinct people with counted time. Running clocks count once they stop. Labor = hours × the hourly rate typed on the report, left blank with no rate. Total = labor + parts + other. Totals are re-worked on every save and on **Regenerate totals**. If time on the orders changes later, the report says "Time changed, regenerate".
+- **Sections**: tick which sections appear on screen, in the PDF and in Excel. The defaults come from the rules, and the time log and summaries by type, line, person and status are off by default.
+- **Output**: **Save as PDF** opens a full-window paper view that opens the print dialog (pick "Save as PDF"; no PDF library or paid service). **Export Excel** downloads `Chargeback N - Title.xlsx` with only the ticked sections. Cancel takes a reason and keeps the report, shown as void; Reopen brings it back; Delete needs its own permission.
+- **Permissions**: projects view, edit and delete; chargebacks view, edit and delete.
+- Not built, because TORQ'D has no data for them yet: sub-type and site filters, attachments and photos on reports, pause and hold time, charts, and good/bad quantity summaries.
+- Later (Phase 7): monthly, time and work order reports on the Reports station.
+
 ## Run locally
 Requirements: .NET 10 SDK, Node 24, PostgreSQL 17.
 
@@ -107,8 +124,8 @@ For live frontend editing run `npm run dev` in `web` (http://localhost:5173, pro
 
 ## Tests
 ```bash
-dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in
-cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore
+dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in, projects, crew sessions, chargebacks and their totals
+cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore, chargeback periods and cost preview
 ```
 API tests use `TORQD_TEST_DB` if set, otherwise `Host=localhost;Port=5544;Database=torqd_test;Username=torqd`.
 The test database is wiped before each test.

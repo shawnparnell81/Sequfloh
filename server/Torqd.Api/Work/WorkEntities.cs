@@ -65,6 +65,8 @@ public class WorkOrder
     public Guid? ValidationFormId { get; set; }
     /// <summary>Repair: the work instruction picked from the list, or none.</summary>
     public Guid? WorkInstructionId { get; set; }
+    /// <summary>The project this order was made under or added to, if any. Its time rolls up to the project.</summary>
+    public Guid? ProjectId { get; set; }
 
     /// <summary>Off unless someone turned it on when making the order.</summary>
     public bool SignOffRequired { get; set; }
@@ -120,6 +122,8 @@ public class TimeEntry
     public Guid UserId { get; set; }
     public string UserName { get; set; } = "";
     public Guid? WorkOrderId { get; set; }
+    /// <summary>Time on a project itself rather than one of its orders.</summary>
+    public Guid? ProjectId { get; set; }
     /// <summary>What the time was for when it isn't on an order, in the person's own words.</summary>
     public string? Activity { get; set; }
     public DateTime StartedAt { get; set; }

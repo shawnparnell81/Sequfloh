@@ -11,7 +11,7 @@ namespace Torqd.Api.Work;
 
 public record WoPartLine(string PartNumber, string? Description, decimal Quantity, string? Notes);
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false);
+    Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
     Guid? WorkInstructionId, Guid? ValidationFormId);
 public record WoReason(string? Reason);
@@ -170,8 +170,14 @@ public static class WorkOrderEndpoints
             if (type is null || !type.IsActive) return Validate.Problem("Pick a work order type that is turned on.");
             if (Validate.Required(req.Title, "Description", 300) is { } err) return Validate.Problem(err);
             if (CheckLines(req.Parts) is { } perr) return Validate.Problem(perr);
+            if (req.ProjectId is { } pid)
+            {
+                var proj = await db.Projects.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid);
+                if (proj is null) return Validate.Problem("That project doesn't exist.");
+                if (proj.Status != ProjectStatus.Open) return Validate.Problem("That project isn't open, so orders can't be made under it.", 409);
+            }
             var me = (await current.GetAsync())!;
-            var w = new WorkOrder { TypeId = type.Id, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
+            var w = new WorkOrder { TypeId = type.Id, ProjectId = req.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
             if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId), true) is { } aerr)
                 return Validate.Problem(aerr);
 
@@ -229,7 +235,7 @@ public static class WorkOrderEndpoints
             var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (w is null) return Results.NotFound();
             // Logged time has to stay counted, so an order with any time on it can be cancelled but not deleted.
-            if (await db.TimeEntries.AnyAsync(t => t.WorkOrderId == id, ct))
+            if (await db.TimeEntries.AnyAsync(t => t.WorkOrderId == id, ct) || await db.CrewSessions.AnyAsync(c => c.WorkOrderId == id, ct))
                 return Validate.Problem("This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.", 409);
             var keys = await db.FileVersions.Where(v => db.Files.Any(f => f.Id == v.FileId && f.WorkOrderId == id)).Select(v => v.StorageKey).ToListAsync(ct);
             db.WorkOrders.Remove(w);
@@ -595,7 +601,7 @@ public static class WorkOrderEndpoints
     private static async Task<IResult> CreateCopy(TorqdDb db, CurrentUser current, AuditTrail audit, WorkOrder src, WorkOrderType type, List<WoPartLine> lines)
     {
         var me = (await current.GetAsync())!;
-        var w = new WorkOrder { TypeId = type.Id, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
+        var w = new WorkOrder { TypeId = type.Id, ProjectId = src.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
         var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFormId);
         if (await ApplyAsync(db, w, type, save, true) is { } err) return Validate.Problem(err);
         await using var tx = await db.Database.BeginTransactionAsync();
@@ -621,6 +627,7 @@ public static class WorkOrderEndpoints
         var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(l => l.Id, l => l.Name);
         var crew = (await db.WorkOrderCrew.AsNoTracking().Where(c => ids.Contains(c.WorkOrderId)).OrderBy(c => c.JoinedAt).ToListAsync()).ToLookup(c => c.WorkOrderId);
         var time = (await db.TimeEntries.AsNoTracking().Where(t => t.WorkOrderId != null && ids.Contains(t.WorkOrderId.Value)).ToListAsync()).ToLookup(t => t.WorkOrderId!.Value);
+        var crewTime = (await db.CrewSessions.AsNoTracking().Where(c => c.WorkOrderId != null && ids.Contains(c.WorkOrderId.Value)).Select(c => c.WorkOrderId!.Value).ToListAsync()).ToHashSet();
         return list.Select(w =>
         {
             var t = types[w.TypeId];
@@ -633,7 +640,8 @@ public static class WorkOrderEndpoints
                 crew = crew[w.Id].Select(c => new { c.UserId, c.UserName }),
                 loggedSeconds = (long)entries.Where(e => e.EndedAt != null).Sum(e => (e.EndedAt!.Value - e.StartedAt).TotalSeconds),
                 running = entries.Where(e => e.EndedAt == null).Select(e => new { e.UserId, e.UserName, e.StartedAt }),
-                hasTime = entries.Count > 0,
+                hasTime = entries.Count > 0 || crewTime.Contains(w.Id),
+                w.ProjectId,
             };
         }).ToList();
     }
@@ -668,6 +676,7 @@ public static class WorkOrderEndpoints
             w.HoldReason, w.StartedAt, w.ClosedAt, w.ClosedByName, w.CloseNote, w.CancelledAt, w.CancelledByName, w.CancelReason,
             w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName,
             parts, time, files = files.Select(FileEndpoints.FileDto),
+            project = w.ProjectId is { } pjid ? await db.Projects.AsNoTracking().Where(p => p.Id == pjid).Select(p => new { p.Id, p.Name, p.Status }).FirstOrDefaultAsync() : null,
         };
     }
 }

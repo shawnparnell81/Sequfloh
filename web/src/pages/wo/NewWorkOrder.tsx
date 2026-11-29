@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
@@ -26,6 +26,10 @@ export function NewWorkOrder() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const [params] = useSearchParams();
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [projectId, setProjectId] = useState(params.get("projectId") ?? "");
+  useEffect(() => { api<{ id: string; name: string }[]>("/api/projects/pick?open=true").then(setProjects).catch(() => setProjects([])); }, []);
   useEffect(() => { api<WoType[]>("/api/wo-types").then((t) => setTypes(t.filter((x) => x.isActive))).catch((e) => setError(e.message)); }, []);
   const type = types?.find((t) => t.id === typeId);
 
@@ -36,7 +40,7 @@ export function NewWorkOrder() {
         method: "POST", body: {
           typeId, title, partId: part?.id ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
           signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
-          parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow,
+          parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow, projectId: projectId || null,
         },
       });
       navigate(`/work-orders/${r.id}`, { replace: true });
@@ -67,6 +71,7 @@ export function NewWorkOrder() {
               <label>Part <small>optional</small><PartPicker value={part} onPick={(p) => { setPart(p); if (p?.customer && !customer) setCustomer(p.customer); }} /></label>
               <label>Customer <small>optional</small><input value={customer} onChange={(e) => setCustomer(e.target.value)} /></label>
               <label>Quantity <small>optional</small><input type="number" min="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></label>
+              {projects.length > 0 && <label className="span2">Project <small>optional · the order's time rolls up to it</small><select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
               <label className="span2">Notes <small>optional</small><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
             </div>
 

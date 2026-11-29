@@ -33,6 +33,7 @@ export type WoDetail = {
   cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null;
   createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
   parts: WoPartLine[]; time: WoTime[]; files: WoFile[];
+  project: { id: string; name: string; status: string } | null;
 };
 
 export type PartPick = {
@@ -43,7 +44,7 @@ export type WiPick = { id: string; number: string; title: string; status: string
 export type FormPick = { id: string; title: string; kind: string; category: string | null; fileName: string | null };
 
 export type TimeRow = {
-  id: string; userId: string; userName: string; workOrderId: string | null; activity: string | null; startedAt: string; endedAt: string | null;
+  id: string; userId: string; userName: string; workOrderId: string | null; projectId: string | null; projectName: string | null; activity: string | null; startedAt: string; endedAt: string | null;
   note: string | null; source: string; updatedByName: string | null; workOrderNumber: string | null; workOrderTitle: string | null; pendingCorrection: boolean;
 };
 export type Correction = {

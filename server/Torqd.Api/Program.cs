@@ -92,6 +92,8 @@ app.MapWorkOrderTypes();
 app.MapWorkOrders();
 app.MapTime();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
+Torqd.Api.Projects.ProjectEndpoints.MapProjects(app);
+Torqd.Api.Projects.ChargebackEndpoints.MapChargebacks(app);
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 

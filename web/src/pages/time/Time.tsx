@@ -7,7 +7,8 @@ import { Hero } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 
-type Running = { id: string; workOrderId: string | null; workOrderNumber: string | null; activity: string | null; startedAt: string } | null;
+type Running = { id: string; workOrderId: string | null; workOrderNumber: string | null; projectId: string | null; projectName: string | null; activity: string | null; startedAt: string } | null;
+type ProjectPick = { id: string; name: string; reference: string | null; status: string };
 
 function weekStart(d: Date) { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -26,6 +27,8 @@ export function Time() {
   const [corr, setCorr] = useState<Correction[]>([]);
   const [running, setRunning] = useState<Running>(null);
   const [activity, setActivity] = useState("");
+  const [projects, setProjects] = useState<ProjectPick[]>([]);
+  const [clockProject, setClockProject] = useState("");
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState("");
   const [adding, setAdding] = useState<TimeRow | "new" | null>(null);
@@ -43,6 +46,7 @@ export function Time() {
     } catch (e) { setError((e as Error).message); }
   }, [range, userParam]);
   useEffect(() => { load(); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { api<ProjectPick[]>("/api/projects/pick?open=true").then(setProjects).catch(() => setProjects([])); }, []);
   useEffect(() => { if (manage) api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => setPeople([])); }, [manage]);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
 
@@ -59,15 +63,17 @@ export function Time() {
             {running ? (
               <>
                 <small>You're on</small>
-                <b>{running.workOrderNumber ? <Link to={`/work-orders/${running.workOrderId}`}>{running.workOrderNumber}</Link> : running.activity}</b>
+                <b>{running.workOrderNumber ? <Link to={`/work-orders/${running.workOrderId}`}>{running.workOrderNumber}</Link> : running.projectName ? <Link to={`/projects/${running.projectId}`}>{running.projectName}</Link> : running.activity}</b>{running.projectName && running.activity && <small>{running.activity}</small>}
                 <span className="mono big">{clock((now - Date.parse(running.startedAt)) / 1000)}</span>
                 <button className="btn stop" onClick={() => act(() => api("/api/time/clock/stop", { method: "POST" }))}>Clock off</button>
               </>
             ) : can("time.log") ? (
               <>
                 <small>Not clocked on. Order clocks start from the order.</small>
-                <div className="row"><input placeholder="General work — what is it?" value={activity} onChange={(e) => setActivity(e.target.value)} />
-                  <button className="btn primary" disabled={!activity.trim()} onClick={() => act(async () => { await api("/api/time/clock/start", { method: "POST", body: { activity } }); setActivity(""); })}>Clock on</button></div>
+                <div className="row">
+                  {projects.length > 0 && <select value={clockProject} onChange={(e) => setClockProject(e.target.value)} aria-label="Project"><option value="">General work</option>{projects.map((p) => <option key={p.id} value={p.id}>Project: {p.name}</option>)}</select>}
+                  <input placeholder={clockProject ? "What on the project? (optional)" : "General work — what is it?"} value={activity} onChange={(e) => setActivity(e.target.value)} />
+                  <button className="btn primary" disabled={!clockProject && !activity.trim()} onClick={() => act(async () => { await api("/api/time/clock/start", { method: "POST", body: { activity: activity.trim() || null, projectId: clockProject || null } }); setActivity(""); })}>Clock on</button></div>
               </>
             ) : <small>Not clocked on.</small>}
           </div>
@@ -106,7 +112,7 @@ export function Time() {
                 {rows?.map((r) => (
                   <tr key={r.id} className="static">
                     <td>{r.userName}{r.source === "manual" && <small className="tagm">added</small>}</td>
-                    <td>{r.workOrderId ? <Link to={`/work-orders/${r.workOrderId}`} className="mono b">{r.workOrderNumber}</Link> : <i>{r.activity}</i>}{r.workOrderTitle && <small className="muted"> · {r.workOrderTitle}</small>}</td>
+                    <td>{r.workOrderId ? <Link to={`/work-orders/${r.workOrderId}`} className="mono b">{r.workOrderNumber}</Link> : r.projectId ? <><Link to={`/projects/${r.projectId}`} className="b">Project: {r.projectName}</Link>{r.activity && <i> · {r.activity}</i>}</> : <i>{r.activity}</i>}{r.workOrderTitle && <small className="muted"> · {r.workOrderTitle}</small>}</td>
                     <td>{fmtDate(r.startedAt)}</td>
                     <td>{r.endedAt ? fmtDate(r.endedAt) : <b className="live-t">running</b>}</td>
                     <td className="num mono">{hrs(r, now).toFixed(2)}</td>
@@ -152,14 +158,15 @@ export function Time() {
 function EntryDialog({ entry, manage, people, meId, onClose, onSaved }: { entry: TimeRow | null; manage: boolean; people: { id: string; displayName: string }[]; meId: string; onClose: () => void; onSaved: () => void }) {
   const [orders, setOrders] = useState<WoCard[]>([]);
   const [f, setF] = useState({
-    userId: entry?.userId ?? meId, workOrderId: entry?.workOrderId ?? "", activity: entry?.activity ?? "",
+    userId: entry?.userId ?? meId, workOrderId: entry?.workOrderId ?? "", projectId: entry?.projectId ?? "", activity: entry?.activity ?? "",
     startedAt: entry ? local(entry.startedAt) : "", endedAt: entry?.endedAt ? local(entry.endedAt) : "", note: entry?.note ?? "",
   });
   const [error, setError] = useState("");
-  useEffect(() => { api<WoCard[]>("/api/wo?status=").then(setOrders).catch(() => setOrders([])); }, []);
+  const [projects, setProjects] = useState<ProjectPick[]>([]);
+  useEffect(() => { api<WoCard[]>("/api/wo?status=").then(setOrders).catch(() => setOrders([])); api<ProjectPick[]>("/api/projects/pick").then(setProjects).catch(() => setProjects([])); }, []);
   const save = async () => {
     try {
-      const body = { workOrderId: f.workOrderId || null, activity: f.workOrderId ? null : f.activity, startedAt: new Date(f.startedAt).toISOString(), endedAt: new Date(f.endedAt).toISOString(), note: f.note || null, userId: f.userId || null };
+      const body = { workOrderId: f.workOrderId || null, projectId: f.workOrderId ? null : f.projectId || null, activity: f.workOrderId ? null : f.activity, startedAt: new Date(f.startedAt).toISOString(), endedAt: new Date(f.endedAt).toISOString(), note: f.note || null, userId: f.userId || null };
       if (entry) await api(`/api/time/entries/${entry.id}`, { method: "PUT", body }); else await api("/api/time/entries", { method: "POST", body });
       onSaved();
     } catch (e) { setError((e as Error).message); }
@@ -170,7 +177,8 @@ function EntryDialog({ entry, manage, people, meId, onClose, onSaved }: { entry:
       <div className="fields">
         {manage && !entry && <label>Person<select value={f.userId} onChange={(e) => setF({ ...f, userId: e.target.value })}><option value={meId}>Me</option>{people.filter((p) => p.id !== meId).map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select></label>}
         <label>Work order<select value={f.workOrderId} onChange={(e) => setF({ ...f, workOrderId: e.target.value })}><option value="">General work (no order)</option>{orders.map((o) => <option key={o.id} value={o.id}>{o.number} — {o.title}</option>)}</select></label>
-        {!f.workOrderId && <label>What it was for<input value={f.activity} onChange={(e) => setF({ ...f, activity: e.target.value })} /></label>}
+        {!f.workOrderId && projects.length > 0 && <label>Project <small>optional</small><select value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}{p.status !== "Open" ? ` (${p.status.toLowerCase()})` : ""}</option>)}</select></label>}
+        {!f.workOrderId && <label>What it was for{f.projectId && <small> optional</small>}<input value={f.activity} onChange={(e) => setF({ ...f, activity: e.target.value })} /></label>}
         <label>Start<input type="datetime-local" value={f.startedAt} onChange={(e) => setF({ ...f, startedAt: e.target.value })} /></label>
         <label>End<input type="datetime-local" value={f.endedAt} onChange={(e) => setF({ ...f, endedAt: e.target.value })} /></label>
         <label>Note <small>optional</small><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} /></label>

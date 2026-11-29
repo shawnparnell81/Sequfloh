@@ -7,13 +7,14 @@ namespace Torqd.Api.Work;
 /// <summary>Running clocks. One per person: starting a new one stops the one before it.</summary>
 public static class WorkClock
 {
-    public static async Task<TimeEntry> StartAsync(TorqdDb db, User me, Guid? workOrderId, string? activity)
+    public static async Task<TimeEntry> StartAsync(TorqdDb db, User me, Guid? workOrderId, string? activity, Guid? projectId = null)
     {
         var now = DateTime.UtcNow;
         var running = await db.TimeEntries.FirstOrDefaultAsync(t => t.UserId == me.Id && t.EndedAt == null);
         if (running is not null && running.WorkOrderId == workOrderId && workOrderId is not null) return running;
+        if (running is not null && workOrderId is null && projectId is not null && running.ProjectId == projectId) return running;
         if (running is not null) { running.EndedAt = now; running.UpdatedAt = now; await db.SaveChangesAsync(); }
-        var entry = new TimeEntry { UserId = me.Id, UserName = me.DisplayName, WorkOrderId = workOrderId, Activity = activity, StartedAt = now, Source = "clock" };
+        var entry = new TimeEntry { UserId = me.Id, UserName = me.DisplayName, WorkOrderId = workOrderId, ProjectId = workOrderId is null ? projectId : null, Activity = activity, StartedAt = now, Source = "clock" };
         db.TimeEntries.Add(entry);
         await db.SaveChangesAsync();
         return entry;
