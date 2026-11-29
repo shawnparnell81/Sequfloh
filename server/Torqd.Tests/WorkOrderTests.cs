@@ -1,0 +1,184 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+
+namespace Torqd.Tests;
+
+[Collection("db")]
+public class WorkOrderTests(TestApp app) : IAsyncLifetime
+{
+    public Task InitializeAsync() => app.ResetAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
+
+    static async Task<Guid> Type(HttpClient c, string name, string prefix, string kind, int next = 1)
+    {
+        var r = await c.PostAsJsonAsync("/api/wo-types", new { name, prefix, kind, color = "orange", isActive = true, nextNumber = next });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await Json(r)).GetProperty("id").GetGuid();
+    }
+
+    static async Task<JsonElement> Create(HttpClient c, object body)
+    {
+        var r = await c.PostAsJsonAsync("/api/wo", body);
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return await Json(r);
+    }
+
+    async Task<HttpClient> UserWith(HttpClient admin, string email, params string[] perms)
+    {
+        var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test " + email, permissions = perms }));
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        var c = app.Client();
+        await c.PostAsJsonAsync("/api/auth/login", new { email, password = "test-password-2" });
+        return c;
+    }
+
+    static object Wo(Guid typeId, string title, Guid? partId = null, bool signOff = false, Guid? wi = null, Guid? form = null, object[]? parts = null) => new
+    {
+        typeId, title, partId, customer = (string?)null, quantity = (int?)null, notes = (string?)null, signOffRequired = signOff,
+        workInstructionId = wi, validationFileId = form, parts,
+    };
+
+    [Fact]
+    public async Task Types_number_orders_and_new_orders_land_on_the_board_at_once()
+    {
+        var c = await app.SetupAdminAsync();
+        var t = await Type(c, "Test Repair", "TR", "repair", next: 41);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/wo-types", new { name = "Other", prefix = "tr", kind = "standard", color = "orange", isActive = true, nextNumber = 1 })).StatusCode);
+
+        var a = await Create(c, Wo(t, "Test order one", parts: [new { partNumber = "TEST-P1", description = "Test", quantity = 2, notes = (string?)null }]));
+        var b = await Create(c, Wo(t, "Test order two"));
+        Assert.Equal("TR-0041", a.GetProperty("number").GetString());
+        Assert.Equal("TR-0042", b.GetProperty("number").GetString());
+
+        var board = await Json(await c.GetAsync("/api/wo/board"));
+        Assert.Equal(2, board.GetProperty("counts").GetProperty("unclaimed").GetInt32());
+        var detail = await Json(await c.GetAsync($"/api/wo/{a.GetProperty("id").GetGuid()}"));
+        Assert.False(detail.GetProperty("signOffRequired").GetBoolean());
+        Assert.Equal(1, detail.GetProperty("parts").GetArrayLength());
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("workInstruction").ValueKind);
+
+        // A type with orders can't be deleted, only turned off.
+        Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/api/wo-types/{t}")).StatusCode);
+        // The scanner finds an order by its exact number.
+        var hits = await Json(await c.GetAsync("/api/search?q=TR-0042"));
+        Assert.True(hits[0].GetProperty("exact").GetBoolean());
+        Assert.Equal("wo", hits[0].GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task FAI_takes_the_drawing_only_from_an_existing_link_and_fills_a_copy_of_the_blank()
+    {
+        var c = await app.SetupAdminAsync();
+        var fai = await Type(c, "Test FAI", "TF", "fai");
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
+        async Task<Guid> Part(string pn, string? dwg) => (await Json(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = pn, description = "Test", drawingNumber = dwg, customer = (string?)null, notes = (string?)null }))).GetProperty("id").GetGuid();
+        var linked = await Part("TEST-100", "TD-100");
+        var unlinked = await Part("TEST-200", "TD-100"); // same drawing number, but nobody linked it
+
+        var form = new MultipartFormDataContent { { new StringContent("Released"), "status" }, { new ByteArrayContent("%PDF-1.4 test"u8.ToArray()), "files", "TD-100 test.pdf" }, { new StringContent("TD-100"), "numbers" }, { new StringContent("B"), "revisions" } };
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/eng/drawings/import", form)).StatusCode);
+        var dwgId = (await Json(await c.GetAsync("/api/eng/drawings")))[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/eng/parts/{linked}/link", new { drawingId = dwgId })).StatusCode);
+
+        // Validation forms come from the folder Admin picks.
+        var folder = (await Json(await c.PostAsJsonAsync("/api/files/folders", new { parentId = (Guid?)null, name = "Test Validation Forms" }))).GetProperty("id").GetGuid();
+        var up = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes("a,b\n1,2\n")), "files", "Test Blank Form.csv" }, { new StringContent(folder.ToString()), "folderId" } };
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/files/upload", up)).StatusCode);
+        Assert.False((await Json(await c.GetAsync("/api/wo/validation-forms"))).GetProperty("configured").GetBoolean());
+        await c.PutAsJsonAsync("/api/wo-settings", new { validationFolderId = folder });
+        var forms = await Json(await c.GetAsync("/api/wo/validation-forms"));
+        var blankId = forms.GetProperty("forms")[0].GetProperty("id").GetGuid();
+
+        var w1 = (await Create(c, Wo(fai, "Test first article", linked, form: blankId))).GetProperty("id").GetGuid();
+        var w2 = (await Create(c, Wo(fai, "Test first article two", unlinked))).GetProperty("id").GetGuid();
+        var d1 = await Json(await c.GetAsync($"/api/wo/{w1}"));
+        Assert.Equal("TD-100", d1.GetProperty("drawing").GetProperty("number").GetString());
+        Assert.Equal("B", d1.GetProperty("drawing").GetProperty("revision").GetString());
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{w2}"))).GetProperty("drawing").ValueKind);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/wo/{w1}/drawing/file")).StatusCode);
+
+        var fill = await Json(await c.PostAsync($"/api/wo/{w1}/validation/fill", null));
+        Assert.True(fill.GetProperty("created").GetBoolean());
+        var copyId = fill.GetProperty("fileId").GetGuid();
+        Assert.NotEqual(blankId, copyId);
+        var again = await Json(await c.PostAsync($"/api/wo/{w1}/validation/fill", null));
+        Assert.Equal(copyId, again.GetProperty("fileId").GetGuid());
+
+        // Saving a filled copy adds a version to the copy; the blank stays at version 1.
+        var filled = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes("a,b\n9,9\n")), "file", "anything.csv" } };
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/wo-files/{copyId}/version", filled)).StatusCode);
+        Assert.Equal(1, (await Json(await c.GetAsync($"/api/files/{blankId}"))).GetProperty("file").GetProperty("version").GetInt32());
+        Assert.Equal("Test Blank Form.csv", (await Json(await c.GetAsync($"/api/wo-files/{copyId}"))).GetProperty("file").GetProperty("name").GetString());
+
+        // Order files live on the order, not in the File Explorer.
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/files/{copyId}")).StatusCode);
+        var root = await Json(await c.GetAsync("/api/files/browse"));
+        Assert.Equal(0, root.GetProperty("files").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task The_floor_tracks_crew_clocks_sign_off_and_the_closer()
+    {
+        var admin = await app.SetupAdminAsync();
+        var t = await Type(admin, "Test Rework", "TW", "standard");
+        var tech = await UserWith(admin, "tech@example.test", "wo.view", "wo.work", "time.log");
+        var id = (await Create(admin, Wo(t, "Test rework", signOff: true))).GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.OK, (await tech.PostAsync($"/api/wo/{id}/start", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/wo/{id}/start", null)).StatusCode);
+        var d = await Json(await admin.GetAsync($"/api/wo/{id}"));
+        Assert.Equal("In work", d.GetProperty("status").GetString());
+        Assert.Equal(2, d.GetProperty("card").GetProperty("crew").GetArrayLength());
+        Assert.Equal(2, d.GetProperty("card").GetProperty("running").GetArrayLength());
+        Assert.Equal(2, (await Json(await admin.GetAsync("/api/wo/board"))).GetProperty("onFloor").GetArrayLength());
+
+        // The tech can't close; sign-off was turned on, so close waits for it.
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = (string?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = (string?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/wo/{id}/signoff", new { reason = "Test sign-off" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = "Test done" })).StatusCode);
+
+        d = await Json(await admin.GetAsync($"/api/wo/{id}"));
+        Assert.Equal("Closed", d.GetProperty("status").GetString());
+        Assert.Equal("Test Admin", d.GetProperty("closedByName").GetString()[..10]);
+        Assert.Equal(0, d.GetProperty("card").GetProperty("running").GetArrayLength());
+        Assert.Equal(1, (await Json(await admin.GetAsync("/api/wo/board"))).GetProperty("counts").GetProperty("closedToday").GetInt32());
+        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsync($"/api/wo/{id}/start", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Time_blocks_overlaps_and_corrections_apply_only_when_approved()
+    {
+        var admin = await app.SetupAdminAsync();
+        var tech = await UserWith(admin, "tech2@example.test", "time.log");
+        var day = DateTime.UtcNow.Date.AddDays(-1);
+        var r = await tech.PostAsJsonAsync("/api/time/entries", new { activity = "Test general work", startedAt = day.AddHours(8), endedAt = day.AddHours(10) });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var entry = (await Json(r)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await tech.PostAsJsonAsync("/api/time/entries", new { activity = "Test overlap", startedAt = day.AddHours(9), endedAt = day.AddHours(11) })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tech.PostAsJsonAsync("/api/time/entries", new { startedAt = day.AddHours(12), endedAt = day.AddHours(13) })).StatusCode);
+
+        // Only their own time, and no direct edits.
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync($"/api/time/entries?userId={Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PutAsJsonAsync($"/api/time/entries/{entry}", new { activity = "x", startedAt = day.AddHours(8), endedAt = day.AddHours(9) })).StatusCode);
+
+        var c = await Json(await tech.PostAsJsonAsync($"/api/time/entries/{entry}/corrections", new { startedAt = day.AddHours(7), endedAt = day.AddHours(10), reason = "Test: forgot to clock in" }));
+        var mine = await Json(await tech.GetAsync("/api/time/entries"));
+        Assert.Equal(day.AddHours(8), mine[0].GetProperty("startedAt").GetDateTime().ToUniversalTime());
+        Assert.True(mine[0].GetProperty("pendingCorrection").GetBoolean());
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/time/corrections/{c.GetProperty("id").GetGuid()}/approve", new { note = (string?)null })).StatusCode);
+        mine = await Json(await tech.GetAsync("/api/time/entries"));
+        Assert.Equal(day.AddHours(7), mine[0].GetProperty("startedAt").GetDateTime().ToUniversalTime());
+
+        // One running clock per person.
+        await tech.PostAsJsonAsync("/api/time/clock/start", new { activity = "Test A" });
+        await tech.PostAsJsonAsync("/api/time/clock/start", new { activity = "Test B" });
+        var running = await Json(await tech.GetAsync("/api/time/running"));
+        Assert.Equal("Test B", running.GetProperty("running").GetProperty("activity").GetString());
+    }
+}

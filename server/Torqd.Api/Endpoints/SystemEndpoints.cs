@@ -76,7 +76,7 @@ public static class SystemEndpoints
                     .OrderBy(f => f.NameKey).Take(20).ToListAsync();
                 results.AddRange(folders.Select(f => new SearchHit("folder", f.Name, "Folder", $"/files/folder/{f.Id}",
                     string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
-                var found = await db.Files.AsNoTracking().Where(f => EF.Functions.ILike(f.Name, like, "\\"))
+                var found = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == null && EF.Functions.ILike(f.Name, like, "\\"))
                     .OrderBy(f => f.NameKey).Take(30).ToListAsync();
                 results.AddRange(found.Select(f => new SearchHit("file", f.Name, $"Version {f.CurrentVersion}", $"/files/file/{f.Id}",
                     string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
@@ -94,6 +94,13 @@ public static class SystemEndpoints
                 var wis = await db.WorkInstructions.AsNoTracking().Where(w => EF.Functions.ILike(w.Number, like, "\\") || EF.Functions.ILike(w.Title, like, "\\"))
                     .OrderBy(w => w.NumberKey).Take(20).ToListAsync();
                 results.AddRange(wis.Select(w => new SearchHit("wi", w.Number, w.Title, $"/engineering/wi/{w.Id}",
+                    string.Equals(w.Number, term, StringComparison.OrdinalIgnoreCase))));
+            }
+            if (perms.Contains(Permissions.WoView))
+            {
+                var wos = await db.WorkOrders.AsNoTracking().Where(w => EF.Functions.ILike(w.Number, like, "\\") || EF.Functions.ILike(w.Title, like, "\\") || EF.Functions.ILike(w.PartNumber ?? "", like, "\\"))
+                    .OrderByDescending(w => w.CreatedAt).Take(30).ToListAsync();
+                results.AddRange(wos.Select(w => new SearchHit("wo", w.Number, $"{w.Status} · {w.Title}", $"/work-orders/{w.Id}",
                     string.Equals(w.Number, term, StringComparison.OrdinalIgnoreCase))));
             }
             // Exact matches first so a scan lands on the record it names.

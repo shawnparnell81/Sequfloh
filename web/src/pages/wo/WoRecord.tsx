@@ -1,0 +1,242 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { api, upload } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { useTabTitle } from "../../lib/tabsContext";
+import { fmtSize, typeBadge } from "../../lib/files";
+import { clock, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoPartLine } from "../../lib/wo";
+import { RecordBar } from "../../components/RecordBar";
+import { fmtDate } from "../admin/AdminFrame";
+import { useWoActions } from "./actions";
+import { FormSelect, PartPicker, WiSelect } from "./Pickers";
+import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
+
+const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
+
+export function WoRecord() {
+  const { id } = useParams();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { can, state } = useAuth();
+  const me = state.status === "signedIn" ? state.me : null;
+  const [w, setW] = useState<WoDetail | null>(null);
+  const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [f, setF] = useState({ title: "", customer: "", quantity: "", notes: "", signOff: false, wi: "", form: "" });
+  const [part, setPart] = useState<PartPick | null>(null);
+  const [partCleared, setPartCleared] = useState(false);
+  const [lines, setLines] = useState<WoPartLine[] | null>(null);
+  const [people, setPeople] = useState<{ id: string; displayName: string }[]>([]);
+  const [drop, setDrop] = useState(false);
+  const [now, setNow] = useState(Date.now());
+  useTabTitle(w?.number);
+
+  const load = useCallback(() => api<WoDetail>(`/api/wo/${id}`).then(setW).catch((e) => setError(e.message)), [id]);
+  useEffect(() => { load(); const t = setInterval(() => setNow(Date.now()), 1000); const p = setInterval(load, 15000); return () => { clearInterval(t); clearInterval(p); }; }, [load]);
+  useEffect(() => { if (can("wo.edit")) api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => undefined); }, [can]);
+  const { ask, post, dialog } = useWoActions(() => load(), setError);
+
+  const startEdit = useCallback((d: WoDetail) => {
+    setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "" });
+    setPart(null); setPartCleared(false); setEditing(true);
+  }, []);
+  useEffect(() => { if (w && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
+
+  if (!w) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening work order…</div>}</section>;
+  const open = ["New", "In work", "On hold"].includes(w.status);
+  const mineRunning = w.card.running.some((r) => r.userId === me?.id);
+  const onCrew = w.card.crew.some((c) => c.userId === me?.id);
+  const full = (path: string, name: string) => { if (!openFull(path, name)) setError(BLOCKED); };
+  const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const partId = part ? part.id : partCleared ? null : w.partId;
+      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFileId: f.form || null } });
+      setEditing(false); setError(""); await load();
+    } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
+  };
+
+  const addFiles = (files: FileList | File[]) => act(async () => {
+    const fd = new FormData(); [...files].forEach((x) => fd.append("files", x));
+    const r = await upload<{ results: { name: string; outcome: string; message: string | null }[] }>(`/api/wo/${w.id}/files`, fd);
+    const bad = r.results.filter((x) => x.outcome !== "created");
+    if (bad.length) throw new Error(bad.map((b) => `${b.name}: ${b.message}`).join(" "));
+  });
+  const total = totalSeconds(w.card, now);
+
+  return (
+    <section className="content wo-record">
+      <nav className="crumbs no-print"><Link to="/">Shop Floor</Link><span><i>/</i><Link to="/work-orders">Work orders</Link></span><span><i>/</i><a>{w.number}</a></span></nav>
+      {error && <div className="error" onClick={() => setError("")}>{error}</div>}
+
+      <article className={`record wo-head c-${w.typeColor}`}>
+        <div className="record-head">
+          <div>
+            <div className="record-kind"><span className={`typetag c-${w.typeColor}`}>{w.typeName}</span> <span className={`wstat s-${w.status.replace(" ", "-").toLowerCase()}`}>{w.status}</span>
+              {w.signOffRequired && <span className={`so${w.signedOffAt ? " ok" : ""}`}>{w.signedOffAt ? "Signed off" : "Sign-off needed"}</span>}</div>
+            <h1 className="record-title mono">{w.number}</h1>
+            <div className="record-sub">{w.title}</div>
+          </div>
+          <div className="wo-clock">
+            <small>Time on this order</small>
+            <b className={`mono${w.card.running.length ? " live" : ""}`}>{clock(total)}</b>
+            <span>{w.card.running.length ? `${w.card.running.length} clocked on now` : `${w.time.length} entries`}</span>
+          </div>
+          <RecordBar editing={editing} saving={saving} canEdit={can("wo.edit") && open} canDelete={can("wo.delete")} recordName={`work order ${w.number}`}
+            onEdit={() => startEdit(w)} onSave={save} onCancel={() => (editing ? setEditing(false) : navigate(-1))}
+            onDelete={async () => { try { await api(`/api/wo/${w.id}`, { method: "DELETE" }); navigate("/work-orders"); } catch (e) { setError((e as Error).message); } }} />
+        </div>
+
+        {w.status === "On hold" && <div className="banner hold">On hold: {w.holdReason}</div>}
+        {w.status === "Cancelled" && <div className="banner cancel">Cancelled by {w.cancelledByName} · {w.cancelledAt && fmtDate(w.cancelledAt)} · {w.cancelReason}</div>}
+        {w.status === "Closed" && <div className="banner closed">Closed by <b>{w.closedByName}</b> · {w.closedAt && fmtDate(w.closedAt)}{w.closeNote && ` · ${w.closeNote}`}</div>}
+
+        <div className="wo-actions no-print">
+          {can("wo.work") && ["New", "In work"].includes(w.status) && !mineRunning && <button className="btn primary" onClick={() => post(w, "start")}>{w.card.crew.length === 0 ? "Claim" : onCrew ? "Clock on" : "Join"}</button>}
+          {can("wo.work") && mineRunning && <button className="btn stop" onClick={() => post(w, "stop")}>Clock off</button>}
+          {w.status === "On hold" && (can("wo.work") || can("wo.edit")) && <button className="btn primary" onClick={() => post(w, "resume")}>Resume</button>}
+          {["New", "In work"].includes(w.status) && (can("wo.work") || can("wo.edit")) && <button className="btn" onClick={() => ask("hold", w)}>Hold</button>}
+          {w.signOffRequired && !w.signedOffAt && open && can("wo.signoff") && <button className="btn approve" onClick={() => ask("signoff", w)}>Sign off</button>}
+          {w.signedOffAt && open && can("wo.signoff") && <button className="btn ghost" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
+          {open && can("wo.close") && <button className="btn dark" onClick={() => ask("close", w)}>Close order</button>}
+          {!open && can("wo.close") && <button className="btn" onClick={() => post(w, "reopen")}>Reopen</button>}
+          <button className="btn" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
+          {can("wo.create") && <button className="btn ghost" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}
+          {open && can("wo.cancel") && <button className="btn ghost danger-text" onClick={() => ask("cancel", w)}>Cancel order</button>}
+        </div>
+
+        {editing ? (
+          <div className="fields two">
+            <label className="span2">Description<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+            <label>Part
+              {part || partCleared || !w.partId ? <PartPicker value={part} onPick={(p) => { setPart(p); setPartCleared(!p); }} />
+                : <div className="picked"><b className="mono">{w.partNumber}</b><span>{w.partDescription}</span><button type="button" className="mini ghost" onClick={() => setPartCleared(true)}>Change</button></div>}
+              {w.kind === "fai" && (part || partCleared) && <small className="hint">Changing the part brings in that part's linked drawing (or none).</small>}
+            </label>
+            <label>Customer<input value={f.customer} onChange={(e) => setF({ ...f, customer: e.target.value })} /></label>
+            <label>Quantity<input type="number" min="0" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
+            {w.kind === "repair" && <label>Work instruction<WiSelect value={f.wi} onChange={(v) => setF({ ...f, wi: v })} /></label>}
+            {w.kind === "fai" && <label>Validation form<FormSelect value={f.form} onChange={(v) => setF({ ...f, form: v })} /></label>}
+            <label className="span2">Notes<textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
+            <label className="switch-row span2"><input type="checkbox" checked={f.signOff} onChange={(e) => setF({ ...f, signOff: e.target.checked })} /><span className="switch" aria-hidden /><span><b>Include sign-off on this order</b><small>Off unless turned on.</small></span></label>
+          </div>
+        ) : (
+          <dl className="props">
+            <dt>Part</dt><dd>{w.partNumber ? <><b className="mono">{w.partNumber}</b>{w.partDescription && ` · ${w.partDescription}`}</> : "—"}</dd>
+            <dt>Customer</dt><dd>{w.customer ?? "—"}</dd>
+            <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
+            <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
+            {w.startedAt && <><dt>Started</dt><dd>{fmtDate(w.startedAt)}</dd></>}
+            <dt>Sign-off</dt><dd>{!w.signOffRequired ? "Not included" : w.signedOffAt ? <span className="sig">Signed by {w.signedOffByName} · {fmtDate(w.signedOffAt)}{w.signOffNote && ` · ${w.signOffNote}`}</span> : "Needed before closing"}</dd>
+            {w.notes && <><dt>Notes</dt><dd className="pre">{w.notes}</dd></>}
+          </dl>
+        )}
+      </article>
+
+      {(w.kind !== "standard" || w.drawing) && (
+        <>
+          <div className="section-label">Linked documents <small>each opens full screen in its own window</small></div>
+          <div className="doc-tiles">
+            {(w.kind === "fai" || w.drawing) && (
+              w.drawing?.revisionId
+                ? <button className="doc-tile dwg" onClick={() => full(`/view/wo/${w.id}/drawing`, `dwg-${w.id}`)}>
+                    <span className="dt-kind">Drawing</span><b className="mono">{w.drawing.number}</b><span>Rev {w.drawing.revision}{w.drawing.status && ` · ${w.drawing.status}`}</span>
+                    <small>{w.drawing.fileName}</small><em>Open full screen ↗</em></button>
+                : <div className="doc-tile empty"><span className="dt-kind">Drawing</span><b>{w.drawing ? w.drawing.number : "None linked"}</b><small>{w.drawing ? "That drawing has no revision file yet." : w.partNumber ? `No drawing is linked to ${w.partNumber}. Nothing is guessed.` : "No part on this order."}</small></div>
+            )}
+            {w.kind === "fai" && (
+              w.validationForm
+                ? <button className="doc-tile form" onClick={() => full(`/view/wo/${w.id}/form`, `form-${w.id}`)}>
+                    <span className="dt-kind">Validation form</span><b>{w.validationForm.name}</b>
+                    <span>{w.filledForm ? `Filled copy · version ${w.filledForm.version}` : "Blank — opening starts this order's copy"}</span>
+                    <small>{w.filledForm?.updatedByName ? `Last saved by ${w.filledForm.updatedByName} · ${fmtDate(w.filledForm.updatedAt)}` : "The blank is never written to."}</small>
+                    <em>{w.filledForm ? "Open filled copy ↗" : "Fill in full screen ↗"}</em></button>
+                : <div className="doc-tile empty"><span className="dt-kind">Validation form</span><b>None linked</b><small>{can("wo.edit") ? "Edit the order to pick one." : "None was picked."}</small></div>
+            )}
+            {w.kind === "repair" && (
+              w.workInstruction
+                ? <button className="doc-tile wi" onClick={() => full(`/view/wo/${w.id}/wi`, `wi-${w.id}`)}>
+                    <span className="dt-kind">Work instruction</span><b className="mono">{w.workInstruction.number}</b><span>{w.workInstruction.title}</span>
+                    <small>Rev {w.workInstruction.revision} · {w.workInstruction.status}</small><em>Open full screen ↗</em></button>
+                : <div className="doc-tile empty"><span className="dt-kind">Work instruction</span><b>Not included</b><small>{can("wo.edit") ? "Edit the order to attach one." : ""}</small></div>
+            )}
+          </div>
+        </>
+      )}
+
+      {w.kind === "repair" && (
+        <>
+          <div className="section-label">Parts list <span className="count">{w.parts.length}</span>
+            {lines === null && can("wo.edit") && open && <button className="mini" onClick={() => setLines(w.parts.map((p) => ({ ...p })))}>Edit parts list</button>}</div>
+          {lines === null ? <PartsListView lines={w.parts} /> : (
+            <>
+              <PartsListEditor lines={lines} onChange={setLines} />
+              <div className="form-actions">
+                <button className="btn primary" onClick={() => act(async () => { await api(`/api/wo/${w.id}/parts`, { method: "PUT", body: cleanLines(lines) }); setLines(null); })}>Save parts list</button>
+                <button className="btn ghost" onClick={() => setLines(null)}>Cancel</button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      <div className="wo-cols">
+        <div>
+          <div className="section-label">Crew <span className="count">{w.card.crew.length}</span></div>
+          <div className="crew">
+            {w.card.crew.length === 0 && <div className="muted">Nobody has worked this order yet.</div>}
+            {w.card.crew.map((c) => {
+              const run = w.card.running.find((r) => r.userId === c.userId);
+              return (
+                <div key={c.userId} className={`crew-row${run ? " live" : ""}`}>
+                  <i>{initials(c.userName)}</i><b>{c.userName}</b>
+                  <span className="mono">{run ? clock((now - Date.parse(run.startedAt)) / 1000) : hours(w.time.filter((t) => t.userId === c.userId && t.endedAt).reduce((a, t) => a + (Date.parse(t.endedAt!) - Date.parse(t.startedAt)) / 1000, 0))}</span>
+                  {can("wo.edit") && !w.time.some((t) => t.userId === c.userId) && <button className="mini ghost" onClick={() => act(() => api(`/api/wo/${w.id}/crew/${c.userId}`, { method: "DELETE" }))}>Remove</button>}
+                </div>
+              );
+            })}
+            {w.closedByName && <div className="crew-row closer"><i>✓</i><b>{w.closedByName}</b><span>closed it</span></div>}
+            {can("wo.edit") && open && (
+              <select className="assign" value="" onChange={(e) => e.target.value && act(() => api(`/api/wo/${w.id}/crew`, { method: "POST", body: { userId: e.target.value } }))}>
+                <option value="">+ Assign someone…</option>
+                {people.filter((p) => !w.card.crew.some((c) => c.userId === p.id)).map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
+              </select>
+            )}
+          </div>
+        </div>
+        <div>
+          <div className="section-label">Time <span className="count">{hours(total)}</span></div>
+          <table className="grid-table compact">
+            <thead><tr><th>Person</th><th>Start</th><th>End</th><th className="num">Hours</th></tr></thead>
+            <tbody>
+              {w.time.length === 0 && <tr className="static"><td colSpan={4} className="muted">No time yet.</td></tr>}
+              {w.time.map((t) => <tr key={t.id} className="static"><td>{t.userName}{t.source === "manual" && <small className="tagm">added</small>}</td><td>{fmtDate(t.startedAt)}</td><td>{t.endedAt ? fmtDate(t.endedAt) : <b className="live-t">running</b>}</td><td className="num mono">{(((t.endedAt ? Date.parse(t.endedAt) : now) - Date.parse(t.startedAt)) / 3600000).toFixed(2)}</td></tr>)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="section-label">Files on this order <span className="count">{w.files.length}</span></div>
+      <div className={`wo-files${drop ? " drop" : ""}`}
+        onDragOver={(e) => { if (can("wo.work") && e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDrop(true); } }}
+        onDragLeave={() => setDrop(false)}
+        onDrop={(e) => { e.preventDefault(); setDrop(false); if (can("wo.work") && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); }}>
+        {w.files.length === 0 && <div className="muted">No files yet. Filled forms land here.{can("wo.work") && " Drop files here to attach them."}</div>}
+        {w.files.map((x) => (
+          <div key={x.id} className="wo-file">
+            <span className={`ftype ${typeBadge(x.extension).tone}`}>{typeBadge(x.extension).label}</span>
+            <button className="linkish" onClick={() => full(`/view/wo-file/${x.id}`, `file-${x.id}`)}>{x.name}</button>
+            <small>v{x.version} · {fmtSize(x.size)} · {x.updatedByName ?? ""} {fmtDate(x.updatedAt)}</small>
+            <a className="mini" href={`/api/wo-files/${x.id}/content`}>Download</a>
+            {can("wo.edit") && <button className="mini ghost" onClick={() => { if (confirm(`Delete ${x.name} from this order?`)) act(() => api(`/api/wo-files/${x.id}`, { method: "DELETE" })); }}>Delete</button>}
+          </div>
+        ))}
+        {can("wo.work") && <label className="btn ghost attach">+ Attach files<input type="file" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} /></label>}
+      </div>
+      {dialog}
+    </section>
+  );
+}

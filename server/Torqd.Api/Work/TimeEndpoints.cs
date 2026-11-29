@@ -1,0 +1,221 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Endpoints;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Work;
+
+public record ClockStart(string? Activity);
+public record TimeSave(Guid? WorkOrderId, string? Activity, DateTime StartedAt, DateTime EndedAt, string? Note, Guid? UserId);
+public record CorrectionSave(DateTime StartedAt, DateTime EndedAt, string Reason);
+public record Decision(string? Note);
+
+/// <summary>Clocks, timesheets, past time and correction requests.</summary>
+public static class TimeEndpoints
+{
+    public static void MapTime(this WebApplication app)
+    {
+        var g = app.MapGroup("/api/time");
+
+        g.MapGet("/running", async (TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var t = await db.TimeEntries.AsNoTracking().Where(x => x.UserId == me.Id && x.EndedAt == null)
+                .Select(x => new { x.Id, x.WorkOrderId, x.Activity, x.StartedAt, workOrderNumber = db.WorkOrders.Where(w => w.Id == x.WorkOrderId).Select(w => w.Number).FirstOrDefault() })
+                .FirstOrDefaultAsync();
+            return Results.Ok(new { running = t, serverNow = DateTime.UtcNow });
+        }).RequireAny(Permissions.TimeLog, Permissions.WoWork);
+
+        // General work (not on an order). Order clocks start from the order itself.
+        g.MapPost("/clock/start", async (ClockStart req, TorqdDb db, CurrentUser current) =>
+        {
+            if (Validate.Required(req.Activity, "What you're working on", 200) is { } err) return Validate.Problem(err);
+            var me = (await current.GetAsync())!;
+            var t = await WorkClock.StartAsync(db, me, null, req.Activity!.Trim());
+            return Results.Ok(new { t.Id });
+        }).RequireAny(Permissions.TimeLog);
+
+        g.MapPost("/clock/stop", async (TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            return Results.Ok(new { stopped = await WorkClock.StopMineAsync(db, me.Id) });
+        }).RequireAny(Permissions.TimeLog, Permissions.WoWork);
+
+        g.MapGet("/entries", async (DateTime? from, DateTime? to, Guid? userId, Guid? workOrderId, TorqdDb db, CurrentUser current) =>
+        {
+            var q = await ScopeAsync(db, current, userId);
+            if (q is null) return Validate.Problem("You can only see your own time.", 403);
+            if (from is { } f) q = q.Where(t => (t.EndedAt ?? DateTime.UtcNow) >= f.ToUniversalTime());
+            if (to is { } tt) q = q.Where(t => t.StartedAt < tt.ToUniversalTime());
+            if (workOrderId is { } w) q = q.Where(t => t.WorkOrderId == w);
+            var list = await q.OrderByDescending(t => t.StartedAt).Take(5000)
+                .Select(t => new
+                {
+                    t.Id, t.UserId, t.UserName, t.WorkOrderId, t.Activity, t.StartedAt, t.EndedAt, t.Note, t.Source, t.UpdatedByName,
+                    workOrderNumber = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Number).FirstOrDefault(),
+                    workOrderTitle = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Title).FirstOrDefault(),
+                    pendingCorrection = db.TimeCorrections.Any(c => c.TimeEntryId == t.Id && c.Status == CorrectionStatus.Pending),
+                }).ToListAsync();
+            return Results.Ok(list);
+        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+
+        g.MapGet("/export", async (DateTime? from, DateTime? to, Guid? userId, TorqdDb db, CurrentUser current) =>
+        {
+            var q = await ScopeAsync(db, current, userId);
+            if (q is null) return Validate.Problem("You can only export your own time.", 403);
+            if (from is { } f) q = q.Where(t => (t.EndedAt ?? DateTime.UtcNow) >= f.ToUniversalTime());
+            if (to is { } tt) q = q.Where(t => t.StartedAt < tt.ToUniversalTime());
+            var rows = await q.OrderBy(t => t.StartedAt).Select(t => new { t, number = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Number).FirstOrDefault() }).ToListAsync();
+            var sb = new StringBuilder("Person,Work order,Activity,Started (UTC),Ended (UTC),Hours,Source,Note\r\n");
+            var now = DateTime.UtcNow;
+            foreach (var r in rows)
+                sb.Append(string.Join(",", Csv(r.t.UserName), Csv(r.number), Csv(r.t.Activity), Csv(r.t.StartedAt.ToString("yyyy-MM-dd HH:mm")),
+                    Csv(r.t.EndedAt?.ToString("yyyy-MM-dd HH:mm") ?? "running"), (WorkClock.Minutes(r.t, now) / 60).ToString("0.00", CultureInfo.InvariantCulture),
+                    Csv(r.t.Source), Csv(r.t.Note))).Append("\r\n");
+            return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "time.csv");
+        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+
+        // Past time: for yourself with Track my time; for someone else with Manage everyone's time.
+        g.MapPost("/entries", async (TimeSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var me = (await current.GetAsync())!;
+            var manage = await current.HasAsync(Permissions.TimeManage);
+            var userId = req.UserId ?? me.Id;
+            if (userId != me.Id && !manage) return Validate.Problem("You can only add your own time.", 403);
+            if (userId == me.Id && !manage && !await current.HasAsync(Permissions.TimeLog)) return Validate.Problem("You can't add time.", 403);
+            var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+            if (user is null) return Validate.Problem("That person doesn't exist.");
+            if (await CheckAsync(db, req, userId, null) is { } err) return Validate.Problem(err);
+            var t = new TimeEntry
+            {
+                UserId = userId, UserName = user.DisplayName, WorkOrderId = req.WorkOrderId, Activity = Clean(req.Activity),
+                StartedAt = req.StartedAt.ToUniversalTime(), EndedAt = req.EndedAt.ToUniversalTime(), Note = Clean(req.Note), Source = "manual", UpdatedByName = me.DisplayName,
+            };
+            db.TimeEntries.Add(t);
+            if (req.WorkOrderId is { } w && !await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == w && c.UserId == userId))
+                db.WorkOrderCrew.Add(new WorkOrderCrew { WorkOrderId = w, UserId = userId, UserName = user.DisplayName, How = "joined" });
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("create", "time", t.Id.ToString(), $"Added past time for {user.DisplayName}");
+            return Results.Created($"/api/time/entries/{t.Id}", new { id = t.Id });
+        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+
+        g.MapPut("/entries/{id:guid}", async (Guid id, TimeSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var t = await db.TimeEntries.FirstOrDefaultAsync(x => x.Id == id);
+            if (t is null) return Results.NotFound();
+            if (t.EndedAt is null) return Validate.Problem("Stop the clock before editing this entry.", 409);
+            if (await CheckAsync(db, req, t.UserId, id) is { } err) return Validate.Problem(err);
+            t.WorkOrderId = req.WorkOrderId; t.Activity = Clean(req.Activity); t.StartedAt = req.StartedAt.ToUniversalTime(); t.EndedAt = req.EndedAt.ToUniversalTime();
+            t.Note = Clean(req.Note); t.UpdatedAt = DateTime.UtcNow; t.UpdatedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "time", id.ToString(), $"Edited time for {t.UserName}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.TimeManage);
+
+        g.MapDelete("/entries/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        {
+            var t = await db.TimeEntries.FirstOrDefaultAsync(x => x.Id == id);
+            if (t is null) return Results.NotFound();
+            db.TimeEntries.Remove(t);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("delete", "time", id.ToString(), $"Deleted time for {t.UserName}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.TimeManage);
+
+        // ---------- Corrections ----------
+        g.MapPost("/entries/{id:guid}/corrections", async (Guid id, CorrectionSave req, TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var t = await db.TimeEntries.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (t is null) return Results.NotFound();
+            if (t.UserId != me.Id) return Validate.Problem("You can only ask to correct your own time.", 403);
+            if (t.EndedAt is null) return Validate.Problem("Stop the clock first.", 409);
+            if (Validate.Required(req.Reason, "Reason", 1000) is { } err) return Validate.Problem(err);
+            if (await CheckAsync(db, new TimeSave(t.WorkOrderId, t.Activity, req.StartedAt, req.EndedAt, null, null), t.UserId, id) is { } e2) return Validate.Problem(e2);
+            if (await db.TimeCorrections.AnyAsync(c => c.TimeEntryId == id && c.Status == CorrectionStatus.Pending)) return Validate.Problem("There's already a request waiting for this entry.", 409);
+            var c = new TimeCorrection { TimeEntryId = id, UserId = me.Id, UserName = me.DisplayName, StartedAt = req.StartedAt.ToUniversalTime(), EndedAt = req.EndedAt.ToUniversalTime(), Reason = req.Reason.Trim(), OldStartedAt = t.StartedAt, OldEndedAt = t.EndedAt };
+            db.TimeCorrections.Add(c);
+            await db.SaveChangesAsync();
+            return Results.Created($"/api/time/corrections/{c.Id}", new { id = c.Id });
+        }).RequireAny(Permissions.TimeLog);
+
+        g.MapGet("/corrections", async (string? status, TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var q = db.TimeCorrections.AsNoTracking().AsQueryable();
+            if (!await current.HasAsync(Permissions.TimeManage)) q = q.Where(c => c.UserId == me.Id);
+            if (!string.IsNullOrWhiteSpace(status)) q = q.Where(c => c.Status == status);
+            return Results.Ok(await q.OrderByDescending(c => c.CreatedAt).Take(500).Select(c => new
+            {
+                c.Id, c.TimeEntryId, c.UserId, c.UserName, c.StartedAt, c.EndedAt, c.OldStartedAt, c.OldEndedAt, c.Reason, c.Status, c.DecidedByName, c.DecidedAt, c.DecisionNote, c.CreatedAt,
+                workOrderNumber = db.TimeEntries.Where(t => t.Id == c.TimeEntryId).Join(db.WorkOrders, t => t.WorkOrderId, w => w.Id, (t, w) => w.Number).FirstOrDefault(),
+            }).ToListAsync());
+        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+
+        g.MapPost("/corrections/{id:guid}/approve", async (Guid id, Decision req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var c = await db.TimeCorrections.FirstOrDefaultAsync(x => x.Id == id);
+            if (c is null) return Results.NotFound();
+            if (c.Status != CorrectionStatus.Pending) return Validate.Problem("This request was already decided.", 409);
+            var t = await db.TimeEntries.FirstOrDefaultAsync(x => x.Id == c.TimeEntryId);
+            if (t is null) return Validate.Problem("The time entry is gone.", 404);
+            if (await CheckAsync(db, new TimeSave(t.WorkOrderId, t.Activity, c.StartedAt, c.EndedAt, null, null), t.UserId, t.Id) is { } err) return Validate.Problem(err);
+            var me = (await current.GetAsync())!;
+            t.StartedAt = c.StartedAt; t.EndedAt = c.EndedAt; t.UpdatedAt = DateTime.UtcNow; t.UpdatedByName = me.DisplayName;
+            c.Status = CorrectionStatus.Approved; c.DecidedAt = DateTime.UtcNow; c.DecidedByName = me.DisplayName; c.DecisionNote = Clean(req.Note);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "time", t.Id.ToString(), $"Approved a time correction for {c.UserName}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.TimeManage);
+
+        g.MapPost("/corrections/{id:guid}/reject", async (Guid id, Decision req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var c = await db.TimeCorrections.FirstOrDefaultAsync(x => x.Id == id);
+            if (c is null) return Results.NotFound();
+            if (c.Status != CorrectionStatus.Pending) return Validate.Problem("This request was already decided.", 409);
+            if (Validate.Required(req.Note, "Reason", 1000) is { } err) return Validate.Problem(err);
+            var me = (await current.GetAsync())!;
+            c.Status = CorrectionStatus.Rejected; c.DecidedAt = DateTime.UtcNow; c.DecidedByName = me.DisplayName; c.DecisionNote = req.Note!.Trim();
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "time", c.TimeEntryId.ToString(), $"Rejected a time correction for {c.UserName}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.TimeManage);
+    }
+
+    private static async Task<IQueryable<TimeEntry>?> ScopeAsync(TorqdDb db, CurrentUser current, Guid? userId)
+    {
+        var me = (await current.GetAsync())!;
+        var manage = await current.HasAsync(Permissions.TimeManage);
+        var q = db.TimeEntries.AsNoTracking().AsQueryable();
+        if (manage) return userId is { } u ? q.Where(t => t.UserId == u) : q;
+        if (userId is { } other && other != me.Id) return null;
+        return q.Where(t => t.UserId == me.Id);
+    }
+
+    private static async Task<string?> CheckAsync(TorqdDb db, TimeSave r, Guid userId, Guid? exceptId)
+    {
+        var s = r.StartedAt.ToUniversalTime(); var e = r.EndedAt.ToUniversalTime();
+        if (e <= s) return "The end has to be after the start.";
+        if (e > DateTime.UtcNow.AddMinutes(5)) return "Time can't end in the future.";
+        if ((e - s).TotalHours > 24) return "One entry can't be longer than 24 hours.";
+        if (r.WorkOrderId is null && string.IsNullOrWhiteSpace(r.Activity)) return "Pick a work order or say what the time was for.";
+        if ((r.Activity?.Length ?? 0) > 200 || (r.Note?.Length ?? 0) > 1000) return "That's too long.";
+        if (r.WorkOrderId is { } w && !await db.WorkOrders.AnyAsync(x => x.Id == w)) return "That work order doesn't exist.";
+        var now = DateTime.UtcNow;
+        if (await db.TimeEntries.AnyAsync(t => t.UserId == userId && t.Id != exceptId && t.StartedAt < e && (t.EndedAt ?? now) > s))
+            return "That overlaps other time for the same person.";
+        return null;
+    }
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static string Csv(string? s)
+    {
+        s ??= "";
+        if (s.Length > 0 && "=+-@\t\r".Contains(s[0])) s = "'" + s;
+        return s.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
+    }
+}

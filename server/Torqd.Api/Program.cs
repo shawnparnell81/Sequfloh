@@ -1,3 +1,4 @@
+using Torqd.Api.Work;
 using Torqd.Api.Engineering;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -86,6 +87,9 @@ app.MapOnlyOffice();
 app.MapEngineering();
 app.MapDrawings();
 app.MapWorkInstructions();
+app.MapWorkOrderTypes();
+app.MapWorkOrders();
+app.MapTime();
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 

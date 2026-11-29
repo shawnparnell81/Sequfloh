@@ -20,7 +20,7 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
         var key = FileNames.Key(name);
         if (await db.Folders.AnyAsync(f => f.ParentId == parentId && f.NameKey == key && f.Id != exceptFolder))
             return "A folder with that name is already here.";
-        if (await db.Files.AnyAsync(f => f.FolderId == parentId && f.NameKey == key && f.Id != exceptFile))
+        if (await db.Files.AnyAsync(f => f.FolderId == parentId && f.WorkOrderId == null && f.NameKey == key && f.Id != exceptFile))
             return "A file with that name is already here.";
         return null;
     }
@@ -60,7 +60,7 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
         var problem = FileNames.Problem(name);
         if (problem is not null) return new("invalid", Message: problem);
         var key = FileNames.Key(name);
-        var existing = await db.Files.FirstOrDefaultAsync(f => f.FolderId == folderId && f.NameKey == key, ct);
+        var existing = await db.Files.FirstOrDefaultAsync(f => f.FolderId == folderId && f.WorkOrderId == null && f.NameKey == key, ct);
         if (existing is not null)
             return mode == AddMode.Version
                 ? await AddVersionAsync(existing, content, actor, note, ct)
@@ -84,6 +84,32 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
             return new("conflict", null, "A file with that name is already here.");
         }
         await audit.RecordAsync("create", "file", file.Id.ToString(), $"Uploaded {name}");
+        return new("created", file);
+    }
+
+    /// <summary>Adds a file to a work order (a filled form or an attachment), under the name it came with.</summary>
+    public async Task<AddResult> AddToWorkOrderAsync(Guid workOrderId, string name, Stream content, Actor actor, Guid? copiedFrom, string? note, CancellationToken ct)
+    {
+        var problem = FileNames.Problem(name);
+        if (problem is not null) return new("invalid", Message: problem);
+        var key = FileNames.Key(name);
+        var existing = await db.Files.FirstOrDefaultAsync(f => f.WorkOrderId == workOrderId && f.NameKey == key, ct);
+        if (existing is not null) return new("conflict", existing, "This order already has a file with that name.");
+        var stored = await StoreAsync(content, FileNames.ContentType(name), ct);
+        var file = new StoredFile
+        {
+            WorkOrderId = workOrderId, CopiedFromFileId = copiedFrom, Name = name, NameKey = key, ContentType = FileNames.ContentType(name), Size = stored.Size,
+            CurrentVersion = 1, CreatedByName = actor.Name, UpdatedByName = actor.Name,
+        };
+        file.Versions.Add(NewVersion(file.Id, 1, stored, actor, note));
+        db.Files.Add(file);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException e) when (IsUnique(e))
+        {
+            db.Entry(file).State = EntityState.Detached;
+            await SafeDeleteAsync(stored.Key);
+            return new("conflict", null, "This order already has a file with that name.");
+        }
         return new("created", file);
     }
 

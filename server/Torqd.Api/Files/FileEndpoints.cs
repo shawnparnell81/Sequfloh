@@ -27,9 +27,9 @@ public static class FileEndpoints
                 .Select(f => new
                 {
                     f.Id, f.Name, f.UpdatedAt,
-                    items = db.Folders.Count(c => c.ParentId == f.Id) + db.Files.Count(c => c.FolderId == f.Id),
+                    items = db.Folders.Count(c => c.ParentId == f.Id) + db.Files.Count(c => c.FolderId == f.Id && c.WorkOrderId == null),
                 }).ToListAsync();
-            var list = await db.Files.AsNoTracking().Where(f => f.FolderId == folderId).OrderBy(f => f.NameKey).ToListAsync();
+            var list = await db.Files.AsNoTracking().Where(f => f.FolderId == folderId && f.WorkOrderId == null).OrderBy(f => f.NameKey).ToListAsync();
             var trail = await files.BreadcrumbAsync(folderId);
             return Results.Ok(new
             {
@@ -180,7 +180,7 @@ public static class FileEndpoints
             {
                 async Task AddFolder(Guid? id, string prefix)
                 {
-                    var list = await db.Files.AsNoTracking().Where(f => f.FolderId == id).ToListAsync(ct);
+                    var list = await db.Files.AsNoTracking().Where(f => f.FolderId == id && f.WorkOrderId == null).ToListAsync(ct);
                     foreach (var f in list)
                     {
                         var v = await db.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == f.Id && x.Number == f.CurrentVersion, ct);
@@ -206,7 +206,7 @@ public static class FileEndpoints
         // ---------- One file ----------
         g.MapGet("/{id:guid}", async (Guid id, TorqdDb db, FileService files) =>
         {
-            var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id);
             if (f is null) return Results.NotFound();
             var versions = await db.FileVersions.AsNoTracking().Where(v => v.FileId == id).OrderByDescending(v => v.Number)
                 .Select(v => new { v.Number, v.Size, v.UploadedAt, v.UploadedByName, v.Note, v.Sha256 }).ToListAsync();
@@ -216,7 +216,7 @@ public static class FileEndpoints
 
         g.MapPut("/{id:guid}", async (Guid id, FileUpdate req, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit) =>
         {
-            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id);
+            var f = await db.Files.FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id);
             if (f is null) return Results.NotFound();
             var me = await current.GetAsync();
             if (f.CheckedOutById is { } h && h != me!.Id) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}.", 409);
@@ -238,7 +238,7 @@ public static class FileEndpoints
 
         g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, FileService files, CurrentUser current, CancellationToken ct) =>
         {
-            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id, ct);
+            var f = await db.Files.FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id, ct);
             if (f is null) return Results.NotFound();
             var me = await current.GetAsync();
             if (f.CheckedOutById is { } h && h != me!.Id) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}.", 409);
@@ -249,7 +249,7 @@ public static class FileEndpoints
         // ---------- Versions and check-out ----------
         g.MapPost("/{id:guid}/versions", async (Guid id, HttpRequest request, TorqdDb db, FileService files, CurrentUser current, CancellationToken ct) =>
         {
-            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id, ct);
+            var f = await db.Files.FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id, ct);
             if (f is null) return Results.NotFound();
             if (!request.HasFormContentType) return Validate.Problem("Send the file as a form upload.");
             var form = await request.ReadFormAsync(ct);
@@ -262,7 +262,7 @@ public static class FileEndpoints
 
         g.MapPost("/{id:guid}/checkout", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
-            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id);
+            var f = await db.Files.FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id);
             if (f is null) return Results.NotFound();
             var me = (await current.GetAsync())!;
             if (f.CheckedOutById is { } h) return h == me.Id ? Results.Ok() : Validate.Problem($"Already checked out by {f.CheckedOutByName}.", 409);
@@ -276,7 +276,7 @@ public static class FileEndpoints
 
         g.MapPost("/{id:guid}/checkin", async (Guid id, HttpRequest request, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
-            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id, ct);
+            var f = await db.Files.FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id, ct);
             if (f is null) return Results.NotFound();
             var me = (await current.GetAsync())!;
             if (f.CheckedOutById != me.Id) return Validate.Problem("Only the person who checked this file out can check it in.", 409);
@@ -300,7 +300,7 @@ public static class FileEndpoints
 
         g.MapPost("/{id:guid}/undo-checkout", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
-            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id);
+            var f = await db.Files.FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id);
             if (f is null) return Results.NotFound();
             var me = (await current.GetAsync())!;
             if (f.CheckedOutById is null) return Results.Ok();
@@ -372,7 +372,7 @@ public static class FileEndpoints
 
     private static async Task<(StoredFile?, FileVersion?)> FindAsync(TorqdDb db, Guid id, int? v, CancellationToken ct)
     {
-        var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.WorkOrderId == null && x.Id == id, ct);
         if (f is null) return (null, null);
         var n = v ?? f.CurrentVersion;
         return (f, await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(x => x.FileId == id && x.Number == n, ct));

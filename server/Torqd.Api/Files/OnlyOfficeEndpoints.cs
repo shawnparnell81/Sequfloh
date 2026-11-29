@@ -35,7 +35,20 @@ public static class OnlyOfficeEndpoints
             var ext = FileNames.Extension(f.Name);
             if (!Editable(ext)) return Validate.Problem("This type of file doesn't open in the editor.", 415);
             var me = (await current.GetAsync())!;
-            var canEdit = await current.HasAsync(Permissions.FilesUpload) && (f.CheckedOutById is null || f.CheckedOutById == me.Id);
+            var free = f.CheckedOutById is null || f.CheckedOutById == me.Id;
+            bool canEdit;
+            if (f.WorkOrderId is { } woId)
+            {
+                // A filled form on a work order: edited by people who work orders, while the order is open.
+                if (!await current.HasAsync(Permissions.WoView)) return Validate.Problem("You don't have access to this file.", 403);
+                var open = await db.WorkOrders.AnyAsync(w => w.Id == woId && WoStatus.Open.Contains(w.Status));
+                canEdit = open && free && await current.HasAsync(Permissions.WoWork);
+            }
+            else
+            {
+                if (!await current.HasAsync(Permissions.FilesView)) return Validate.Problem("You don't have access to this file.", 403);
+                canEdit = free && await current.HasAsync(Permissions.FilesUpload);
+            }
             var exp = DateTimeOffset.UtcNow.AddHours(8).ToUnixTimeSeconds();
             var appUrl = o.AppUrl.TrimEnd('/');
             var contentToken = Jwt.Sign(new { purpose = "content", fileId = id, version = f.CurrentVersion, exp }, o.JwtSecret);
@@ -43,6 +56,10 @@ public static class OnlyOfficeEndpoints
             var config = new Dictionary<string, object>
             {
                 ["documentType"] = DocumentType(ext),
+                // Full desktop layout: the whole ribbon across the top, like the desktop apps.
+                ["type"] = "desktop",
+                ["width"] = "100%",
+                ["height"] = "100%",
                 ["document"] = new Dictionary<string, object>
                 {
                     ["fileType"] = ext,
@@ -56,12 +73,12 @@ public static class OnlyOfficeEndpoints
                     ["mode"] = canEdit ? "edit" : "view",
                     ["callbackUrl"] = $"{appUrl}/api/onlyoffice/callback/{id}?t={callbackToken}",
                     ["user"] = new { id = me.Id.ToString(), name = me.DisplayName },
-                    ["customization"] = new { forcesave = true },
+                    ["customization"] = new { forcesave = true, compactHeader = false, compactToolbar = false, toolbarNoTabs = false, hideRightMenu = false },
                 },
             };
             config["token"] = Jwt.Sign(config, o.JwtSecret);
             return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config });
-        }).RequireAny(Permissions.FilesView);
+        }).RequireAny(Permissions.FilesView, Permissions.WoView);
 
         // The document server fetches the file here. No cookie: the signed token is the permission.
         app.MapGet("/api/onlyoffice/content/{id:guid}", async (Guid id, string? t, TorqdDb db, IFileStore store, IOptions<DocumentServerOptions> opt, CancellationToken ct) =>

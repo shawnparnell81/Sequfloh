@@ -1,0 +1,51 @@
+import { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import { api } from "../../lib/api";
+import type { WoDetail } from "../../lib/wo";
+import { Barcode } from "../../components/Barcode";
+import { fmtDate } from "../admin/AdminFrame";
+
+/** The paper traveler that rides with the job. Scanning its barcode into the search bar opens the order. */
+export function Traveler() {
+  const { id } = useParams();
+  const [w, setW] = useState<WoDetail | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api<WoDetail>(`/api/wo/${id}`).then((d) => { setW(d); document.title = `${d.number} traveler`; }).catch((e) => setError(e.message)); }, [id]);
+  if (error) return <div className="fv-msg error">{error}</div>;
+  if (!w) return <div className="fv-msg">Loading…</div>;
+  return (
+    <div className="traveler-page">
+      <div className="trav-tools no-print"><button className="btn primary" onClick={() => window.print()}>Print</button><button className="btn ghost" onClick={() => window.close()}>Close</button></div>
+      <article className={`traveler c-${w.typeColor}`}>
+        <header>
+          <div><div className="trav-type">{w.typeName}</div><h1 className="mono">{w.number}</h1><p>{w.title}</p></div>
+          <Barcode value={w.number} height={64} />
+        </header>
+        <dl className="trav-grid">
+          <dt>Part</dt><dd className="mono">{w.partNumber ?? "—"}</dd>
+          <dt>Description</dt><dd>{w.partDescription ?? "—"}</dd>
+          <dt>Customer</dt><dd>{w.customer ?? "—"}</dd>
+          <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
+          <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
+          <dt>Status</dt><dd>{w.status}</dd>
+          {w.drawing && <><dt>Drawing</dt><dd className="mono">{w.drawing.number} rev {w.drawing.revision ?? "—"}</dd></>}
+          {w.workInstruction && <><dt>Work instruction</dt><dd className="mono">{w.workInstruction.number} rev {w.workInstruction.revision}</dd></>}
+          {w.validationForm && <><dt>Validation form</dt><dd>{w.validationForm.name}</dd></>}
+          <dt>Sign-off</dt><dd>{w.signOffRequired ? (w.signedOffByName ? `Signed by ${w.signedOffByName}` : "Required") : "Not included"}</dd>
+        </dl>
+        {w.notes && <section><h2>Notes</h2><p className="pre">{w.notes}</p></section>}
+        {w.kind === "repair" && w.parts.length > 0 && (
+          <section><h2>Parts list</h2>
+            <table><thead><tr><th>#</th><th>Part number</th><th>Description</th><th>Qty</th><th>Notes</th></tr></thead>
+              <tbody>{w.parts.map((p, i) => <tr key={i}><td>{i + 1}</td><td className="mono">{p.partNumber}</td><td>{p.description}</td><td>{p.quantity}</td><td>{p.notes}</td></tr>)}</tbody></table>
+          </section>
+        )}
+        <section><h2>Work log</h2>
+          <table className="log"><thead><tr><th>Name</th><th>Date</th><th>Start</th><th>Stop</th><th>Notes</th></tr></thead>
+            <tbody>{Array.from({ length: 6 }, (_, i) => <tr key={i}><td /><td /><td /><td /><td /></tr>)}</tbody></table>
+        </section>
+        <footer><span>Closed by ______________________</span><span>Date __________</span></footer>
+      </article>
+    </div>
+  );
+}

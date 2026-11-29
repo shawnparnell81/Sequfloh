@@ -1,0 +1,120 @@
+// Work orders, Shop Floor and Time: shared types and helpers.
+
+export type Person = { userId: string; userName: string };
+export type Running = Person & { startedAt: string };
+
+export type WoType = { id: string; name: string; prefix: string; kind: "standard" | "repair" | "fai"; color: string; isActive: boolean; sortOrder: number; nextNumber: number; orders: number };
+
+export type WoCard = {
+  id: string; number: string; title: string; status: string; typeId: string; typeName: string; typeColor: string; kind: string;
+  partNumber: string | null; customer: string | null; productLineId: string | null; lineName: string | null;
+  signOffRequired: boolean; signedOff: boolean; holdReason: string | null;
+  createdAt: string; createdByName: string | null; closedAt: string | null; closedByName: string | null; cancelledAt: string | null;
+  crew: Person[]; loggedSeconds: number; running: Running[];
+};
+
+export type OnFloor = { userId: string; userName: string; workOrderId: string | null; workOrderNumber: string | null; activity: string | null; startedAt: string };
+export type Board = { serverNow: string; counts: { inWork: number; unclaimed: number; onHold: number; closedToday: number }; orders: WoCard[]; onFloor: OnFloor[] };
+
+export type WoPartLine = { id?: string; partNumber: string; description: string | null; quantity: number; notes: string | null };
+export type WoFile = { id: string; name: string; size: number; version: number; extension: string; updatedAt: string; updatedByName: string | null };
+export type WoTime = { id: string; userId: string; userName: string; startedAt: string; endedAt: string | null; note: string | null; source: string };
+
+export type WoDetail = {
+  card: WoCard; typeName: string; kind: "standard" | "repair" | "fai"; typeColor: string;
+  id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null;
+  partId: string | null; partNumber: string | null; partDescription: string | null; productLineId: string | null;
+  drawing: { id: string | null; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null } | null;
+  workInstruction: { id: string; number: string; title: string; status: string; revision: string | null; fileName: string | null } | null;
+  validationForm: { id: string; name: string; version: number } | null;
+  filledForm: { id: string; name: string; version: number; updatedAt: string; updatedByName: string | null } | null;
+  signOffRequired: boolean; signedOffAt: string | null; signedOffByName: string | null; signOffNote: string | null;
+  holdReason: string | null; startedAt: string | null; closedAt: string | null; closedByName: string | null; closeNote: string | null;
+  cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null;
+  createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
+  parts: WoPartLine[]; time: WoTime[]; files: WoFile[];
+};
+
+export type PartPick = {
+  id: string; partNumber: string; description: string | null; customer: string | null; productLineId: string; lineName: string | null;
+  drawing: { id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null } | null;
+};
+export type WiPick = { id: string; number: string; title: string; status: string; revision: string | null };
+export type FormPick = { id: string; name: string; path: string; version: number };
+
+export type TimeRow = {
+  id: string; userId: string; userName: string; workOrderId: string | null; activity: string | null; startedAt: string; endedAt: string | null;
+  note: string | null; source: string; updatedByName: string | null; workOrderNumber: string | null; workOrderTitle: string | null; pendingCorrection: boolean;
+};
+export type Correction = {
+  id: string; timeEntryId: string; userId: string; userName: string; startedAt: string; endedAt: string; oldStartedAt: string | null; oldEndedAt: string | null;
+  reason: string; status: string; decidedByName: string | null; decidedAt: string | null; decisionNote: string | null; createdAt: string; workOrderNumber: string | null;
+};
+
+export const TYPE_COLORS = ["orange", "yellow", "green", "blue", "red", "violet", "ink"] as const;
+export const KIND_LABEL: Record<string, string> = { standard: "Standard", repair: "Repair (parts list and work instruction)", fai: "FAI (drawing and validation form)" };
+
+/** Seconds as h:mm:ss for a running clock. */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+}
+
+/** Seconds as a short total: 2.4h, or 35m under an hour. */
+export function hours(seconds: number): string {
+  if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
+
+/** Everything logged on an order plus the clocks still running, as of `now` (ms). */
+export function totalSeconds(card: Pick<WoCard, "loggedSeconds" | "running">, now: number): number {
+  return card.loggedSeconds + card.running.reduce((a, r) => a + Math.max(0, (now - Date.parse(r.startedAt)) / 1000), 0);
+}
+
+export function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+}
+
+/** Window features for a full-screen window: the whole available screen, at the top-left corner. */
+export function fullWindowFeatures(w: number, h: number): string {
+  return `popup=yes,left=0,top=0,width=${Math.max(800, Math.floor(w))},height=${Math.max(600, Math.floor(h))}`;
+}
+
+/**
+ * Opens a drawing, form or work instruction in its own full-size window, not a frame inside the page.
+ * Must run straight from the click so the browser allows it. Returns false if a popup blocker stopped it.
+ */
+export function openFull(path: string, name: string): boolean {
+  const win = window.open(path, name, fullWindowFeatures(window.screen.availWidth, window.screen.availHeight));
+  if (!win) return false;
+  try { win.moveTo(0, 0); win.resizeTo(window.screen.availWidth, window.screen.availHeight); win.focus(); } catch { /* some browsers refuse; the size from the features still applies */ }
+  return true;
+}
+
+// ---------- Code 128 (set B) for traveler barcodes ----------
+const C128 = [
+  "212222", "222122", "222221", "121223", "121322", "131222", "122213", "122312", "132212", "221213",
+  "221312", "231212", "112232", "122132", "122231", "113222", "123122", "123221", "223211", "221132",
+  "221231", "213212", "223112", "312131", "311222", "321122", "321221", "312212", "322112", "322211",
+  "212123", "212321", "232121", "111323", "131123", "131321", "112313", "132113", "132311", "211313",
+  "231113", "231311", "112133", "112331", "132131", "113123", "113321", "133121", "313121", "211331",
+  "231131", "213113", "213311", "213131", "311123", "311321", "331121", "312113", "312311", "332111",
+  "314111", "221411", "431111", "111224", "111422", "121124", "121421", "141122", "141221", "112214",
+  "112412", "122114", "122411", "142112", "142211", "241211", "221114", "413111", "241112", "134111",
+  "111242", "121142", "121241", "114212", "124112", "124211", "411212", "421112", "421211", "212141",
+  "214121", "412121", "111143", "111341", "131141", "114113", "114311", "411113", "411311", "113141",
+  "114131", "311141", "411131", "211412", "211214", "211232", "2331112",
+];
+export const CODE128_PATTERNS = C128;
+
+/** Bar/space widths (in modules) for `text` in Code 128 set B, with start, checksum and stop. Throws on characters set B can't carry. */
+export function code128(text: string): number[] {
+  const values = [...text].map((ch) => {
+    const c = ch.charCodeAt(0);
+    if (c < 32 || c > 126) throw new Error(`"${ch}" can't go in a barcode.`);
+    return c - 32;
+  });
+  const check = values.reduce((sum, v, i) => sum + v * (i + 1), 104) % 103;
+  return [104, ...values, check, 106].flatMap((v) => [...C128[v]].map(Number));
+}

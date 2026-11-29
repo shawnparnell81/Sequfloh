@@ -12,10 +12,12 @@ type NewMark = { page: number; kind: "pen" | "box" | "note"; geometry: number[];
  * Shows a drawing file (PDF pages or an image) with redline marks on a separate layer above it.
  * Marks are stored as fractions of the page, so they stay in place at any size. The file itself is never changed.
  */
-export function DrawingViewer({ src, kind, marks, tool, onAdd, onSelect, selectedId }: {
+export function DrawingViewer({ src, kind, marks, tool, onAdd, onSelect, selectedId, zoom }: {
   src: string; kind: "pdf" | "image" | "none";
   marks: MarkupRec[]; tool: Tool;
   onAdd: (m: NewMark) => void; onSelect: (id: string | null) => void; selectedId: string | null;
+  /** 1 = fit the width of the space; 2 = twice that, scrolled. Pages re-render sharp at each step. */
+  zoom?: number;
 }) {
   const [pages, setPages] = useState<{ w: number; h: number }[]>([]);
   const [error, setError] = useState("");
@@ -45,7 +47,7 @@ export function DrawingViewer({ src, kind, marks, tool, onAdd, onSelect, selecte
   if (error) return <div className="preview-note">{error}</div>;
 
   return (
-    <div className="viewer" ref={holder}>
+    <div className="viewer" ref={holder} style={zoom && zoom !== 1 ? { width: `${zoom * 100}%` } : undefined}>
       {kind === "image" && (
         <PageLayer page={1} aspect={null} marks={marks} tool={tool} onAdd={onAdd} onSelect={onSelect} selectedId={selectedId}>
           <img src={src} alt="Drawing" className="viewer-img" draggable={false} />
@@ -53,7 +55,7 @@ export function DrawingViewer({ src, kind, marks, tool, onAdd, onSelect, selecte
       )}
       {kind === "pdf" && pages.map((s, i) => (
         <PageLayer key={i} page={i + 1} aspect={s.h / s.w} marks={marks} tool={tool} onAdd={onAdd} onSelect={onSelect} selectedId={selectedId}>
-          <PdfCanvas doc={docRef} page={i + 1} />
+          <PdfCanvas key={zoom ?? 1} doc={docRef} page={i + 1} />
         </PageLayer>
       ))}
       {kind === "pdf" && pages.length === 0 && <div className="busy">Opening drawing…</div>}

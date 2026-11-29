@@ -72,6 +72,10 @@ public class StoredFile
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid? FolderId { get; set; }
+    /// <summary>Set when the file belongs to a work order (a filled form or attachment). Such files live on the order, not in the File Explorer.</summary>
+    public Guid? WorkOrderId { get; set; }
+    /// <summary>For a filled form: the blank it was copied from. The blank itself is never written to.</summary>
+    public Guid? CopiedFromFileId { get; set; }
     /// <summary>Exactly as given by the company. The system never renames a file.</summary>
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";

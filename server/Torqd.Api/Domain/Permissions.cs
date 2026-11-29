@@ -29,6 +29,17 @@ public static class Permissions
     public const string WiEdit = "wi.edit";
     public const string WiApprove = "wi.approve";
     public const string WiDelete = "wi.delete";
+    public const string WoView = "wo.view";
+    public const string WoCreate = "wo.create";
+    public const string WoEdit = "wo.edit";
+    public const string WoWork = "wo.work";
+    public const string WoClose = "wo.close";
+    public const string WoCancel = "wo.cancel";
+    public const string WoDelete = "wo.delete";
+    public const string WoSignOff = "wo.signoff";
+    public const string WoTypes = "wo.types";
+    public const string TimeLog = "time.log";
+    public const string TimeManage = "time.manage";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -57,6 +68,17 @@ public static class Permissions
         new(WiEdit, "Engineering", "Create and revise work instructions", "Add work instructions, revise them, submit them for approval, archive and restore."),
         new(WiApprove, "Engineering", "Approve work instructions", "Approve (sign) or reject a work instruction in review."),
         new(WiDelete, "Engineering", "Delete work instructions", "Delete a work instruction with every revision."),
+        new(WoView, "Work orders", "See work orders and the Shop Floor", "Open the Shop Floor board and work orders, print travelers, and open their drawings, work instructions and forms."),
+        new(WoCreate, "Work orders", "Create work orders", "Make new work orders and duplicate existing ones."),
+        new(WoEdit, "Work orders", "Edit work orders", "Change an order's details, parts list, links and crew, and put orders on hold or resume them."),
+        new(WoWork, "Work orders", "Work orders on the floor", "Claim and join orders, clock on and off them, fill in their forms and add attachments."),
+        new(WoClose, "Work orders", "Close and reopen", "Close a work order (recorded as the closer) and reopen a closed one."),
+        new(WoCancel, "Work orders", "Cancel orders", "Cancel a work order with a reason."),
+        new(WoDelete, "Work orders", "Delete work orders", "Delete a work order with its parts list, filled forms and time."),
+        new(WoSignOff, "Work orders", "Sign off", "Sign off orders that were made with sign-off turned on."),
+        new(WoTypes, "Work orders", "Manage work order types", "Add work order types, set prefixes and numbers, turn types on and off, and pick the validation forms folder."),
+        new(TimeLog, "Time", "Track my time", "Clock on and off, add past time for yourself and ask for corrections."),
+        new(TimeManage, "Time", "Manage everyone's time", "See everyone's time, edit and delete entries, and approve or reject corrections."),
     };
 
     public static readonly HashSet<string> Keys = Catalog.Select(p => p.Key).ToHashSet();

@@ -1,0 +1,676 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Endpoints;
+using Torqd.Api.Files;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Work;
+
+public record WoPartLine(string PartNumber, string? Description, decimal Quantity, string? Notes);
+public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
+    Guid? WorkInstructionId, Guid? ValidationFileId, List<WoPartLine>? Parts, bool StartNow = false);
+public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
+    Guid? WorkInstructionId, Guid? ValidationFileId);
+public record WoReason(string? Reason);
+public record WoCrewAdd(Guid UserId);
+
+/// <summary>Work orders: every type, opt-in sign-off, repair parts lists and work instructions, FAI drawings and validation forms, crew, closer and clocks.</summary>
+public static class WorkOrderEndpoints
+{
+    public static void MapWorkOrders(this WebApplication app)
+    {
+        var g = app.MapGroup("/api/wo");
+
+        // ---------- Lists ----------
+        g.MapGet("", async (string? status, Guid? typeId, Guid? lineId, string? q, bool? mine, TorqdDb db, CurrentUser current) =>
+        {
+            var w = db.WorkOrders.AsNoTracking().AsQueryable();
+            if (status == "open") w = w.Where(x => WoStatus.Open.Contains(x.Status));
+            else if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
+            if (typeId is { } t) w = w.Where(x => x.TypeId == t);
+            if (lineId is { } l) w = w.Where(x => x.ProductLineId == l);
+            if (mine == true && await current.GetAsync() is { } me) w = w.Where(x => db.WorkOrderCrew.Any(c => c.WorkOrderId == x.Id && c.UserId == me.Id));
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+                w = w.Where(x => EF.Functions.ILike(x.Number, like, "\\") || EF.Functions.ILike(x.Title, like, "\\") || EF.Functions.ILike(x.PartNumber ?? "", like, "\\") || EF.Functions.ILike(x.Customer ?? "", like, "\\"));
+            }
+            var list = await w.OrderByDescending(x => x.CreatedAt).Take(2000).ToListAsync();
+            return Results.Ok(await Cards(db, list));
+        }).RequireAny(Permissions.WoView);
+
+        // The Shop Floor: every open order (listed the moment it is made), today's closed orders, and who is clocked in.
+        g.MapGet("/board", async (DateTime? since, TorqdDb db) =>
+        {
+            var from = (since ?? DateTime.UtcNow.AddHours(-24)).ToUniversalTime();
+            var open = await db.WorkOrders.AsNoTracking().Where(x => WoStatus.Open.Contains(x.Status)).OrderBy(x => x.CreatedAt).ToListAsync();
+            var closed = await db.WorkOrders.AsNoTracking().Where(x => x.Status == WoStatus.Closed && x.ClosedAt >= from).OrderByDescending(x => x.ClosedAt).Take(60).ToListAsync();
+            var cards = await Cards(db, open.Concat(closed).ToList());
+            var running = await db.TimeEntries.AsNoTracking().Where(t => t.EndedAt == null).OrderBy(t => t.StartedAt)
+                .Select(t => new { t.UserId, t.UserName, t.WorkOrderId, t.Activity, t.StartedAt, workOrderNumber = db.WorkOrders.Where(w => w.Id == t.WorkOrderId).Select(w => w.Number).FirstOrDefault() })
+                .ToListAsync();
+            return Results.Ok(new
+            {
+                serverNow = DateTime.UtcNow,
+                counts = new
+                {
+                    inWork = open.Count(x => x.Status == WoStatus.InWork),
+                    unclaimed = open.Count(x => x.Status == WoStatus.New),
+                    onHold = open.Count(x => x.Status == WoStatus.OnHold),
+                    closedToday = closed.Count,
+                },
+                orders = cards,
+                onFloor = running,
+            });
+        }).RequireAny(Permissions.WoView);
+
+        // ---------- Pickers for the new-order form ----------
+        g.MapGet("/parts", async (string? q, TorqdDb db) =>
+        {
+            var p = db.Parts.AsNoTracking().AsQueryable();
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+                p = p.Where(x => EF.Functions.ILike(x.PartNumber, like, "\\") || EF.Functions.ILike(x.Description ?? "", like, "\\"));
+            }
+            var key = q?.Trim().ToLowerInvariant();
+            var parts = await p.OrderBy(x => x.PartKey == key ? 0 : 1).ThenBy(x => x.PartKey).Take(25).ToListAsync();
+            var result = new List<object>();
+            foreach (var x in parts)
+            {
+                var (dwg, rev) = await LinkedDrawingAsync(db, x.Id);
+                result.Add(new
+                {
+                    x.Id, x.PartNumber, x.Description, x.Customer, x.ProductLineId,
+                    lineName = await db.ProductLines.Where(l => l.Id == x.ProductLineId).Select(l => l.Name).FirstOrDefaultAsync(),
+                    drawing = dwg is null ? null : new { dwg.Id, dwg.DrawingNumber, dwg.Title, revisionId = rev?.Id, revision = rev?.Revision, revisionStatus = rev?.Status },
+                });
+            }
+            return Results.Ok(result);
+        }).RequireAny(Permissions.WoView);
+
+        g.MapGet("/work-instructions", async (TorqdDb db) => Results.Ok(await db.WorkInstructions.AsNoTracking().Where(w => w.Status != WiStatus.Archived)
+            .OrderBy(w => w.NumberKey)
+            .Select(w => new { w.Id, w.Number, w.Title, w.Status, revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == w.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault() })
+            .ToListAsync())).RequireAny(Permissions.WoView);
+
+        g.MapGet("/validation-forms", async (TorqdDb db, FileService files) =>
+        {
+            var root = await WorkOrderTypeEndpoints.ValidationFolderAsync(db);
+            if (root is null || !await db.Folders.AnyAsync(f => f.Id == root)) return Results.Ok(new { configured = false, forms = Array.Empty<object>() });
+            var ids = await files.DescendantFolderIdsAsync(root.Value);
+            var folders = await db.Folders.AsNoTracking().Where(f => ids.Contains(f.Id)).ToDictionaryAsync(f => f.Id);
+            var list = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == null && f.FolderId != null && ids.Contains(f.FolderId.Value)).ToListAsync();
+            string PathOf(Guid id)
+            {
+                var parts = new List<string>();
+                for (Guid? c = id; c is { } x && x != root && folders.TryGetValue(x, out var f); c = f.ParentId) parts.Insert(0, f.Name);
+                return string.Join(" / ", parts);
+            }
+            return Results.Ok(new
+            {
+                configured = true,
+                folderName = folders[root.Value].Name,
+                forms = list.Select(f => new { f.Id, f.Name, path = PathOf(f.FolderId!.Value), version = f.CurrentVersion }).OrderBy(f => f.path).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase),
+            });
+        }).RequireAny(Permissions.WoView);
+
+        g.MapGet("/people", async (TorqdDb db) => Results.Ok(await db.Users.AsNoTracking().Where(u => u.IsActive).OrderBy(u => u.DisplayName)
+            .Select(u => new { u.Id, u.DisplayName }).ToListAsync())).RequireAny(Permissions.WoEdit, Permissions.TimeManage);
+
+        g.MapGet("/export", async (string? format, string? status, Guid? typeId, string? q, TorqdDb db) =>
+        {
+            var w = db.WorkOrders.AsNoTracking().AsQueryable();
+            if (status == "open") w = w.Where(x => WoStatus.Open.Contains(x.Status));
+            else if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
+            if (typeId is { } t) w = w.Where(x => x.TypeId == t);
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+                w = w.Where(x => EF.Functions.ILike(x.Number, like, "\\") || EF.Functions.ILike(x.Title, like, "\\") || EF.Functions.ILike(x.PartNumber ?? "", like, "\\") || EF.Functions.ILike(x.Customer ?? "", like, "\\"));
+            }
+            var list = await w.OrderByDescending(x => x.CreatedAt).Take(20000).ToListAsync();
+            var types = await db.WorkOrderTypes.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
+            var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
+            var ids = list.Select(x => x.Id).ToList();
+            var crew = (await db.WorkOrderCrew.AsNoTracking().Where(c => ids.Contains(c.WorkOrderId)).ToListAsync()).ToLookup(c => c.WorkOrderId);
+            var now = DateTime.UtcNow;
+            var mins = (await db.TimeEntries.AsNoTracking().Where(x => x.WorkOrderId != null && ids.Contains(x.WorkOrderId.Value)).ToListAsync())
+                .GroupBy(x => x.WorkOrderId!.Value).ToDictionary(g2 => g2.Key, g2 => g2.Sum(e => WorkClock.Minutes(e, now)));
+            string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by"];
+            var data = list.Select(x => new object?[]
+            {
+                x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity,
+                x.SignOffRequired ? (x.SignedOffAt is null ? "Needed" : $"Signed by {x.SignedOffByName}") : "",
+                string.Join("; ", crew[x.Id].Select(c => c.UserName)), Math.Round((mins.TryGetValue(x.Id, out var m) ? m : 0) / 60, 2),
+                x.CreatedAt, x.CreatedByName, x.ClosedAt, x.ClosedByName,
+            }).ToList();
+            if (format == "xlsx")
+            {
+                using var wb = new ClosedXML.Excel.XLWorkbook();
+                var ws = wb.AddWorksheet("Work orders");
+                for (var c = 0; c < head.Length; c++) ws.Cell(1, c + 1).Value = head[c];
+                for (var r = 0; r < data.Count; r++)
+                    for (var c = 0; c < head.Length; c++)
+                        ws.Cell(r + 2, c + 1).Value = data[r][c] switch { null => ClosedXML.Excel.Blank.Value, DateTime d => d, double d => d, int i => i, var o => o.ToString() };
+                ws.Row(1).Style.Font.Bold = true;
+                ws.Columns().AdjustToContents(1, Math.Min(data.Count + 1, 200));
+                var ms = new MemoryStream(); wb.SaveAs(ms);
+                return Results.File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "work-orders.xlsx");
+            }
+            var sb = new System.Text.StringBuilder(string.Join(",", head)).Append("\r\n");
+            foreach (var r in data) sb.Append(string.Join(",", r.Select(v => CsvCell(v switch { null => "", DateTime d => d.ToString("yyyy-MM-dd HH:mm"), double d => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), var o => o.ToString() ?? "" })))).Append("\r\n");
+            return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "work-orders.csv");
+        }).RequireAny(Permissions.WoView);
+
+        // ---------- One order ----------
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
+        {
+            var w = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            return w is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, w));
+        }).RequireAny(Permissions.WoView);
+
+        g.MapPost("", async (WoCreate req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var type = await db.WorkOrderTypes.FirstOrDefaultAsync(t => t.Id == req.TypeId);
+            if (type is null || !type.IsActive) return Validate.Problem("Pick a work order type that is turned on.");
+            if (Validate.Required(req.Title, "Description", 300) is { } err) return Validate.Problem(err);
+            if (CheckLines(req.Parts) is { } perr) return Validate.Problem(perr);
+            var me = (await current.GetAsync())!;
+            var w = new WorkOrder { TypeId = type.Id, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
+            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFileId), true) is { } aerr)
+                return Validate.Problem(aerr);
+
+            await using var tx = await db.Database.BeginTransactionAsync();
+            for (var attempt = 0; ; attempt++)
+            {
+                var n = await db.Database.SqlQuery<int>($"UPDATE work_order_types SET \"NextNumber\" = \"NextNumber\" + 1 WHERE \"Id\" = {type.Id} RETURNING \"NextNumber\" - 1 AS \"Value\"").ToListAsync();
+                w.Number = $"{type.Prefix}-{n[0]:0000}";
+                w.NumberKey = w.Number.ToUpperInvariant();
+                if (!await db.WorkOrders.AnyAsync(x => x.NumberKey == w.NumberKey)) break;
+                if (attempt > 200) return Validate.Problem("Couldn't find a free order number. Check the type's next number in Admin.", 409);
+            }
+            db.WorkOrders.Add(w);
+            if (type.Kind == WoKind.Repair && req.Parts is { Count: > 0 })
+                for (var i = 0; i < req.Parts.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, req.Parts[i]));
+            await db.SaveChangesAsync();
+            await tx.CommitAsync();
+            await audit.RecordAsync("create", "work-order", w.Id.ToString(), $"Created work order {w.Number}");
+            if (req.StartNow && await current.HasAsync(Permissions.WoWork)) await StartAsync(db, w.Id, me, "claimed");
+            return Results.Created($"/api/wo/{w.Id}", new { id = w.Id, number = w.Number });
+        }).RequireAny(Permissions.WoCreate);
+
+        g.MapPut("/{id:guid}", async (Guid id, WoSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            if (!WoStatus.Open.Contains(w.Status)) return Validate.Problem("Reopen the order before editing it.", 409);
+            if (Validate.Required(req.Title, "Description", 300) is { } err) return Validate.Problem(err);
+            if (!req.SignOffRequired && w.SignedOffAt is not null) return Validate.Problem("This order is already signed off. Undo the sign-off first.", 409);
+            var type = await db.WorkOrderTypes.FirstAsync(t => t.Id == w.TypeId);
+            if (await ApplyAsync(db, w, type, req, false) is { } aerr) return Validate.Problem(aerr);
+            w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-order", id.ToString(), $"Edited work order {w.Number}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.WoEdit);
+
+        // The repair parts list, saved whole in the order shown (drag to reorder on screen).
+        g.MapPut("/{id:guid}/parts", async (Guid id, List<WoPartLine> lines, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            if (!WoStatus.Open.Contains(w.Status)) return Validate.Problem("Reopen the order before changing its parts list.", 409);
+            if (CheckLines(lines) is { } err) return Validate.Problem(err);
+            await db.WorkOrderParts.Where(p => p.WorkOrderId == id).ExecuteDeleteAsync();
+            for (var i = 0; i < lines.Count; i++) db.WorkOrderParts.Add(Line(id, i + 1, lines[i]));
+            w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-order", id.ToString(), $"Changed the parts list on {w.Number}");
+            return Results.Ok(new { id, count = lines.Count });
+        }).RequireAny(Permissions.WoEdit);
+
+        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, IFileStore store, AuditTrail audit, CancellationToken ct) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (w is null) return Results.NotFound();
+            var keys = await db.FileVersions.Where(v => db.Files.Any(f => f.Id == v.FileId && f.WorkOrderId == id)).Select(v => v.StorageKey).ToListAsync(ct);
+            db.WorkOrders.Remove(w);
+            await db.SaveChangesAsync(ct);
+            foreach (var k in keys) { try { await store.DeleteAsync(k, ct); } catch { } }
+            await audit.RecordAsync("delete", "work-order", id.ToString(), $"Deleted work order {w.Number}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.WoDelete);
+
+        g.MapPost("/{id:guid}/duplicate", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var src = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (src is null) return Results.NotFound();
+            var type = await db.WorkOrderTypes.FirstAsync(t => t.Id == src.TypeId);
+            if (!type.IsActive) return Validate.Problem("This order's type is turned off, so it can't be duplicated.", 409);
+            var lines = await db.WorkOrderParts.AsNoTracking().Where(p => p.WorkOrderId == id).OrderBy(p => p.Seq)
+                .Select(p => new WoPartLine(p.PartNumber, p.Description, p.Quantity, p.Notes)).ToListAsync();
+            return await CreateCopy(db, current, audit, src, type, lines);
+        }).RequireAny(Permissions.WoCreate);
+
+        // ---------- On the floor ----------
+        g.MapPost("/{id:guid}/start", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            if (w.Status != WoStatus.New && w.Status != WoStatus.InWork) return Validate.Problem(w.Status == WoStatus.OnHold ? "Resume the order first." : "This order isn't open.", 409);
+            var me = (await current.GetAsync())!;
+            var how = await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == id) ? "joined" : "claimed";
+            await StartAsync(db, id, me, how);
+            await audit.RecordAsync("edit", "work-order", id.ToString(), $"{me.DisplayName} started on {w.Number}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.WoWork);
+
+        g.MapPost("/{id:guid}/stop", async (Guid id, TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var n = await WorkClock.StopMineAsync(db, me.Id, id);
+            return Results.Ok(new { id, stopped = n });
+        }).RequireAny(Permissions.WoWork);
+
+        g.MapPost("/{id:guid}/hold", async (Guid id, WoReason req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            if (Validate.Required(req.Reason, "Reason", 500) is { } err) return Validate.Problem(err);
+            return await Move(db, current, audit, id, [WoStatus.New, WoStatus.InWork], "Put on hold", async w =>
+            {
+                w.Status = WoStatus.OnHold; w.HoldReason = req.Reason!.Trim();
+                await WorkClock.StopAllOnAsync(db, id);
+            });
+        }).RequireAny(Permissions.WoWork, Permissions.WoEdit);
+
+        g.MapPost("/{id:guid}/resume", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            Move(db, current, audit, id, [WoStatus.OnHold], "Resumed", async w =>
+            {
+                w.Status = await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == id) ? WoStatus.InWork : WoStatus.New;
+                w.HoldReason = null;
+            })).RequireAny(Permissions.WoWork, Permissions.WoEdit);
+
+        g.MapPost("/{id:guid}/close", async (Guid id, WoReason req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var me = (await current.GetAsync())!;
+            if ((req.Reason?.Length ?? 0) > 1000) return Validate.Problem("The closing note is too long.");
+            var pre = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (pre is { SignOffRequired: true, SignedOffAt: null }) return Validate.Problem("This order needs sign-off before it can close.", 409);
+            return await Move(db, current, audit, id, WoStatus.Open, "Closed", async w =>
+            {
+                await WorkClock.StopAllOnAsync(db, id);
+                w.Status = WoStatus.Closed; w.ClosedAt = DateTime.UtcNow; w.ClosedById = me.Id; w.ClosedByName = me.DisplayName;
+                w.CloseNote = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim(); w.HoldReason = null;
+            });
+        }).RequireAny(Permissions.WoClose);
+
+        g.MapPost("/{id:guid}/reopen", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            Move(db, current, audit, id, [WoStatus.Closed, WoStatus.Cancelled], "Reopened", async w =>
+            {
+                w.Status = await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == id) ? WoStatus.InWork : WoStatus.New;
+                w.ClosedAt = null; w.ClosedById = null; w.ClosedByName = null; w.CloseNote = null;
+                w.CancelledAt = null; w.CancelledByName = null; w.CancelReason = null;
+            })).RequireAny(Permissions.WoClose);
+
+        g.MapPost("/{id:guid}/cancel", async (Guid id, WoReason req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            if (Validate.Required(req.Reason, "Reason", 500) is { } err) return Validate.Problem(err);
+            var me = (await current.GetAsync())!;
+            return await Move(db, current, audit, id, WoStatus.Open, "Cancelled", async w =>
+            {
+                await WorkClock.StopAllOnAsync(db, id);
+                w.Status = WoStatus.Cancelled; w.CancelledAt = DateTime.UtcNow; w.CancelledByName = me.DisplayName; w.CancelReason = req.Reason!.Trim(); w.HoldReason = null;
+            });
+        }).RequireAny(Permissions.WoCancel);
+
+        g.MapPost("/{id:guid}/signoff", async (Guid id, WoReason req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var me = (await current.GetAsync())!;
+            var pre = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (pre is null) return Results.NotFound();
+            if (!pre.SignOffRequired) return Validate.Problem("Sign-off wasn't turned on for this order.", 409);
+            if (pre.SignedOffAt is not null) return Validate.Problem("Already signed off.", 409);
+            return await Move(db, current, audit, id, WoStatus.Open, "Signed off", w =>
+            {
+                w.SignedOffAt = DateTime.UtcNow; w.SignedOffById = me.Id; w.SignedOffByName = me.DisplayName;
+                w.SignOffNote = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim();
+                return Task.CompletedTask;
+            });
+        }).RequireAny(Permissions.WoSignOff);
+
+        g.MapDelete("/{id:guid}/signoff", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            Move(db, current, audit, id, WoStatus.Open, "Undid sign-off on", w =>
+            {
+                w.SignedOffAt = null; w.SignedOffById = null; w.SignedOffByName = null; w.SignOffNote = null;
+                return Task.CompletedTask;
+            })).RequireAny(Permissions.WoSignOff);
+
+        g.MapPost("/{id:guid}/crew", async (Guid id, WoCrewAdd req, TorqdDb db, AuditTrail audit) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+            var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == req.UserId && x.IsActive);
+            if (w is null) return Results.NotFound();
+            if (u is null) return Validate.Problem("Pick an active user.");
+            if (!await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == id && c.UserId == u.Id))
+            {
+                db.WorkOrderCrew.Add(new WorkOrderCrew { WorkOrderId = id, UserId = u.Id, UserName = u.DisplayName, How = "assigned" });
+                await db.SaveChangesAsync();
+                await audit.RecordAsync("edit", "work-order", id.ToString(), $"Assigned {u.DisplayName} to {w.Number}");
+            }
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.WoEdit);
+
+        g.MapDelete("/{id:guid}/crew/{userId:guid}", async (Guid id, Guid userId, TorqdDb db, AuditTrail audit) =>
+        {
+            if (await db.TimeEntries.AnyAsync(t => t.WorkOrderId == id && t.UserId == userId))
+                return Validate.Problem("This person has time on the order, so they stay on its crew.", 409);
+            var c = await db.WorkOrderCrew.FirstOrDefaultAsync(x => x.WorkOrderId == id && x.UserId == userId);
+            if (c is null) return Results.NotFound();
+            db.WorkOrderCrew.Remove(c);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-order", id.ToString(), $"Took {c.UserName} off the crew");
+            return Results.NoContent();
+        }).RequireAny(Permissions.WoEdit);
+
+        // ---------- Linked documents (opened full window from the order) ----------
+        g.MapGet("/{id:guid}/drawing/file", async (Guid id, bool? download, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        {
+            var r = await (from w in db.WorkOrders join d in db.DrawingRevisions on w.DrawingRevisionId equals d.Id where w.Id == id select d).AsNoTracking().FirstOrDefaultAsync(ct);
+            if (r is null) return Results.NotFound();
+            return download == true ? Results.File(await store.OpenReadAsync(r.StorageKey, ct), r.ContentType, r.FileName)
+                : await FileServing.InlineAsync(r.FileName, r.ContentType, r.StorageKey, store, response, ct);
+        }).RequireAny(Permissions.WoView);
+
+        g.MapGet("/{id:guid}/drawing/markups", async (Guid id, TorqdDb db) =>
+        {
+            var rid = await db.WorkOrders.Where(w => w.Id == id).Select(w => w.DrawingRevisionId).FirstOrDefaultAsync();
+            if (rid is null) return Results.Ok(Array.Empty<object>());
+            return Results.Ok((await db.Markups.AsNoTracking().Where(m => m.RevisionId == rid).OrderBy(m => m.CreatedAt).ToListAsync())
+                .Select(m => new { m.Id, m.Page, m.Kind, geometry = JsonDocument.Parse(m.Geometry).RootElement, m.Color, m.Text, m.CreatedAt, m.CreatedByName, m.CreatedById }));
+        }).RequireAny(Permissions.WoView);
+
+        g.MapGet("/{id:guid}/wi/file", async (Guid id, bool? download, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        {
+            var wiId = await db.WorkOrders.Where(w => w.Id == id).Select(w => w.WorkInstructionId).FirstOrDefaultAsync(ct);
+            var r = wiId is null ? null : await db.WorkInstructionRevisions.AsNoTracking().Where(x => x.WorkInstructionId == wiId).OrderByDescending(x => x.Seq).FirstOrDefaultAsync(ct);
+            if (r is null) return Results.NotFound();
+            return download == true || !FileNames.Inline(r.FileName) ? Results.File(await store.OpenReadAsync(r.StorageKey, ct), r.ContentType, r.FileName)
+                : await FileServing.InlineAsync(r.FileName, r.ContentType, r.StorageKey, store, response, ct);
+        }).RequireAny(Permissions.WoView);
+
+        g.MapGet("/{id:guid}/wi/preview", async (Guid id, TorqdDb db, IFileStore store, CancellationToken ct) =>
+        {
+            var wiId = await db.WorkOrders.Where(w => w.Id == id).Select(w => w.WorkInstructionId).FirstOrDefaultAsync(ct);
+            var r = wiId is null ? null : await db.WorkInstructionRevisions.AsNoTracking().Where(x => x.WorkInstructionId == wiId).OrderByDescending(x => x.Seq).FirstOrDefaultAsync(ct);
+            return r is null ? Results.NotFound() : await FileServing.PreviewAsync(r.FileName, r.StorageKey, r.Size, store, ct);
+        }).RequireAny(Permissions.WoView);
+
+        // Fill the validation form: copies the blank onto this order (once) and returns the copy. The blank is never written to.
+        g.MapPost("/{id:guid}/validation/fill", async (Guid id, TorqdDb db, FileService files, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (w is null) return Results.NotFound();
+            if (w.ValidationFileId is not { } blankId) return Validate.Problem("No validation form is linked to this order.", 409);
+            var existing = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == id && f.CopiedFromFileId == blankId).OrderBy(f => f.CreatedAt).FirstOrDefaultAsync(ct);
+            if (existing is not null) return Results.Ok(new { fileId = existing.Id, created = false });
+            if (!WoStatus.Open.Contains(w.Status)) return Validate.Problem("The order isn't open, so the form can't be started.", 409);
+            var blank = await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == blankId, ct);
+            if (blank is null) return Validate.Problem("The blank form is gone.", 404);
+            var v = await db.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == blank.Id && x.Number == blank.CurrentVersion, ct);
+            var me = await FileEndpoints.ActorAsync(current);
+            await using var src = await store.OpenReadAsync(v.StorageKey, ct);
+            var ms = new MemoryStream(); await src.CopyToAsync(ms, ct); ms.Position = 0;
+            var r = await files.AddToWorkOrderAsync(id, blank.Name, ms, me, blank.Id, $"Copied from the blank, version {blank.CurrentVersion}", ct);
+            if (r.File is null) return Validate.Problem(r.Message ?? "Couldn't copy the form.", 409);
+            if (r.Outcome == "conflict") return Results.Ok(new { fileId = r.File.Id, created = false });
+            await audit.RecordAsync("create", "work-order", id.ToString(), $"Started {blank.Name} on {w.Number}");
+            return Results.Ok(new { fileId = r.File.Id, created = true });
+        }).RequireAny(Permissions.WoWork);
+
+        // ---------- Files on the order: filled forms and attachments ----------
+        g.MapPost("/{id:guid}/files", async (Guid id, HttpRequest request, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            var w = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (w is null) return Results.NotFound();
+            if (!request.HasFormContentType) return Validate.Problem("Send the files as a form upload.");
+            var form = await request.ReadFormAsync(ct);
+            var me = await FileEndpoints.ActorAsync(current);
+            var results = new List<object>();
+            foreach (var f in form.Files)
+            {
+                var name = Path.GetFileName(f.FileName);
+                await using var s = f.OpenReadStream();
+                var r = await files.AddToWorkOrderAsync(id, name, s, me, null, null, ct);
+                results.Add(new { name, outcome = r.Outcome, message = r.Message, fileId = r.File?.Id });
+            }
+            await audit.RecordAsync("create", "work-order", id.ToString(), $"Added {form.Files.Count} file(s) to {w.Number}");
+            return Results.Ok(new { results });
+        }).RequireAny(Permissions.WoWork);
+
+        var wf = app.MapGroup("/api/wo-files");
+        wf.MapGet("/{fid:guid}", async (Guid fid, TorqdDb db) =>
+        {
+            var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid && x.WorkOrderId != null);
+            if (f is null) return Results.NotFound();
+            var wo = await db.WorkOrders.AsNoTracking().Where(w => w.Id == f.WorkOrderId).Select(w => new { w.Id, w.Number, w.Status }).FirstAsync();
+            return Results.Ok(new { file = FileEndpoints.FileDto(f), workOrder = wo, copiedFromFileId = f.CopiedFromFileId });
+        }).RequireAny(Permissions.WoView);
+
+        wf.MapGet("/{fid:guid}/content", async (Guid fid, bool? inline, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        {
+            var (f, v) = await FindWoFileAsync(db, fid, ct);
+            if (f is null || v is null) return Results.NotFound();
+            return inline == true ? await FileServing.InlineAsync(f.Name, f.ContentType, v.StorageKey, store, response, ct)
+                : Results.File(await store.OpenReadAsync(v.StorageKey, ct), f.ContentType, f.Name);
+        }).RequireAny(Permissions.WoView);
+
+        wf.MapGet("/{fid:guid}/preview", async (Guid fid, TorqdDb db, IFileStore store, CancellationToken ct) =>
+        {
+            var (f, v) = await FindWoFileAsync(db, fid, ct);
+            return f is null || v is null ? Results.NotFound() : await FileServing.PreviewAsync(f.Name, v.StorageKey, v.Size, store, ct);
+        }).RequireAny(Permissions.WoView);
+
+        // Upload a filled copy made outside the app (e.g. before the document server is set up). Keeps the same name as a new version.
+        wf.MapPost("/{fid:guid}/version", async (Guid fid, HttpRequest request, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == fid && x.WorkOrderId != null, ct);
+            if (f is null) return Results.NotFound();
+            if (!await db.WorkOrders.AnyAsync(w => w.Id == f.WorkOrderId && WoStatus.Open.Contains(w.Status), ct)) return Validate.Problem("The order isn't open.", 409);
+            if (!request.HasFormContentType || (await request.ReadFormAsync(ct)).Files.GetFile("file") is not { } up) return Validate.Problem("Choose the filled file.");
+            if (!string.Equals(FileNames.Extension(up.FileName), FileNames.Extension(f.Name), StringComparison.OrdinalIgnoreCase))
+                return Validate.Problem($"Upload a .{FileNames.Extension(f.Name)} file to replace {f.Name}.");
+            await using var s = up.OpenReadStream();
+            var r = await files.AddVersionAsync(f, s, await FileEndpoints.ActorAsync(current), "Uploaded filled copy", ct);
+            if (r.Outcome != "versioned") return Validate.Problem(r.Message ?? "Couldn't save it.", 409);
+            await audit.RecordAsync("edit", "work-order", f.WorkOrderId.ToString()!, $"Saved a new version of {f.Name}");
+            return Results.Ok(new { id = fid, version = f.CurrentVersion });
+        }).RequireAny(Permissions.WoWork);
+
+        wf.MapDelete("/{fid:guid}", async (Guid fid, TorqdDb db, FileService files, AuditTrail audit, CancellationToken ct) =>
+        {
+            var f = await db.Files.FirstOrDefaultAsync(x => x.Id == fid && x.WorkOrderId != null, ct);
+            if (f is null) return Results.NotFound();
+            await files.DeleteFileAsync(f, ct);
+            await audit.RecordAsync("delete", "work-order", f.WorkOrderId.ToString()!, $"Deleted {f.Name} from the order");
+            return Results.NoContent();
+        }).RequireAny(Permissions.WoEdit);
+    }
+
+    // ---------- helpers ----------
+
+    private static string CsvCell(string s)
+    {
+        if (s.Length > 0 && "=+-@\t\r".Contains(s[0])) s = "'" + s;
+        return s.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
+    }
+
+    private static async Task<(StoredFile?, FileVersion?)> FindWoFileAsync(TorqdDb db, Guid fid, CancellationToken ct)
+    {
+        var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid && x.WorkOrderId != null, ct);
+        if (f is null) return (null, null);
+        return (f, await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.FileId == fid && v.Number == f.CurrentVersion, ct));
+    }
+
+    /// <summary>The drawing a person linked to the part, and the revision to use: the newest released one, or the newest if none is released yet.</summary>
+    public static async Task<(Drawing?, DrawingRevision?)> LinkedDrawingAsync(TorqdDb db, Guid partId)
+    {
+        var dwgId = await db.PartDrawingLinks.Where(l => l.PartId == partId).Select(l => (Guid?)l.DrawingId).FirstOrDefaultAsync();
+        if (dwgId is null) return (null, null);
+        var d = await db.Drawings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == dwgId);
+        var revs = db.DrawingRevisions.AsNoTracking().Where(r => r.DrawingId == dwgId);
+        var rev = await revs.Where(r => r.Status == RevisionStatus.Released).OrderByDescending(r => r.Seq).FirstOrDefaultAsync()
+                  ?? await revs.OrderByDescending(r => r.Seq).FirstOrDefaultAsync();
+        return (d, rev);
+    }
+
+    private static async Task<string?> ApplyAsync(TorqdDb db, WorkOrder w, WorkOrderType type, WoSave r, bool creating)
+    {
+        if ((r.Customer?.Length ?? 0) > 200) return "Customer is too long.";
+        if ((r.Notes?.Length ?? 0) > 4000) return "Notes are too long.";
+        if (r.Quantity is < 0 or > 10_000_000) return "Quantity must be zero or more.";
+        var partChanged = creating || r.PartId != w.PartId;
+        if (partChanged)
+        {
+            Part? part = null;
+            if (r.PartId is { } pid && (part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid)) is null) return "That part doesn't exist.";
+            w.PartId = part?.Id; w.PartNumber = part?.PartNumber; w.PartDescription = part?.Description; w.ProductLineId = part?.ProductLineId;
+            w.DrawingId = null; w.DrawingRevisionId = null; w.DrawingNumber = null; w.DrawingRevision = null;
+            if (type.Kind == WoKind.Fai && part is not null)
+            {
+                var (d, rev) = await LinkedDrawingAsync(db, part.Id);
+                if (d is not null) { w.DrawingId = d.Id; w.DrawingNumber = d.DrawingNumber; w.DrawingRevisionId = rev?.Id; w.DrawingRevision = rev?.Revision; }
+            }
+        }
+        if (type.Kind == WoKind.Repair)
+        {
+            if (r.WorkInstructionId is { } wi && !await db.WorkInstructions.AnyAsync(x => x.Id == wi && x.Status != WiStatus.Archived)) return "That work instruction isn't available.";
+            w.WorkInstructionId = r.WorkInstructionId;
+        }
+        if (type.Kind == WoKind.Fai && r.ValidationFileId != w.ValidationFileId)
+        {
+            if (r.ValidationFileId is { } vf && !await db.Files.AnyAsync(x => x.Id == vf && x.WorkOrderId == null)) return "That validation form isn't available.";
+            w.ValidationFileId = r.ValidationFileId;
+        }
+        w.Title = r.Title.Trim();
+        w.Customer = Clean(r.Customer) ?? (partChanged && w.PartId is { } p2 ? await db.Parts.Where(x => x.Id == p2).Select(x => x.Customer).FirstOrDefaultAsync() : null);
+        w.Quantity = r.Quantity; w.Notes = Clean(r.Notes); w.SignOffRequired = r.SignOffRequired;
+        return null;
+    }
+
+    private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static string? CheckLines(List<WoPartLine>? lines)
+    {
+        if (lines is null) return null;
+        if (lines.Count > 500) return "A parts list can have up to 500 lines.";
+        foreach (var (l, i) in lines.Select((l, i) => (l, i + 1)))
+        {
+            if (Validate.Required(l.PartNumber, $"Line {i}: part number", 100) is { } e) return e;
+            if ((l.Description?.Length ?? 0) > 500 || (l.Notes?.Length ?? 0) > 1000) return $"Line {i} is too long.";
+            if (l.Quantity <= 0 || l.Quantity > 1_000_000) return $"Line {i}: quantity must be more than zero.";
+        }
+        return null;
+    }
+
+    private static WorkOrderPart Line(Guid woId, int seq, WoPartLine l) => new()
+    { WorkOrderId = woId, Seq = seq, PartNumber = l.PartNumber.Trim(), Description = Clean(l.Description), Quantity = l.Quantity, Notes = Clean(l.Notes) };
+
+    private static async Task StartAsync(TorqdDb db, Guid id, User me, string how)
+    {
+        if (!await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == id && c.UserId == me.Id))
+            db.WorkOrderCrew.Add(new WorkOrderCrew { WorkOrderId = id, UserId = me.Id, UserName = me.DisplayName, How = how });
+        var w = await db.WorkOrders.FirstAsync(x => x.Id == id);
+        if (w.Status == WoStatus.New) { w.Status = WoStatus.InWork; w.StartedAt ??= DateTime.UtcNow; }
+        await db.SaveChangesAsync();
+        await WorkClock.StartAsync(db, me, id, null);
+    }
+
+    private static async Task<IResult> Move(TorqdDb db, CurrentUser current, AuditTrail audit, Guid id, string[] from, string verb, Func<WorkOrder, Task> change)
+    {
+        var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+        if (w is null) return Results.NotFound();
+        if (!from.Contains(w.Status)) return Validate.Problem($"Can't do that while the order is {w.Status.ToLowerInvariant()}.", 409);
+        await change(w);
+        w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+        await db.SaveChangesAsync();
+        await audit.RecordAsync("edit", "work-order", id.ToString(), $"{verb} {w.Number}");
+        return Results.Ok(new { id, status = w.Status });
+    }
+
+    private static async Task<IResult> CreateCopy(TorqdDb db, CurrentUser current, AuditTrail audit, WorkOrder src, WorkOrderType type, List<WoPartLine> lines)
+    {
+        var me = (await current.GetAsync())!;
+        var w = new WorkOrder { TypeId = type.Id, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
+        var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFileId);
+        if (await ApplyAsync(db, w, type, save, true) is { } err) return Validate.Problem(err);
+        await using var tx = await db.Database.BeginTransactionAsync();
+        for (var attempt = 0; ; attempt++)
+        {
+            var n = await db.Database.SqlQuery<int>($"UPDATE work_order_types SET \"NextNumber\" = \"NextNumber\" + 1 WHERE \"Id\" = {type.Id} RETURNING \"NextNumber\" - 1 AS \"Value\"").ToListAsync();
+            w.Number = $"{type.Prefix}-{n[0]:0000}"; w.NumberKey = w.Number.ToUpperInvariant();
+            if (!await db.WorkOrders.AnyAsync(x => x.NumberKey == w.NumberKey)) break;
+            if (attempt > 200) return Validate.Problem("Couldn't find a free order number.", 409);
+        }
+        db.WorkOrders.Add(w);
+        for (var i = 0; i < lines.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, lines[i]));
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        await audit.RecordAsync("create", "work-order", w.Id.ToString(), $"Duplicated {src.Number} as {w.Number}");
+        return Results.Created($"/api/wo/{w.Id}", new { id = w.Id, number = w.Number });
+    }
+
+    public static async Task<List<object>> Cards(TorqdDb db, List<WorkOrder> list)
+    {
+        var ids = list.Select(w => w.Id).ToList();
+        var types = await db.WorkOrderTypes.AsNoTracking().ToDictionaryAsync(t => t.Id);
+        var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(l => l.Id, l => l.Name);
+        var crew = (await db.WorkOrderCrew.AsNoTracking().Where(c => ids.Contains(c.WorkOrderId)).OrderBy(c => c.JoinedAt).ToListAsync()).ToLookup(c => c.WorkOrderId);
+        var time = (await db.TimeEntries.AsNoTracking().Where(t => t.WorkOrderId != null && ids.Contains(t.WorkOrderId.Value)).ToListAsync()).ToLookup(t => t.WorkOrderId!.Value);
+        return list.Select(w =>
+        {
+            var t = types[w.TypeId];
+            var entries = time[w.Id].ToList();
+            return (object)new
+            {
+                w.Id, w.Number, w.Title, w.Status, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
+                w.PartNumber, w.Customer, w.ProductLineId, lineName = w.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null,
+                w.SignOffRequired, signedOff = w.SignedOffAt != null, w.HoldReason, w.CreatedAt, w.CreatedByName, w.ClosedAt, w.ClosedByName, w.CancelledAt,
+                crew = crew[w.Id].Select(c => new { c.UserId, c.UserName }),
+                loggedSeconds = (long)entries.Where(e => e.EndedAt != null).Sum(e => (e.EndedAt!.Value - e.StartedAt).TotalSeconds),
+                running = entries.Where(e => e.EndedAt == null).Select(e => new { e.UserId, e.UserName, e.StartedAt }),
+            };
+        }).ToList();
+    }
+
+    private static async Task<object> DetailAsync(TorqdDb db, WorkOrder w)
+    {
+        var card = (await Cards(db, [w]))[0];
+        var type = await db.WorkOrderTypes.AsNoTracking().FirstAsync(t => t.Id == w.TypeId);
+        var parts = await db.WorkOrderParts.AsNoTracking().Where(p => p.WorkOrderId == w.Id).OrderBy(p => p.Seq)
+            .Select(p => new { p.Id, p.Seq, p.PartNumber, p.Description, p.Quantity, p.Notes }).ToListAsync();
+        var time = await db.TimeEntries.AsNoTracking().Where(t => t.WorkOrderId == w.Id).OrderByDescending(t => t.StartedAt)
+            .Select(t => new { t.Id, t.UserId, t.UserName, t.StartedAt, t.EndedAt, t.Note, t.Source }).ToListAsync();
+        var files = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == w.Id).OrderBy(f => f.NameKey).ToListAsync();
+        var wi = w.WorkInstructionId is { } wid ? await db.WorkInstructions.AsNoTracking().Where(x => x.Id == wid)
+            .Select(x => new { x.Id, x.Number, x.Title, x.Status,
+                revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
+                fileName = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault() }).FirstOrDefaultAsync() : null;
+        var drawingFile = w.DrawingRevisionId is { } drid ? await db.DrawingRevisions.AsNoTracking().Where(r => r.Id == drid).Select(r => new { r.FileName, r.Status }).FirstOrDefaultAsync() : null;
+        var drawingTitle = w.DrawingId is { } did ? await db.Drawings.Where(d => d.Id == did).Select(d => d.Title).FirstOrDefaultAsync() : null;
+        var blank = w.ValidationFileId is { } vid ? await db.Files.AsNoTracking().Where(f => f.Id == vid).Select(f => new { f.Id, f.Name, version = f.CurrentVersion }).FirstOrDefaultAsync() : null;
+        var filled = blank is null ? null : files.Where(f => f.CopiedFromFileId == blank.Id).Select(f => new { f.Id, f.Name, version = f.CurrentVersion, f.UpdatedAt, f.UpdatedByName }).FirstOrDefault();
+        return new
+        {
+            card, typeName = type.Name, kind = type.Kind, typeColor = type.Color,
+            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
+            drawing = w.DrawingNumber is null ? null : new { id = w.DrawingId, number = w.DrawingNumber, revision = w.DrawingRevision, revisionId = w.DrawingRevisionId, title = drawingTitle, fileName = drawingFile?.FileName, status = drawingFile?.Status },
+            workInstruction = wi, validationForm = blank, filledForm = filled,
+            w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,
+            w.HoldReason, w.StartedAt, w.ClosedAt, w.ClosedByName, w.CloseNote, w.CancelledAt, w.CancelledByName, w.CancelReason,
+            w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName,
+            parts, time, files = files.Select(FileEndpoints.FileDto),
+        };
+    }
+}

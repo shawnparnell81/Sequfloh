@@ -2,13 +2,13 @@ export type Station = { path: string; label: string; title: string; phase?: numb
 
 // The station rail. Stations that are not built yet say which phase builds them and show no data.
 export const stations: Station[] = [
-  { path: "/", label: "Floor", title: "Shop Floor", phase: 4, blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
-  { path: "/work-orders", label: "Work Orders", title: "Work Orders", phase: 4, blurb: "Every work order type, with optional sign-off, repair parts lists and FAI links." },
+  { path: "/", label: "Floor", title: "Shop Floor", blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
+  { path: "/work-orders", label: "Work Orders", title: "Work Orders", blurb: "Every work order type, with optional sign-off, repair parts lists and FAI links." },
   { path: "/projects", label: "Projects", title: "Projects", phase: 6, blurb: "Projects roll up every work order created under them and feed chargebacks." },
   { path: "/engineering", label: "Engineering", title: "Engineering", blurb: "Part Master by product line, drawings, revisions and work instructions." },
   { path: "/files", label: "Files", title: "Files", blurb: "File Explorer-style storage. Names are always exactly what you type." },
   { path: "/forms", label: "Forms", title: "Forms", phase: 5, blurb: "Blank forms library, filled forms and copy-to-reuse." },
-  { path: "/time", label: "Time", title: "Time", phase: 4, blurb: "Clocks against work orders, projects and general work." },
+  { path: "/time", label: "Time", title: "Time", blurb: "Clocks against work orders, projects and general work." },
   { path: "/reports", label: "Reports", title: "Reports", phase: 6, blurb: "Chargebacks, monthly reports and every export." },
   { path: "/messages", label: "Messages", title: "Messages", phase: 7, blurb: "Direct messages, channels and work order threads." },
 ];
@@ -18,6 +18,7 @@ export const adminPages = [
   { path: "/admin/roles", label: "Roles", perms: ["roles.manage"] },
   { path: "/admin/audit", label: "Audit trail", perms: ["audit.manage"] },
   { path: "/engineering/lines", label: "Product lines", perms: ["lines.manage"] },
+  { path: "/admin/wo-types", label: "Work order types", perms: ["wo.types"] },
 ];
 
 export function titleFor(path: string): string {
@@ -31,6 +32,8 @@ export function titleFor(path: string): string {
     const sub: Record<string, string> = { drawings: "Drawings", history: "Revision history", wi: "Work instructions", lines: "Product lines", parts: "Part" };
     return sub[path.split("/")[2]] ?? "Engineering";
   }
+  if (path === "/work-orders/new") return "New work order";
+  if (path.startsWith("/work-orders/")) return "Work order";
   if (path.startsWith("/files/")) return path.endsWith("/edit") ? "Editor" : "Files";
   if (path.endsWith("/new")) return "New";
   return "Record";

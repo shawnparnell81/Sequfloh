@@ -1,0 +1,116 @@
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { useTabTitle } from "../../lib/tabsContext";
+import type { PartPick, WoPartLine, WoType } from "../../lib/wo";
+import { Hero } from "../../components/Hero";
+import { FormSelect, PartPicker, WiSelect } from "./Pickers";
+import { PartsListEditor, cleanLines } from "./PartsList";
+
+export function NewWorkOrder() {
+  const { can } = useAuth();
+  const navigate = useNavigate();
+  useTabTitle("New work order");
+  const [types, setTypes] = useState<WoType[] | null>(null);
+  const [typeId, setTypeId] = useState("");
+  const [title, setTitle] = useState("");
+  const [part, setPart] = useState<PartPick | null>(null);
+  const [customer, setCustomer] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [notes, setNotes] = useState("");
+  const [signOff, setSignOff] = useState(false);
+  const [wi, setWi] = useState("");
+  const [form, setForm] = useState("");
+  const [lines, setLines] = useState<WoPartLine[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => { api<WoType[]>("/api/wo-types").then((t) => setTypes(t.filter((x) => x.isActive))).catch((e) => setError(e.message)); }, []);
+  const type = types?.find((t) => t.id === typeId);
+
+  const create = async (startNow: boolean) => {
+    setBusy(true); setError("");
+    try {
+      const r = await api<{ id: string }>("/api/wo", {
+        method: "POST", body: {
+          typeId, title, partId: part?.id ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
+          signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFileId: type?.kind === "fai" ? form || null : null,
+          parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow,
+        },
+      });
+      navigate(`/work-orders/${r.id}`, { replace: true });
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  return (
+    <>
+      <Hero compact title="New Order" kicker="Lands on the Shop Floor the moment you create it" />
+      <section className="content narrow-form">
+        {error && <div className="error">{error}</div>}
+        <div className="section-label">1 · Type</div>
+        {types && types.length === 0 && <div className="note-box">No work order types are turned on. {can("wo.types") ? "Add them in Admin → Work order types." : "Ask an Admin to add them."}</div>}
+        <div className="type-tiles">
+          {types?.map((t) => (
+            <button key={t.id} type="button" className={`type-tile c-${t.color}${typeId === t.id ? " on" : ""}`} onClick={() => setTypeId(t.id)}>
+              <b>{t.name}</b><small className="mono">{t.prefix}-…</small>
+              {t.kind !== "standard" && <em>{t.kind === "repair" ? "Parts list · WI" : "Drawing · validation form"}</em>}
+            </button>
+          ))}
+        </div>
+
+        {type && (
+          <>
+            <div className="section-label">2 · Details</div>
+            <div className="fields two">
+              <label className="span2">Description<input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus /></label>
+              <label>Part <small>optional</small><PartPicker value={part} onPick={(p) => { setPart(p); if (p?.customer && !customer) setCustomer(p.customer); }} /></label>
+              <label>Customer <small>optional</small><input value={customer} onChange={(e) => setCustomer(e.target.value)} /></label>
+              <label>Quantity <small>optional</small><input type="number" min="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></label>
+              <label className="span2">Notes <small>optional</small><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+            </div>
+
+            {type.kind === "repair" && (
+              <>
+                <div className="section-label">3 · Repair</div>
+                <div className="fields">
+                  <label>Work instruction<WiSelect value={wi} onChange={setWi} /></label>
+                </div>
+                <div className="sublabel">Parts list</div>
+                <PartsListEditor lines={lines} onChange={setLines} />
+              </>
+            )}
+
+            {type.kind === "fai" && (
+              <>
+                <div className="section-label">3 · First article</div>
+                <div className="fields two">
+                  <div className="field">
+                    <span className="flabel">Drawing <small>from the part's existing link</small></span>
+                    {!part && <div className="note-box">Pick the part first. Its linked drawing comes in automatically.</div>}
+                    {part && part.drawing && <div className="picked"><b className="mono">{part.drawing.drawingNumber}</b><span>{part.drawing.revision ? `Rev ${part.drawing.revision}` : "No revision file yet"}</span><small>{part.drawing.revisionStatus ?? ""}</small></div>}
+                    {part && !part.drawing && <div className="note-box">No drawing is linked to {part.partNumber}. The field stays blank; nothing is guessed. Link one in Engineering if it should have one.</div>}
+                  </div>
+                  <label>Validation form<FormSelect value={form} onChange={setForm} /></label>
+                </div>
+              </>
+            )}
+
+            <div className="section-label">{type.kind === "standard" ? "3" : "4"} · Sign-off</div>
+            <label className="switch-row">
+              <input type="checkbox" checked={signOff} onChange={(e) => setSignOff(e.target.checked)} />
+              <span className="switch" aria-hidden />
+              <span><b>Include sign-off on this order</b><small>Off unless you turn it on. When on, the order can't close until someone with sign-off permission signs it.</small></span>
+            </label>
+
+            <div className="form-actions">
+              <button className="btn primary" disabled={busy || !title.trim()} onClick={() => create(false)}>{busy ? "Creating…" : "Create work order"}</button>
+              {can("wo.work") && <button className="btn dark" disabled={busy || !title.trim()} onClick={() => create(true)}>Create and claim it</button>}
+              <button className="btn ghost" onClick={() => navigate(-1)}>Cancel</button>
+            </div>
+          </>
+        )}
+      </section>
+    </>
+  );
+}

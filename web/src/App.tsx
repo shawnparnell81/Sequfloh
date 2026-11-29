@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { TabsProvider } from "./lib/tabsContext";
 import { stations } from "./lib/stations";
@@ -23,18 +23,47 @@ import { History } from "./pages/eng/History";
 import { WorkInstructions } from "./pages/eng/WorkInstructions";
 import { WiRecord } from "./pages/eng/WiRecord";
 import { ProductLines } from "./pages/eng/ProductLines";
+import { ShopFloor } from "./pages/floor/ShopFloor";
+import { WorkOrders } from "./pages/wo/WorkOrders";
+import { NewWorkOrder } from "./pages/wo/NewWorkOrder";
+import { WoRecord } from "./pages/wo/WoRecord";
+import { Time } from "./pages/time/Time";
+import { WoTypes } from "./pages/admin/WoTypes";
+import { FullDrawing, FullFormStart, FullWi, FullWoFile } from "./pages/view/FullView";
+import { Traveler } from "./pages/view/Traveler";
 
 export function App() {
   const { state, can } = useAuth();
+  const location = useLocation();
   if (state.status === "loading") return <div className="boot" />;
   if (state.status === "setup") return <Setup />;
   if (state.status === "signedOut") return <Login />;
+
+  // Full-screen windows opened from a work order: no rail, no tabs, the document fills the window.
+  if (location.pathname.startsWith("/view/")) {
+    return (
+      <Routes>
+        {can("wo.view") && <Route path="/view/wo/:id/drawing" element={<FullDrawing />} />}
+        {can("wo.view") && <Route path="/view/wo/:id/wi" element={<FullWi />} />}
+        {can("wo.view") && <Route path="/view/wo/:id/form" element={<FullFormStart />} />}
+        {can("wo.view") && <Route path="/view/wo/:id/traveler" element={<Traveler />} />}
+        {can("wo.view") && <Route path="/view/wo-file/:fid" element={<FullWoFile />} />}
+        <Route path="*" element={<div className="fv-msg">You don't have access to this, or it doesn't exist.</div>} />
+      </Routes>
+    );
+  }
 
   return (
     <TabsProvider>
       <Shell>
         <Routes>
           {stations.filter((s) => s.phase).map((s) => <Route key={s.path} path={s.path} element={<Station station={s} />} />)}
+          <Route path="/" element={can("wo.view") ? <ShopFloor /> : <section className="content"><div className="empty-board">You don't have access to the Shop Floor yet. An Admin can grant it.</div></section>} />
+          {can("wo.view") && <Route path="/work-orders" element={<WorkOrders />} />}
+          {can("wo.create") && <Route path="/work-orders/new" element={<NewWorkOrder />} />}
+          {can("wo.view") && <Route path="/work-orders/:id" element={<WoRecord />} />}
+          {(can("time.log") || can("time.manage")) && <Route path="/time" element={<Time />} />}
+          {(can("wo.types") || can("wo.view")) && <Route path="/admin/wo-types" element={<WoTypes />} />}
           {can("files.view") && <Route path="/files" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/folder/:id" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/file/:id" element={<FileRecord />} />}

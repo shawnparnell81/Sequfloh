@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import type { Line, PartList, PartRow } from "../../lib/eng";
+import type { DrawingRow, Line, PartList, PartRow } from "../../lib/eng";
 import { statusTone } from "../../lib/eng";
 import { PrintButton, RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
@@ -33,6 +33,9 @@ export function PartMaster() {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [deleteAll, setDeleteAll] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  const [tray, setTray] = useState(false);
+  const [dropRow, setDropRow] = useState<string | null>(null);
+  const [relink, setRelink] = useState<{ part: PartRow; drawing: { id: string; drawingNumber: string } } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const loadLines = useCallback(() => api<Line[]>("/api/eng/lines").then((l) => {
@@ -71,6 +74,18 @@ export function PartMaster() {
     e.preventDefault(); setDropping(false);
     const f = e.dataTransfer.files[0];
     if (f && can("parts.edit") && line) setImportFile(f);
+  };
+
+  // Drag a drawing from the tray onto a part row to link it. Changing an existing link asks first.
+  const linkTo = (part: PartRow, drawing: { id: string; drawingNumber: string }) =>
+    act(() => api(`/api/eng/parts/${part.id}/link`, { method: "PUT", body: { drawingId: drawing.id } }));
+  const dropDrawing = (e: DragEvent, part: PartRow) => {
+    e.preventDefault(); e.stopPropagation(); setDropRow(null);
+    const raw = e.dataTransfer.getData(DWG_TYPE);
+    if (!raw || !can("parts.link")) return;
+    const d = JSON.parse(raw) as { id: string; drawingNumber: string };
+    if (part.drawing?.id === d.id) return;
+    if (part.drawing) setRelink({ part, drawing: d }); else linkTo(part, d);
   };
 
   const visibleLines = lines?.filter((l) => !l.isHidden) ?? [];
@@ -121,6 +136,7 @@ export function PartMaster() {
             <div className="pm-tools no-print">
               {can("parts.edit") && <button className="btn" onClick={() => startEdit(null)} disabled={editId !== null}>+ Add part</button>}
               {can("parts.edit") && <button className="btn" onClick={() => fileInput.current?.click()}>Import parts</button>}
+              {can("parts.link") && <button className={`btn${tray ? " dark" : ""}`} onClick={() => setTray(!tray)}>{tray ? "Close drawing tray" : "Drag drawings onto parts"}</button>}
               <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}`}>Export CSV</a>
               <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}&format=xlsx`}>Export Excel</a>
               <span className="spacer" />
@@ -137,7 +153,9 @@ export function PartMaster() {
                   {data?.rows.map((r) => editId === r.id ? (
                     <EditRow key={r.id} draft={draft} setDraft={setDraft} onSave={save} onCancel={() => setEditId(null)} />
                   ) : (
-                    <tr key={r.id} className={selected === r.id ? "sel" : ""} onClick={() => setSelected(r.id)} onDoubleClick={() => can("parts.edit") && startEdit(r)}>
+                    <tr key={r.id} className={`${selected === r.id ? "sel" : ""}${dropRow === r.id ? " dwg-drop" : ""}`} onClick={() => setSelected(r.id)} onDoubleClick={() => can("parts.edit") && startEdit(r)}
+                      onDragOver={(e) => { if (can("parts.link") && Array.from(e.dataTransfer.types).includes(DWG_TYPE)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "link"; setDropRow(r.id); } }}
+                      onDragLeave={() => setDropRow((x) => (x === r.id ? null : x))} onDrop={(e) => dropDrawing(e, r)}>
                       <td className="strong mono"><Link to={`/engineering/parts/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.partNumber}</Link></td>
                       <td>{r.description}</td>
                       <td className="mono">{r.drawingNumber}</td>
@@ -164,7 +182,8 @@ export function PartMaster() {
             </div>
           </div>
 
-          {sel && (
+          {tray && <DrawingTray lineId={lineId} />}
+          {!tray && sel && (
             <aside className="pm-panel no-print">
               <div className="panel-kind">Part</div>
               <h3 className="mono">{sel.partNumber}</h3>
@@ -202,6 +221,12 @@ export function PartMaster() {
         </div>
       )}
 
+      {relink && (
+        <Modal title={`Change ${relink.part.partNumber}'s drawing?`} onClose={() => setRelink(null)}
+          actions={<button className="rb primary" onClick={async () => { const r = relink; setRelink(null); await linkTo(r.part, r.drawing); }}>Link {relink.drawing.drawingNumber}</button>}>
+          <p>It's linked to <b className="mono">{relink.part.drawing?.drawingNumber}</b> now. Linking <b className="mono">{relink.drawing.drawingNumber}</b> replaces that link. Neither drawing is changed.</p>
+        </Modal>
+      )}
       {picking && (
         <PickDrawing partNumber={picking.partNumber} onClose={() => setPicking(null)}
           onPick={async (d) => { await act(() => api(`/api/eng/parts/${picking.id}/link`, { method: "PUT", body: { drawingId: d.id } })); setPicking(null); }} />
@@ -234,5 +259,36 @@ function EditRow({ draft, setDraft, onSave, onCancel }: { draft: Draft; setDraft
       <td>{f("customer", "Customer")}</td>
       <td className="row-acts"><button className="mini save" onClick={onSave}>Save</button><button className="mini ghost" onClick={onCancel}>Cancel</button></td>
     </tr>
+  );
+}
+
+const DWG_TYPE = "application/x-torqd-drawing";
+
+/** Drawings to drag onto part rows. Searching covers every drawing; this line's come first. */
+function DrawingTray({ lineId }: { lineId: string }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<DrawingRow[]>([]);
+  useEffect(() => {
+    const t = setTimeout(() => api<DrawingRow[]>(`/api/eng/drawings?q=${encodeURIComponent(q.trim())}`)
+      .then((r) => setRows([...r.filter((d) => d.productLineId === lineId), ...r.filter((d) => d.productLineId !== lineId)].slice(0, 200))).catch(() => setRows([])), 150);
+    return () => clearTimeout(t);
+  }, [q, lineId]);
+  return (
+    <aside className="pm-panel dwg-tray no-print">
+      <div className="panel-kind">Drawing tray</div>
+      <p>Drag a drawing onto a part row to link it. The drawing itself is never changed.</p>
+      <input type="search" className="picker-search" placeholder="Find a drawing" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="tray-list">
+        {rows.length === 0 && <div className="muted">No drawings match.</div>}
+        {rows.map((d) => (
+          <div key={d.id} className="tray-dwg" draggable
+            onDragStart={(e) => { e.dataTransfer.setData(DWG_TYPE, JSON.stringify({ id: d.id, drawingNumber: d.drawingNumber })); e.dataTransfer.effectAllowed = "link"; }}>
+            <span className="grip">⋮⋮</span>
+            <div><b className="mono">{d.drawingNumber}</b><small>{d.revision ? `Rev ${d.revision}` : "No file"}{d.title ? ` · ${d.title}` : ""}</small></div>
+            <em>{d.parts}</em>
+          </div>
+        ))}
+      </div>
+    </aside>
   );
 }

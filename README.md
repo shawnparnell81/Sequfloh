@@ -58,6 +58,21 @@ Quality, engineering and shop-floor system. ASP.NET Core API (.NET 10), React + 
 - Permissions (Admin assigns): `engineering.view`, `lines.manage`, `parts.edit`, `parts.delete`, `parts.link`, `drawings.add`,
   `drawings.edit`, `drawings.revise`, `drawings.delete`, `wi.edit`, `wi.approve`, `wi.delete`. Existing roles need these added.
 
+## Phase 4: Work orders, Shop Floor and Time
+
+- **Work order types** (Admin → Work order types): name, prefix, next number, color, on/off and what the type brings (standard, repair or FAI). Numbers are `PREFIX-0001`, handed out per type; the next number can be set so numbering carries on from an older system. A type with orders can be turned off but not deleted. "Start with the plan's types" pre-fills the names from the plan; Admin types every prefix.
+- **New work order**: pick the type, description, part (type or scan), customer, quantity, notes. **Include sign-off** is off unless turned on for that order; when on, the order can't close until someone with sign-off permission signs it.
+- **Repair orders**: a parts list (part number, description, quantity, notes; drag to reorder; no inventory link) and a work instruction dropdown of the saved work instructions, with "Don't include" as the default.
+- **FAI orders**: the drawing comes only from the part's existing manual link, with the newest released revision (or the newest revision if none is released) captured on the order. No link means no drawing; nothing is guessed. A dropdown lists every file in the validation forms folder Admin picks.
+- **Full-window documents**: on an order, the drawing, work instruction and validation form each open in their own full-screen window (no rail, no tabs). Drawings get zoom, fit width, markups on/off, print and download. Opening the validation form makes the order's own copy of the blank (once) under the blank's exact name; the blank is never written to. With the document server configured, Excel and Word copies open in ONLYOFFICE's full desktop layout with the ribbon across the top, and saves go back to the order as new versions. Until then the window shows the full-screen preview with Download and **Upload filled copy** (saves back to the order as a new version).
+- **Shop Floor** (home): every open order is listed the moment it is made, in New / In work / On hold lanes plus Closed today, with live counters, type filters, Mine, crew avatars and running clocks. Claim, join, clock on and off, hold, resume, close, print traveler, edit, cancel and delete from the card. "On the floor" shows who is clocked in and on what. The board refreshes every 10 seconds (live push arrives with Messages in Phase 7).
+- **Crew and closer**: claiming, joining, being assigned or logging time puts a person on the crew. Closing records the closer and stops every clock on the order. Hold and cancel stop clocks too.
+- **Travelers**: printable traveler with a Code 128 barcode of the order number; scanning it into the search bar opens the order.
+- **Time**: one running clock per person (starting another stops the first). Clock on general work from the Time station; order clocks start from the order. Weekly timesheet, add past time, correction requests that change nothing until approved, edit and delete for people who manage time, CSV export. Entries can't overlap or end in the future.
+- **Part Master**: "Drag drawings onto parts" opens a drawing tray; drop a drawing on a part row to link it. Replacing an existing link asks first. Drawings are never changed.
+- **Permissions** (Admin assigns): see work orders, create, edit, work on the floor, close/reopen, cancel, delete, sign off, manage types; track my time, manage everyone's time.
+- Work order files live on the order and never show in the File Explorer or its search. Work orders are in global search; an exact number (a scan) comes first.
+
 ## Run locally
 Requirements: .NET 10 SDK, Node 24, PostgreSQL 17.
 

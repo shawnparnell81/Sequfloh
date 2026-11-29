@@ -1,0 +1,159 @@
+namespace Torqd.Api.Domain;
+
+/// <summary>What extra fields a work order type brings: none, a repair parts list and work instruction, or an FAI drawing and validation form.</summary>
+public static class WoKind
+{
+    public const string Standard = "standard";
+    public const string Repair = "repair";
+    public const string Fai = "fai";
+    public static readonly string[] All = [Standard, Repair, Fai];
+}
+
+/// <summary>A work order type. Admin names it, sets its prefix and number, and turns it on or off.</summary>
+public class WorkOrderType
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    /// <summary>Goes in front of the order number, exactly as Admin typed it.</summary>
+    public string Prefix { get; set; } = "";
+    public string PrefixKey { get; set; } = "";
+    public string Kind { get; set; } = WoKind.Standard;
+    /// <summary>One of the board's type colors (orange, yellow, green, blue, red, violet, ink).</summary>
+    public string Color { get; set; } = "orange";
+    public bool IsActive { get; set; } = true;
+    public int SortOrder { get; set; }
+    /// <summary>The next number this type hands out, so numbering can carry on from an older system.</summary>
+    public int NextNumber { get; set; } = 1;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public static class WoStatus
+{
+    public const string New = "New";
+    public const string InWork = "In work";
+    public const string OnHold = "On hold";
+    public const string Closed = "Closed";
+    public const string Cancelled = "Cancelled";
+    public static readonly string[] Open = [New, InWork, OnHold];
+}
+
+public class WorkOrder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Number { get; set; } = "";
+    public string NumberKey { get; set; } = "";
+    public Guid TypeId { get; set; }
+    public string Title { get; set; } = "";
+    public string Status { get; set; } = WoStatus.New;
+    public string? Customer { get; set; }
+    public int? Quantity { get; set; }
+    public string? Notes { get; set; }
+
+    public Guid? PartId { get; set; }
+    /// <summary>The part number as it was when the order was made, so the record stays true if the part changes later.</summary>
+    public string? PartNumber { get; set; }
+    public string? PartDescription { get; set; }
+    public Guid? ProductLineId { get; set; }
+
+    /// <summary>FAI: the drawing someone already linked to the part, and the revision current when the order was made. Never guessed.</summary>
+    public Guid? DrawingId { get; set; }
+    public Guid? DrawingRevisionId { get; set; }
+    public string? DrawingNumber { get; set; }
+    public string? DrawingRevision { get; set; }
+    /// <summary>FAI: the blank validation form picked from the list. The blank is never written to; filling makes a copy on this order.</summary>
+    public Guid? ValidationFileId { get; set; }
+    /// <summary>Repair: the work instruction picked from the list, or none.</summary>
+    public Guid? WorkInstructionId { get; set; }
+
+    /// <summary>Off unless someone turned it on when making the order.</summary>
+    public bool SignOffRequired { get; set; }
+    public DateTime? SignedOffAt { get; set; }
+    public Guid? SignedOffById { get; set; }
+    public string? SignedOffByName { get; set; }
+    public string? SignOffNote { get; set; }
+
+    public string? HoldReason { get; set; }
+    public DateTime? StartedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+    public Guid? ClosedById { get; set; }
+    public string? ClosedByName { get; set; }
+    public string? CloseNote { get; set; }
+    public DateTime? CancelledAt { get; set; }
+    public string? CancelledByName { get; set; }
+    public string? CancelReason { get; set; }
+
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public Guid? CreatedById { get; set; }
+    public string? CreatedByName { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public string? UpdatedByName { get; set; }
+}
+
+/// <summary>Everyone who has worked an order: claimed it, joined it, was assigned, or clocked time on it.</summary>
+public class WorkOrderCrew
+{
+    public Guid WorkOrderId { get; set; }
+    public Guid UserId { get; set; }
+    public string UserName { get; set; } = "";
+    public DateTime JoinedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>"claimed", "joined" or "assigned".</summary>
+    public string How { get; set; } = "joined";
+}
+
+/// <summary>A line on a repair order's parts list. Not tied to inventory; the ERP owns that.</summary>
+public class WorkOrderPart
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid WorkOrderId { get; set; }
+    public int Seq { get; set; }
+    public string PartNumber { get; set; } = "";
+    public string? Description { get; set; }
+    public decimal Quantity { get; set; } = 1;
+    public string? Notes { get; set; }
+}
+
+/// <summary>Time on a work order, or general work when there is no order. A running clock has no end yet.</summary>
+public class TimeEntry
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    public string UserName { get; set; } = "";
+    public Guid? WorkOrderId { get; set; }
+    /// <summary>What the time was for when it isn't on an order, in the person's own words.</summary>
+    public string? Activity { get; set; }
+    public DateTime StartedAt { get; set; }
+    public DateTime? EndedAt { get; set; }
+    public string? Note { get; set; }
+    /// <summary>"clock" or "manual" (added after the fact).</summary>
+    public string Source { get; set; } = "clock";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public string? UpdatedByName { get; set; }
+}
+
+public static class CorrectionStatus
+{
+    public const string Pending = "Pending";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
+}
+
+/// <summary>A request to change the start or end of a time entry. Applied only when someone approves it.</summary>
+public class TimeCorrection
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid TimeEntryId { get; set; }
+    public Guid UserId { get; set; }
+    public string UserName { get; set; } = "";
+    public DateTime StartedAt { get; set; }
+    public DateTime EndedAt { get; set; }
+    public string Reason { get; set; } = "";
+    public string Status { get; set; } = CorrectionStatus.Pending;
+    public DateTime? OldStartedAt { get; set; }
+    public DateTime? OldEndedAt { get; set; }
+    public string? DecidedByName { get; set; }
+    public DateTime? DecidedAt { get; set; }
+    public string? DecisionNote { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

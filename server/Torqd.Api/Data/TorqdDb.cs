@@ -13,6 +13,12 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
+    public DbSet<WorkOrderType> WorkOrderTypes => Set<WorkOrderType>();
+    public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+    public DbSet<WorkOrderCrew> WorkOrderCrew => Set<WorkOrderCrew>();
+    public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
+    public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
+    public DbSet<TimeCorrection> TimeCorrections => Set<TimeCorrection>();
     public DbSet<FileVersion> FileVersions => Set<FileVersion>();
     public DbSet<ProductLine> ProductLines => Set<ProductLine>();
     public DbSet<Part> Parts => Set<Part>();
@@ -82,8 +88,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.Name).HasMaxLength(255);
             e.Property(x => x.NameKey).HasMaxLength(255);
             e.Property(x => x.ContentType).HasMaxLength(160);
-            e.HasIndex(x => new { x.FolderId, x.NameKey }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(x => new { x.FolderId, x.WorkOrderId, x.NameKey }).IsUnique().AreNullsDistinct(false);
             e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Versions).WithOne().HasForeignKey(v => v.FileId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<FileVersion>(e =>
@@ -94,6 +101,88 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.ContentType).HasMaxLength(160);
             e.Property(x => x.Sha256).HasMaxLength(64);
             e.Property(x => x.Note).HasMaxLength(400);
+        });
+
+        b.Entity<WorkOrderType>(e =>
+        {
+            e.ToTable("work_order_types");
+            e.Property(x => x.Name).HasMaxLength(80);
+            e.Property(x => x.NameKey).HasMaxLength(80);
+            e.Property(x => x.Prefix).HasMaxLength(20);
+            e.Property(x => x.PrefixKey).HasMaxLength(20);
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Color).HasMaxLength(20);
+            e.HasIndex(x => x.NameKey).IsUnique();
+            e.HasIndex(x => x.PrefixKey).IsUnique();
+        });
+        b.Entity<WorkOrder>(e =>
+        {
+            e.ToTable("work_orders");
+            e.Property(x => x.Number).HasMaxLength(60);
+            e.Property(x => x.NumberKey).HasMaxLength(60);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.Customer).HasMaxLength(200);
+            e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Property(x => x.PartNumber).HasMaxLength(100);
+            e.Property(x => x.PartDescription).HasMaxLength(500);
+            e.Property(x => x.DrawingNumber).HasMaxLength(100);
+            e.Property(x => x.DrawingRevision).HasMaxLength(20);
+            e.Property(x => x.SignOffNote).HasMaxLength(1000);
+            e.Property(x => x.HoldReason).HasMaxLength(500);
+            e.Property(x => x.CloseNote).HasMaxLength(1000);
+            e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasIndex(x => x.NumberKey).IsUnique();
+            e.HasIndex(x => x.Status);
+            e.HasIndex(x => x.CreatedAt);
+            e.HasOne<WorkOrderType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<DrawingRevision>().WithMany().HasForeignKey(x => x.DrawingRevisionId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<WorkInstruction>().WithMany().HasForeignKey(x => x.WorkInstructionId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.ValidationFileId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<WorkOrderCrew>(e =>
+        {
+            e.ToTable("work_order_crew");
+            e.HasKey(x => new { x.WorkOrderId, x.UserId });
+            e.Property(x => x.UserName).HasMaxLength(200);
+            e.Property(x => x.How).HasMaxLength(20);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WorkOrderPart>(e =>
+        {
+            e.ToTable("work_order_parts");
+            e.Property(x => x.PartNumber).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.Quantity).HasPrecision(12, 3);
+            e.HasIndex(x => new { x.WorkOrderId, x.Seq });
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<TimeEntry>(e =>
+        {
+            e.ToTable("time_entries");
+            e.Property(x => x.UserName).HasMaxLength(200);
+            e.Property(x => x.Activity).HasMaxLength(200);
+            e.Property(x => x.Note).HasMaxLength(1000);
+            e.Property(x => x.Source).HasMaxLength(20);
+            e.HasIndex(x => new { x.UserId, x.StartedAt });
+            e.HasIndex(x => x.WorkOrderId);
+            // One running clock per person.
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("\"EndedAt\" IS NULL").HasDatabaseName("IX_time_entries_running");
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<TimeCorrection>(e =>
+        {
+            e.ToTable("time_corrections");
+            e.Property(x => x.UserName).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(1000);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.DecisionNote).HasMaxLength(1000);
+            e.HasIndex(x => x.Status);
+            e.HasOne<TimeEntry>().WithMany().HasForeignKey(x => x.TimeEntryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ProductLine>(e =>

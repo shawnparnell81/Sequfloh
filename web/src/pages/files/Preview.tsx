@@ -7,16 +7,16 @@ type P =
   | { kind: "text"; paragraphs: string[] };
 
 /** A read-only look inside the file. The download is always the original, byte for byte. */
-export function Preview({ file, version }: { file: FileRec; version: number }) {
+export function Preview({ file, version, previewUrl, inlineUrl }: { file: Pick<FileRec, "id" | "name" | "extension">; version: number; previewUrl?: string; inlineUrl?: string }) {
   const [p, setP] = useState<P | null>(null);
   const [sheet, setSheet] = useState(0);
   useEffect(() => {
     setP(null); setSheet(0);
-    api<P>(`/api/files/${file.id}/preview?v=${version}`).then(setP).catch(() => setP({ kind: "error" }));
-  }, [file.id, version]);
+    api<P>(previewUrl ?? `/api/files/${file.id}/preview?v=${version}`).then(setP).catch(() => setP({ kind: "error" }));
+  }, [file.id, version, previewUrl]);
 
   if (!p) return <div className="preview-note">Loading preview…</div>;
-  const src = `/api/files/${file.id}/inline?v=${version}`;
+  const src = inlineUrl ?? `/api/files/${file.id}/inline?v=${version}`;
   if (p.kind === "pdf") return <iframe className="preview-frame" src={src} title={file.name} />;
   if (p.kind === "image") return <img className="preview-img" src={src} alt={file.name} />;
   if (p.kind === "none") return <div className="preview-note">No preview for .{file.extension || "?"} files. Download it to open it in its own program.</div>;
