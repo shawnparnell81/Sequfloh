@@ -38,6 +38,10 @@ export type WoDetail = {
 
 export type PartPick = {
   id: string; partNumber: string; description: string | null; customer: string | null; productLineId: string; lineName: string | null;
+  /** Set by the server when the part was found by another of its numbers (OR #, NAPA ...). */
+  matched?: { number: string; label: string } | null;
+  /** When the part was found by another number: partNumber is that number (what goes on the order) and this is the Part Master number. */
+  masterPartNumber?: string; matchedOn?: string;
   drawing: { id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null } | null;
 };
 export type WiPick = { id: string; number: string; title: string; status: string; revision: string | null };
@@ -121,3 +125,8 @@ export function code128(text: string): number[] {
 }
 
 export const HAS_TIME = "This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.";
+
+/** A picker hit with the number it was found by as its part number, as QualGuard IQ's picker does; the Part Master number is kept in masterPartNumber. */
+export function withMatch(p: PartPick): PartPick {
+  return p.matched ? { ...p, partNumber: p.matched.number, masterPartNumber: p.partNumber, matchedOn: p.matched.label } : p;
+}

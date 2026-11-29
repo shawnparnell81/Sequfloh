@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
+using Torqd.Api.Engineering;
 using Torqd.Api.Files;
 using Torqd.Api.Forms;
 using Torqd.Api.Services;
@@ -10,10 +11,13 @@ using Torqd.Api.Services;
 namespace Torqd.Api.Work;
 
 public record WoPartLine(string PartNumber, string? Description, decimal Quantity, string? Notes);
+/// <summary>PartNumber: the number the part was found by (an OR #, NAPA or other number of that part); it goes on the order instead of the
+/// Part Master number, as in QualGuard IQ. Left out, or not one of the part's numbers, the Part Master number is used.</summary>
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null);
+    Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null, string? PartNumber = null);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId);
+    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null);
+public record WoNumber(string? Number);
 public record WoReason(string? Reason);
 public record WoCrewAdd(Guid UserId);
 
@@ -88,7 +92,7 @@ public static class WorkOrderEndpoints
                 var (dwg, rev) = await LinkedDrawingAsync(db, x.Id);
                 result.Add(new
                 {
-                    x.Id, x.PartNumber, x.Description, x.Customer, x.ProductLineId,
+                    x.Id, x.PartNumber, x.Description, x.Customer, x.ProductLineId, matched = MatchedNumber(x, q),
                     lineName = await db.ProductLines.Where(l => l.Id == x.ProductLineId).Select(l => l.Name).FirstOrDefaultAsync(),
                     drawing = dwg is null ? null : new { dwg.Id, dwg.DrawingNumber, dwg.Title, revisionId = rev?.Id, revision = rev?.Revision, revisionStatus = rev?.Status },
                 });
@@ -183,7 +187,7 @@ public static class WorkOrderEndpoints
             }
             var me = (await current.GetAsync())!;
             var w = new WorkOrder { TypeId = type.Id, ProjectId = req.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId), true) is { } aerr)
+            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber), true) is { } aerr)
                 return Validate.Problem(aerr);
 
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -211,6 +215,27 @@ public static class WorkOrderEndpoints
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "work-order", id.ToString(), $"Edited work order {w.Number}");
             return Results.Ok(new { id });
+        }).RequireAny(Permissions.WoEdit);
+
+        // Change the order's number. Numbers are the company's own and can be edited later, as in QualGuard IQ: the only rule is that two orders can't
+        // share a number (compared without regard to case). The audit entry records the old and new number.
+        g.MapPut("/{id:guid}/number", async (Guid id, WoNumber req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            var n = req.Number?.Trim() ?? "";
+            if (n.Length == 0) return Validate.Problem("Enter the number.");
+            if (n.Length > 200) return Validate.Problem("The number can be at most 200 characters.");
+            if (n == w.Number) return Results.Ok(new { number = n, changed = false });
+            var key = n.ToUpperInvariant();
+            if (key != w.NumberKey && await db.WorkOrders.AnyAsync(x => x.Id != id && x.NumberKey == key))
+                return Validate.Problem($"A work order numbered {n} already exists. Enter a different number.", 409);
+            var old = w.Number;
+            w.Number = n; w.NumberKey = key;
+            w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-order", id.ToString(), $"Changed work order number {old} to {n}");
+            return Results.Ok(new { number = n, changed = true });
         }).RequireAny(Permissions.WoEdit);
 
         // The repair parts list, saved whole in the order shown (drag to reorder on screen).
@@ -534,7 +559,7 @@ public static class WorkOrderEndpoints
         {
             Part? part = null;
             if (r.PartId is { } pid && (part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid)) is null) return "That part doesn't exist.";
-            w.PartId = part?.Id; w.PartNumber = part?.PartNumber; w.PartDescription = part?.Description; w.ProductLineId = part?.ProductLineId;
+            w.PartId = part?.Id; w.PartNumber = part is null ? null : PartNumbers.NumberOnPart(part, r.PartNumber) ?? part.PartNumber; w.PartDescription = part?.Description; w.ProductLineId = part?.ProductLineId;
             w.DrawingId = null; w.DrawingRevisionId = null; w.DrawingNumber = null; w.DrawingRevision = null;
             if (type.Kind == WoKind.Fai && part is not null)
             {
@@ -561,6 +586,27 @@ public static class WorkOrderEndpoints
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
+    /// <summary>The numbers a picker can put on an order, in the order they are preferred when several match. NAPA PN, NAPA US # and NAPA CA # count as one NAPA number.</summary>
+    static readonly (string Key, string Label)[] PickNumbers = [("orNumber", "OR #"), ("napaPn", "NAPA"), ("napaUs", "NAPA"), ("napaCa", "NAPA"), ("nissanVa", "Nissan VA #"), ("dmaPn", "DMA PN"), ("cross", "Cross"), ("jhPn", "JH PN")];
+
+    /// <summary>
+    /// The number of the part that matches what was typed, as QualGuard IQ's picker finds it: an exact match first, then a partial one; the part number
+    /// first, then the other numbers, the drawing number and the UPC. Null when the part number itself matches or nothing does.
+    /// </summary>
+    public static object? MatchedNumber(Part p, string? text)
+    {
+        var t = (text ?? "").Trim().ToLowerInvariant();
+        if (t.Length == 0) return null;
+        var a = PartNumbers.Read(p.Attributes);
+        var all = new List<(string V, string L)> { (p.PartNumber, "") };
+        all.AddRange(PickNumbers.Select(n => (a.GetValueOrDefault(n.Key) ?? "", n.Label)));
+        all.Add((p.DrawingNumber ?? "", "DWG #")); all.Add((p.Upc ?? "", "UPC"));
+        var vals = all.Select(x => (V: x.V.Trim(), x.L)).Where(x => x.V.Length > 0 && x.V != "/").ToList();
+        var hit = vals.FirstOrDefault(x => x.V.ToLowerInvariant() == t);
+        if (hit.V is null) hit = vals.FirstOrDefault(x => x.V.ToLowerInvariant().Contains(t));
+        return hit.V is not null && hit.L.Length > 0 ? new { number = hit.V, label = hit.L } : null;
+    }
+
     static readonly TimeZoneInfo Eastern = FindZone("America/New_York");
     static TimeZoneInfo FindZone(string id) { try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch { return TimeZoneInfo.Utc; } }
 
@@ -578,7 +624,9 @@ public static class WorkOrderEndpoints
 
     private static async Task NumberAsync(TorqdDb db, WorkOrder w, WorkOrderType type)
     {
-        var b = NumberBase(type.Prefix, w.PartNumber, DateTime.UtcNow);
+        // the subject is the Part Master number, even when the order carries another number of the part (as QualGuard IQ numbers them)
+        var master = w.PartId is { } pid ? await db.Parts.Where(p => p.Id == pid).Select(p => p.PartNumber).FirstOrDefaultAsync() : null;
+        var b = NumberBase(type.Prefix, master ?? w.PartNumber, DateTime.UtcNow);
         var key = b.ToUpperInvariant();
         // one number at a time per type, so two people creating the same order at once don't get the same number
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM work_order_types WHERE \"Id\" = {type.Id} FOR UPDATE");
@@ -630,7 +678,7 @@ public static class WorkOrderEndpoints
     {
         var me = (await current.GetAsync())!;
         var w = new WorkOrder { TypeId = type.Id, ProjectId = src.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-        var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFormId);
+        var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFormId, src.PartNumber);
         if (await ApplyAsync(db, w, type, save, true) is { } err) return Validate.Problem(err);
         await using var tx = await db.Database.BeginTransactionAsync();
         await NumberAsync(db, w, type);

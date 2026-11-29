@@ -6,6 +6,7 @@ import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize, typeBadge } from "../../lib/files";
 import { clock, HAS_TIME, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoPartLine } from "../../lib/wo";
 import { RecordBar } from "../../components/RecordBar";
+import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { useWoActions } from "./actions";
 import { FormSelect, PartPicker, WiSelect } from "./Pickers";
@@ -31,6 +32,7 @@ export function WoRecord() {
   const [people, setPeople] = useState<{ id: string; displayName: string }[]>([]);
   const [drop, setDrop] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [renumber, setRenumber] = useState<string | null>(null);
   useTabTitle(w?.number);
 
   const load = useCallback(() => api<WoDetail>(`/api/wo/${id}`).then(setW).catch((e) => setError(e.message)), [id]);
@@ -55,7 +57,7 @@ export function WoRecord() {
     setSaving(true);
     try {
       const partId = part ? part.id : partCleared ? null : w.partId;
-      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null } });
+      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, partNumber: part?.partNumber ?? null, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null } });
       setEditing(false); setError(""); await load();
     } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   };
@@ -78,7 +80,7 @@ export function WoRecord() {
           <div>
             <div className="record-kind"><span className={`typetag c-${w.typeColor}`}>{w.typeName}</span> <span className={`wstat s-${w.status.replace(" ", "-").toLowerCase()}`}>{w.status}</span>
               {(w.signOffRequired || w.signedOffAt) && <span className={`so${w.signedOffAt ? " ok" : ""}`}>{w.signedOffAt ? "Signed off" : "Sign-off needed"}</span>}</div>
-            <h1 className="record-title mono">{w.number}</h1>
+            <h1 className="record-title mono">{w.number}{can("wo.edit") && <button className="mini ghost no-print" onClick={() => setRenumber(w.number)}>Edit number</button>}</h1>
             <div className="record-sub">{w.title}</div>
           </div>
           <div className="wo-clock">
@@ -93,6 +95,13 @@ export function WoRecord() {
         </div>
 
         {w.status === "On hold" && <div className="banner hold">On hold: {w.holdReason}</div>}
+        {renumber !== null && (
+          <Modal title="Edit number" onClose={() => setRenumber(null)}
+            actions={<button className="rb primary" disabled={!renumber.trim()} onClick={() => act(async () => { await api(`/api/wo/${w.id}/number`, { method: "PUT", body: { number: renumber.trim() } }); setRenumber(null); })}>Save</button>}>
+            <div className="fields"><label>Number <small>your own number, exactly as your company writes it</small><input className="mono" maxLength={200} value={renumber} onChange={(e) => setRenumber(e.target.value)} autoFocus /></label></div>
+            <p className="muted">Two work orders can't share a number. The change is kept in the audit trail with the old and new number.</p>
+          </Modal>
+        )}
         {w.status === "Cancelled" && <div className="banner cancel">Cancelled by {w.cancelledByName} · {w.cancelledAt && fmtDate(w.cancelledAt)} · {w.cancelReason}</div>}
         {w.status === "Closed" && <div className="banner closed">Closed by <b>{w.closedByName}</b> · {w.closedAt && fmtDate(w.closedAt)}{w.closeNote && ` · ${w.closeNote}`}</div>}
 

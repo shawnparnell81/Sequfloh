@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import type { FormPick, PartPick, WiPick } from "../../lib/wo";
+import { withMatch, type FormPick, type PartPick, type WiPick } from "../../lib/wo";
 
 /** Type or scan a part number; the list shows matches from the Part Master with their linked drawing. */
 export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: (p: PartPick | null) => void }) {
@@ -10,7 +10,7 @@ export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: 
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const t = setTimeout(() => api<PartPick[]>(`/api/wo/parts?q=${encodeURIComponent(q.trim())}`).then(setHits).catch(() => setHits([])), 150);
+    const t = setTimeout(() => api<PartPick[]>(`/api/wo/parts?q=${encodeURIComponent(q.trim())}`).then((h) => setHits(h.map(withMatch))).catch(() => setHits([])), 150);
     return () => clearTimeout(t);
   }, [q, open]);
   useEffect(() => {
@@ -19,7 +19,7 @@ export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: 
   }, []);
   if (value) return (
     <div className="picked">
-      <b className="mono">{value.partNumber}</b><span>{value.description}</span><small>{value.lineName}</small>
+      <b className="mono">{value.partNumber}</b><span>{value.description}</span><small>{value.lineName}{value.masterPartNumber && ` · ${value.matchedOn} of Part Master ${value.masterPartNumber}`}</small>
       <button type="button" className="mini ghost" onClick={() => { onPick(null); setQ(""); }}>Change</button>
     </div>
   );
@@ -34,7 +34,7 @@ export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: 
           {hits.map((h) => (
             <button type="button" key={h.id} onClick={() => { onPick(h); setOpen(false); }}>
               <b className="mono">{h.partNumber}</b><span>{h.description}</span>
-              <small>{h.lineName}{h.drawing ? ` · drawing ${h.drawing.drawingNumber}` : " · no drawing linked"}</small>
+              <small>{h.lineName}{h.masterPartNumber && ` · matched on ${h.matchedOn} · Part Master ${h.masterPartNumber}`}{h.drawing ? ` · drawing ${h.drawing.drawingNumber}` : " · no drawing linked"}</small>
             </button>
           ))}
         </div>

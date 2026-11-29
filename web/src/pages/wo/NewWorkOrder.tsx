@@ -38,7 +38,7 @@ export function NewWorkOrder() {
     try {
       const r = await api<{ id: string }>("/api/wo", {
         method: "POST", body: {
-          typeId, title, partId: part?.id ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
+          typeId, title, partId: part?.id ?? null, partNumber: part?.partNumber ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
           signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
           parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow, projectId: projectId || null,
         },

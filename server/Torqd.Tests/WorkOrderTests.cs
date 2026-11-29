@@ -227,4 +227,47 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         d = await Json(await admin.GetAsync($"/api/wo/{id}"));
         Assert.Equal(JsonValueKind.Null, d.GetProperty("signedOffAt").ValueKind);
     }
+
+    [Fact]
+    public async Task Part_numbers_edit_matched_number_goes_on_the_order_and_the_number_can_be_changed()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
+        var part = (await Json(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-M1", description = "Test" }))).GetProperty("id").GetGuid();
+        object Save(object numbers) => new { productLineId = line, partNumber = "TEST-M1", description = "Test", numbers };
+
+        // (c) the part's other numbers: unknown field and too long refused, blank clears
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/eng/parts/{part}", Save(new Dictionary<string, string> { ["nope"] = "X" }))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/eng/parts/{part}", Save(new Dictionary<string, string> { ["orNumber"] = new string('9', 101) }))).StatusCode);
+        Assert.True((await c.PutAsJsonAsync($"/api/eng/parts/{part}", Save(new Dictionary<string, string> { ["orNumber"] = " TEST-OR7 ", ["napaUs"] = "TEST-NU" }))).IsSuccessStatusCode);
+        var d = await Json(await c.GetAsync($"/api/eng/parts/{part}"));
+        Assert.Contains(d.GetProperty("numbers").EnumerateArray(), n => n.GetProperty("key").GetString() == "orNumber" && n.GetProperty("value").GetString() == "TEST-OR7");
+        Assert.Contains(d.GetProperty("numberFields").EnumerateArray(), n => n.GetProperty("key").GetString() == "orNumber");
+        Assert.True((await c.PutAsJsonAsync($"/api/eng/parts/{part}", Save(new Dictionary<string, string> { ["napaUs"] = "" }))).IsSuccessStatusCode);
+        d = await Json(await c.GetAsync($"/api/eng/parts/{part}"));
+        Assert.Equal(new[] { "orNumber" }, d.GetProperty("numbers").EnumerateArray().Select(n => n.GetProperty("key").GetString()!).ToArray());
+
+        // (b) found by its OR #: the picker says so, the order carries the OR #, the number is built from the Part Master number
+        var hit = (await Json(await c.GetAsync("/api/wo/parts?q=test-or7"))).EnumerateArray().Single();
+        Assert.Equal("TEST-OR7", hit.GetProperty("matched").GetProperty("number").GetString());
+        Assert.Equal("OR #", hit.GetProperty("matched").GetProperty("label").GetString());
+        var t = await Type(c, "Test Repair", "TR", "repair");
+        var a = await Create(c, new { typeId = t, title = "Test order", partId = part, partNumber = "test-or7", signOffRequired = false });
+        Assert.Equal("TEST-OR7", (await Json(await c.GetAsync($"/api/wo/{a.GetProperty("id").GetGuid()}"))).GetProperty("partNumber").GetString());
+        Assert.Equal(Torqd.Api.Work.WorkOrderEndpoints.NumberBase("TR", "TEST-M1", DateTime.UtcNow), a.GetProperty("number").GetString());
+        var b = await Create(c, new { typeId = t, title = "Test order two", partId = part, partNumber = "NOT-ITS", signOffRequired = false });
+        Assert.Equal("TEST-M1", (await Json(await c.GetAsync($"/api/wo/{b.GetProperty("id").GetGuid()}"))).GetProperty("partNumber").GetString());
+
+        // (a) the number can be changed: blank refused, another order's number refused (any case), a case-only change allowed
+        var id = a.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/wo/{id}/number", new { number = "  " })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PutAsJsonAsync($"/api/wo/{id}/number", new { number = b.GetProperty("number").GetString()!.ToLowerInvariant() })).StatusCode);
+        var lower = a.GetProperty("number").GetString()!.ToLowerInvariant();
+        var r = await Json(await c.PutAsJsonAsync($"/api/wo/{id}/number", new { number = lower }));
+        Assert.True(r.GetProperty("changed").GetBoolean());
+        Assert.True((await c.PutAsJsonAsync($"/api/wo/{id}/number", new { number = " TEST-WO-1 " })).IsSuccessStatusCode);
+        Assert.Equal("TEST-WO-1", (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("number").GetString());
+        var viewer = await UserWith(c, "viewer@test.local", "wo.view");
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync($"/api/wo/{id}/number", new { number = "TEST-WO-2" })).StatusCode);
+    }
 }
