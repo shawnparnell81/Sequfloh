@@ -118,6 +118,29 @@ Built to `docs/chargeback-rules.md` (Sequfloh's rules). There's no inventory, sh
   - Every report has Print, **Save as PDF** (a full-window paper view and the browser's print dialog), **Export Excel** (`Monthly report N - Title.xlsx`, one sheet per ticked section), Edit, Cancel with a reason, Reopen and Delete (its own permission). Permissions: see, create and edit, delete.
 - Not built: a message thread on each work order, @mentions, and scheduled or emailed reports. Dates in the app stay as they are while that decision is open.
 
+## Dates: MM/DD/YYYY everywhere (Shawn's decision, 11/28/2026)
+- Every screen, report, print and PDF view, and every Excel and CSV download shows dates as MM/DD/YYYY with a
+  zero-padded month and day (11/28/2026), and times as 11/28/2026 8:30 PM.
+- One shared formatter on each side: `web/src/lib/dates.ts` (`fmtDay`, `fmtDateTime`, `fmtTime`, `fmtWeekdayDay`, `fmtYmd`;
+  Admin's `fmtDate` uses it) and `server/Torqd.Api/Services/DateFormats.cs` (Excel cell formats `mm/dd/yyyy` and
+  `mm/dd/yyyy h:mm AM/PM`, CSV text `MM/dd/yyyy h:mm tt`). Excel cells stay real dates.
+- Only display and output changed. Stored values are the same (UTC instants, `yyyy-MM-dd` day keys); exported times are
+  still UTC and the time CSV says so in its headers. Month names ("November 2026") stay as period titles.
+- The rule is also in `docs/format-policy.md` and `docs/format-policy.rules.json` (`appDates`).
+
+## Weeks 21–22: Function parity check and switch-over (prepared locally, not run)
+- **Parity check**: `tools/parity-check/parity_check.py` signs in to a local copy and runs the actions in the Page's parity
+  table with fake data, then cleans up. It refuses any address but localhost. Results: `docs/parity-check.md`.
+  ```bash
+  TORQD_CHECK_EMAIL=<local admin test account> TORQD_CHECK_PASSWORD=<its password> python3 tools/parity-check/parity_check.py
+  ```
+- **Admin › Switch-over** (`settings.manage`): read-only readiness checks on the running copy (mode, schema, R2 storage,
+  public address, ONLYOFFICE, Ask, test accounts, a real Admin), the last parity results, and record counts. It never shows
+  secrets and never connects to QualGuard IQ, Sequfloh or Render.
+- **Plan**: `docs/switch-over.md`: what moves from the 11/26/2026 QualGuard backup (read locally), the switch-over-day
+  steps, rollback, the live settings and what's needed from Shawn. The data importer waits for Monday's review of record
+  layouts with engineering. Nothing has been deployed or pushed.
+
 ## Run locally
 Requirements: .NET 10 SDK, Node 24, PostgreSQL 17.
 
@@ -140,8 +163,8 @@ For live frontend editing run `npm run dev` in `web` (http://localhost:5173, pro
 
 ## Tests
 ```bash
-dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in, projects, crew sessions, chargebacks and their totals, messages (access, files and versions, unread, groups), monthly, time and work order reports
-cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore, chargeback periods and cost preview, message and report helpers
+dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in, projects, crew sessions, chargebacks and their totals, messages (access, files and versions, unread, groups), monthly, time and work order reports, date formats, switch-over checks
+cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore, chargeback periods and cost preview, message and report helpers, shared date formatter
 ```
 API tests use `TORQD_TEST_DB` if set, otherwise `Host=localhost;Port=5544;Database=torqd_test;Username=torqd`.
 The test database is wiped before each test.

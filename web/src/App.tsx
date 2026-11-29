@@ -36,6 +36,7 @@ import { FilledForms } from "./pages/forms/FilledForms";
 import { FilledRecord } from "./pages/forms/FilledRecord";
 import { Assignments } from "./pages/forms/Assignments";
 import { SignInSettings } from "./pages/admin/SignInSettings";
+import { Switchover } from "./pages/admin/Switchover";
 import { Traveler } from "./pages/view/Traveler";
 import { Projects } from "./pages/projects/Projects";
 import { NewProject, ProjectRecord } from "./pages/projects/ProjectRecord";
@@ -97,6 +98,7 @@ export function App() {
           {can("chargebacks.view") && <Route path="/reports/chargebacks/:id" element={<ChargebackRecord />} />}
           {(can("wo.types") || can("wo.view")) && <Route path="/admin/wo-types" element={<WoTypes />} />}
           {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
+          {can("settings.manage") && <Route path="/admin/switch-over" element={<Switchover />} />}
           {can("forms.view") && <Route path="/forms" element={<FormsLibrary />} />}
           {can("forms.view") && <Route path="/forms/filled" element={<FilledForms />} />}
           {can("forms.view") && <Route path="/forms/filled/:id" element={<FilledRecord />} />}

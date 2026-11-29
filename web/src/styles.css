@@ -949,3 +949,16 @@ label.pick-row.person { cursor: pointer; }
 .cb-paper.wide { max-width: 1100px; }
 @media print { .rep-kpis { grid-template-columns: repeat(4, 1fr); } .tag-in { background: none; } }
 @media (min-width: 861px) { .msg-pane .composer { padding-right: 190px; } }
+
+/* ---------- Switch-over readiness (Weeks 21–22) ---------- */
+.callout { background: #fff8d6; border: 2px solid var(--ink); border-left: 10px solid var(--yellow); padding: 12px 14px; margin-bottom: 18px; box-shadow: 4px 4px 0 var(--ink); }
+.sec-h { font-family: var(--display); font-weight: 900; text-transform: uppercase; font-size: 18px; letter-spacing: .02em; margin: 22px 0 10px; }
+.ready-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.ready-row { display: flex; gap: 12px; align-items: flex-start; background: var(--card); border: 2px solid var(--ink); padding: 10px 12px; box-shadow: 4px 4px 0 var(--ink); }
+.ready-row p { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+.ready-group { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; color: var(--ink-2); margin-left: 6px; }
+.ready-tag { display: inline-block; flex: none; font-weight: 900; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 8px; border: 2px solid var(--ink); white-space: nowrap; }
+.ready-tag.ok { background: var(--green); color: #fff; } .ready-tag.todo { background: var(--yellow); color: var(--ink); } .ready-tag.warn { background: var(--red); color: #fff; }
+.count-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.count-grid div { background: var(--card); border: 2px solid var(--ink); padding: 8px 10px; display: grid; }
+.count-grid b { font-size: 22px; } .count-grid small { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
