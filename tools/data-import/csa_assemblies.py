@@ -4,7 +4,7 @@ Combine Shawn's CSA workbooks into one sheet: one row per CSA assembly with its 
   python3 tools/data-import/csa_assemblies.py --src "/path/CSA FILES" --out /path/TORQD-CSA-assemblies.xlsx
 
 Sources (file names as Shawn keeps them):
-  CSA Cross.xlsx                         the current cross list; its values always win
+  CSA Cross.xlsx                         the current cross list and UPC Code; its values always win
   CSA Cross - before duplicate cleanup   older copies: used only to fill a value CSA Cross leaves blank
   CSA Cross - before UPC merge
   CSA Spec Data.xlsx                     components (Strut Mount #, Spring Rest #, Coil Spring Number), top nut list,
@@ -38,7 +38,7 @@ def val(v, col=""):
     return s
 SENSEN = re.compile(r"^92\d\d-\d{4}$")
 COLS = ["OREILLY PN", "NAPA PN", "NAPA CA PN", "NISSAN PN", "NAPA US PN", "DRAWING NUMBER (SENSEN #)", "TOP NUT PN", "SPRING PN",
-        "SPRING SEAT PN", "SPRING REST PN", "TOP MOUNT PN"]
+        "SPRING SEAT PN", "SPRING REST PN", "TOP MOUNT PN", "UPC CODE"]
 conflicts = []
 
 # ---------- rows: one per assembly, in CSA Cross order ----------
@@ -53,7 +53,7 @@ for r in cross[0]:
         row = dict.fromkeys(COLS); rows.append(row)
         row["DRAWING NUMBER (SENSEN #)"] = sen
         if sen: by_sen[sen] = row
-    for col, v in (("OREILLY PN", orn), ("NISSAN PN", val(r[2])), ("NAPA US PN", val(r[3])), ("NAPA CA PN", val(r[4]))):
+    for col, v in (("OREILLY PN", orn), ("NISSAN PN", val(r[2])), ("NAPA US PN", val(r[3])), ("NAPA CA PN", val(r[4])), ("UPC CODE", val(r[7]) if len(r) > 7 else None)):
         if v is None: continue
         if row[col] is None: row[col] = v
         elif row[col].strip() != v.strip(): conflicts.append(["CSA Cross.xlsx", "CSA Cross Data", sen or orn, col, row[col], v, "rows for the same SENSEN # disagree; first row kept"])
@@ -74,7 +74,7 @@ def find(sen, orn):
 for f, rs in zip(CROSS[1:], cross[1:]):
     for r in rs:
         sen, orn = val(r[0]), val(r[1]); row = find(sen, orn)
-        for col, v in (("OREILLY PN", orn), ("NISSAN PN", val(r[2])), ("NAPA US PN", val(r[3])), ("NAPA CA PN", val(r[4]))):
+        for col, v in (("OREILLY PN", orn), ("NISSAN PN", val(r[2])), ("NAPA US PN", val(r[3])), ("NAPA CA PN", val(r[4])), ("UPC CODE", val(r[7]) if len(r) > 7 else None)):
             fill(row, col, v, (f, "CSA Cross Data"), sen or orn, "CSA Cross.xlsx value kept")
 specrows = sheet(spec, "CSA Spec Data", 1)
 for r in specrows:
@@ -104,7 +104,11 @@ for row in list(rows):
             if other["OREILLY PN"] not in (None, row["OREILLY PN"]):
                 sen_unclear.append((row["OREILLY PN"], s, f"that SENSEN # is already on O'Reilly {other['OREILLY PN']}")); continue
             # the same assembly listed twice in CSA Cross (once by SENSEN # without an O'Reilly number, once by O'Reilly number only)
-            other["OREILLY PN"] = row["OREILLY PN"]; by_or[row["OREILLY PN"]] = other; rows.remove(row); merged += 1; continue
+            for col in COLS:
+                if row[col] is None: continue
+                if other[col] is None: other[col] = row[col]
+                elif other[col].strip() != row[col].strip(): conflicts.append(["CSA Cross.xlsx", "CSA Cross Data", s, col, other[col], row[col], "same assembly listed by SENSEN # and by O'Reilly number; SENSEN row kept"])
+            by_or[row["OREILLY PN"]] = other; rows.remove(row); merged += 1; continue
         row["DRAWING NUMBER (SENSEN #)"] = s; by_sen[s] = row; sen_filled += 1
     elif len(c) > 1: sen_unclear.append((row["OREILLY PN"], "; ".join(sorted(c)), "more than one SENSEN # listed"))
 
@@ -148,7 +152,7 @@ for c in ws[1]: c.font = Font(bold=True)
 for row in out: ws.append([row[c] for c in COLS])
 for col in ws.iter_cols(min_row=2):
     for c in col: c.number_format = "@"
-for i, w in enumerate([14, 12, 14, 18, 22, 24, 14, 12, 15, 15, 14], 1): ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
+for i, w in enumerate([14, 12, 14, 18, 22, 24, 14, 12, 15, 15, 14, 16], 1): ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = w
 ws.freeze_panes = "A2"; ws.auto_filter.ref = ws.dimensions
 cs = wb.create_sheet("Conflicts"); cs.append(["File", "Sheet / column", "SENSEN # or O'Reilly PN", "Column", "Value kept", "Other value", "Note"])
 for c in cs[1]: c.font = Font(bold=True)

@@ -19,12 +19,12 @@ public class AssemblyTests(TestApp app) : IAsyncLifetime
     {
         using var wb = new XLWorkbook();
         var ws = wb.AddWorksheet("CSA Assemblies");
-        string[] h = ["OREILLY PN", "NAPA PN", "NAPA CA PN", "NISSAN PN", "NAPA US PN", "DRAWING NUMBER (SENSEN #)", "TOP NUT PN", "SPRING PN", "SPRING SEAT PN", "SPRING REST PN", "TOP MOUNT PN"];
+        string[] h = ["OREILLY PN", "NAPA PN", "NAPA CA PN", "NISSAN PN", "NAPA US PN", "DRAWING NUMBER (SENSEN #)", "TOP NUT PN", "SPRING PN", "SPRING SEAT PN", "SPRING REST PN", "TOP MOUNT PN", "UPC CODE"];
         for (var i = 0; i < h.Length; i++) ws.Cell(1, i + 1).Value = h[i];
         string?[][] rows =
         [
-            ["33NS1106", null, "90201373X", "E6C10-4Z0CJNW", "LS57036", "9212-0001", "19063006G", "15060126", null, "18020684", "A2955"],
-            ["33XX0000", null, null, null, null, "9299-9999", "N1", null, null, null, null],
+            ["33NS1106", null, "90201373X", "E6C10-4Z0CJNW", "LS57036", "9212-0001", "19063006G", "15060126", null, "18020684", "A2955", "816501021105"],
+            ["33XX0000", null, null, null, null, "9299-9999", "N1", null, null, null, null, null],
         ];
         for (var r = 0; r < rows.Length; r++) for (var c = 0; c < h.Length; c++) if (rows[r][c] is { } v) ws.Cell(r + 2, c + 1).SetValue(v);
         var ms = new MemoryStream(); wb.SaveAs(ms); return ms.ToArray();
@@ -64,6 +64,7 @@ public class AssemblyTests(TestApp app) : IAsyncLifetime
         Assert.Equal("18020684", v.GetProperty("springRestPn").GetString());
         Assert.Equal("A2955", v.GetProperty("topMountPn").GetString());
         Assert.Equal(JsonValueKind.Null, v.GetProperty("springSeatPn").ValueKind);
+        Assert.Equal("816501021105", d.GetProperty("upc").GetString()); // blank part UPC filled from UPC CODE
         Assert.Equal("9212-0001", d.GetProperty("assembly").GetProperty("sensenDrawing").GetProperty("drawingNumber").GetString());
         Assert.Equal(0, d.GetProperty("drawings").GetArrayLength()); // shown, never linked
         Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/eng/parts/{shock}"))).GetProperty("assembly").ValueKind);

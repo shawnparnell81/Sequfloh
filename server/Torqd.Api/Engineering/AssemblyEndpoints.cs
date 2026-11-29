@@ -81,33 +81,36 @@ public static class AssemblyEndpoints
             try { await using var s = file.OpenReadStream(); var ms = new MemoryStream(); await s.CopyToAsync(ms, ct); ms.Position = 0; table = PartsImport.Read(ms, file.FileName); }
             catch (InvalidDataException e) { return Validate.Problem(e.Message); }
             catch { return Validate.Problem("That file couldn't be read. Save it as .xlsx or .csv and try again."); }
-            int headerRow = -1; var cols = new Dictionary<string, int>();
+            int headerRow = -1, upcCol = -1; var cols = new Dictionary<string, int>();
             for (var i = 0; i < Math.Min(10, table.Rows.Count) && headerRow < 0; i++)
             {
                 var hdr = table.Rows[i].Select(h => h.Trim().ToUpperInvariant()).ToList();
                 if (!hdr.Contains("OREILLY PN")) continue;
                 headerRow = i;
                 foreach (var (n, h) in PartAssemblyFields.All) { var c = hdr.IndexOf(h); if (c >= 0) cols[n] = c; }
+                upcCol = hdr.IndexOf("UPC CODE");
             }
             if (headerRow < 0) return Validate.Problem("No OREILLY PN column was found in the first 10 rows.");
 
-            var parts = await db.Parts.AsNoTracking().Where(p => p.ProductLineId == lineId).Select(p => new { p.Id, p.PartKey, p.PartNumber }).ToListAsync(ct);
+            var parts = await db.Parts.AsNoTracking().Where(p => p.ProductLineId == lineId).Select(p => new { p.Id, p.PartKey, p.PartNumber, p.Upc }).ToListAsync(ct);
             var byKey = parts.ToDictionary(p => p.PartKey);
             var have = await db.PartAssemblies.Where(a => parts.Select(p => p.Id).Contains(a.PartId)).ToDictionaryAsync(a => a.PartId, ct);
             var me = (await current.GetAsync())?.DisplayName;
-            var rows = new List<object>(); var used = new HashSet<Guid>(); int changed = 0, same = 0, noPart = 0;
+            var rows = new List<object>(); var used = new HashSet<Guid>(); int changed = 0, same = 0, noPart = 0, upcFilled = 0, upcDiffers = 0;
+            var upcTo = new Dictionary<Guid, string>(); // the part's own UPC field, filled only where it is blank
             for (var i = headerRow + 1; i < table.Rows.Count; i++)
             {
                 var r = table.Rows[i];
                 if (r.All(string.IsNullOrWhiteSpace)) continue;
                 var vals = PartAssemblyFields.Names.ToDictionary(n => n, n => cols.TryGetValue(n, out var c) && c < r.Count && !string.IsNullOrWhiteSpace(r[c]) ? r[c].Trim() : null);
+                var upc = upcCol >= 0 && upcCol < r.Count && !string.IsNullOrWhiteSpace(r[upcCol]) ? r[upcCol].Trim() : null;
                 var or = vals[nameof(PartAssembly.OreillyPn)]; var sen = vals[nameof(PartAssembly.SensenNumber)];
                 var hits = new[] { or, sen }.Where(x => x is not null).Select(x => byKey.GetValueOrDefault(x!.ToLowerInvariant())).Where(x => x is not null).Distinct().ToList();
                 if (hits.Count == 0) { noPart++; continue; }
                 foreach (var p in hits)
                 {
                     string outcome, message = "";
-                    if (vals.Values.Any(v => v is { Length: > 100 })) { outcome = "invalid"; message = "A value is longer than 100 characters."; }
+                    if (vals.Values.Any(v => v is { Length: > 100 }) || upc is { Length: > 14 }) { outcome = "invalid"; message = "A value is too long (part numbers up to 100 characters, UPC up to 14)."; }
                     else if (!used.Add(p!.Id)) { outcome = "skip"; message = "Another row already matched this part. The first row is used."; }
                     else
                     {
@@ -116,7 +119,10 @@ public static class AssemblyEndpoints
                         var before = PartAssemblyFields.Names.Select(n => PartAssemblyFields.Get(a, n)).ToList();
                         // the workbook row replaces the part's components as a whole: what it leaves blank is blank
                         foreach (var n in PartAssemblyFields.Names) PartAssemblyFields.Set(a, n, vals[n]);
-                        if (!isNew && before.SequenceEqual(PartAssemblyFields.Names.Select(n => PartAssemblyFields.Get(a, n)))) { outcome = "same"; same++; }
+                        var upcNew = false;
+                        if (upc is not null && p.Upc is null) { upcTo[p.Id] = upc; upcNew = true; upcFilled++; }
+                        else if (upc is not null && !string.Equals(p.Upc!.Trim(), upc, StringComparison.Ordinal)) { upcDiffers++; message = $"UPC in the file ({upc}) differs from the part's UPC ({p.Upc}); the part's UPC is left as it is."; }
+                        if (!isNew && !upcNew && before.SequenceEqual(PartAssemblyFields.Names.Select(n => PartAssemblyFields.Get(a, n)))) { outcome = "same"; same++; }
                         else
                         {
                             outcome = isNew ? "add" : "update"; changed++;
@@ -125,17 +131,19 @@ public static class AssemblyEndpoints
                             else if (!isNew && PartAssemblyFields.Empty(a)) db.PartAssemblies.Remove(a);
                         }
                     }
-                    rows.Add(new { row = i + 1, partId = p!.Id, p.PartNumber, outcome, message, values = vals.ToDictionary(k => char.ToLowerInvariant(k.Key[0]) + k.Key[1..], k => k.Value) });
+                    rows.Add(new { row = i + 1, partId = p!.Id, p.PartNumber, upc, outcome, message, values = vals.ToDictionary(k => char.ToLowerInvariant(k.Key[0]) + k.Key[1..], k => k.Value) });
                 }
             }
             if (confirm && changed > 0)
             {
+                foreach (var part in await db.Parts.Where(x => upcTo.Keys.Contains(x.Id)).ToListAsync(ct))
+                    if (part.Upc is null) { part.Upc = upcTo[part.Id]; part.UpdatedAt = DateTime.UtcNow; part.UpdatedByName = me; }
                 await db.SaveChangesAsync(ct);
                 await audit.RecordAsync("edit", "product-line", lineId.ToString(), $"Filled assembly components for {changed} parts in {line.Name} from {file.FileName}");
             }
             return Results.Ok(new
             {
-                saved = confirm && changed > 0, changed, same, rowsWithoutPart = noPart,
+                saved = confirm && changed > 0, changed, same, rowsWithoutPart = noPart, upcFilled, upcDiffers,
                 missing = PartAssemblyFields.All.Where(f => !cols.ContainsKey(f.Name)).Select(f => f.Header), rows,
             });
         }).RequireAny(Permissions.PartsEdit);
