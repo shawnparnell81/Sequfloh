@@ -129,23 +129,35 @@ function DrawingImport({ items, lines, onClose, onSaved }: { items: Picked[]; li
   const set = (i: number, patch: Partial<Row>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const chosen = rows.filter((r) => r.include);
 
+  const [sent, setSent] = useState(0);
+  // A big folder goes up a few files at a time, so one slow or failed upload doesn't lose the rest. What was saved stays saved.
   const send = async () => {
-    setBusy(true);
+    setBusy(true); setError(""); setSent(0);
+    const all: Result[] = [];
     try {
-      const form = new FormData();
-      form.append("status", status);
-      if (lineId) form.append("lineId", lineId);
-      for (const r of chosen) { form.append("files", r.item.file, r.item.file.name); form.append("numbers", r.number); form.append("revisions", r.revision); }
-      const res = await upload<{ added: number; results: Result[] }>("/api/eng/drawings/import", form);
-      setResults(res.results);
-      onSaved();
-    } catch (e) { setError((e as Error).message); }
+      for (let i = 0; i < chosen.length;) {
+        const form = new FormData();
+        form.append("status", status);
+        if (lineId) form.append("lineId", lineId);
+        let bytes = 0, n = 0;
+        for (; i < chosen.length && n < 25 && (n === 0 || bytes + chosen[i].item.file.size <= 40 * 1024 * 1024); i++, n++) {
+          const r = chosen[i];
+          form.append("files", r.item.file, r.item.file.name); form.append("numbers", r.number); form.append("revisions", r.revision);
+          bytes += r.item.file.size;
+        }
+        const res = await upload<{ added: number; results: Result[] }>("/api/eng/drawings/import", form);
+        all.push(...res.results);
+        setSent(i);
+      }
+    } catch (e) { setError(`${(e as Error).message}${all.length ? ` (${all.filter((r) => r.outcome === "created").length} drawings were saved before this; run the import again for the rest — saved numbers are reported as taken)` : ""}`); }
+    if (all.length) { setResults(all); onSaved(); }
     setBusy(false);
   };
 
   if (results) {
     return (
       <Modal title={`${results.filter((r) => r.outcome === "created").length} of ${results.length} drawings added`} onClose={onClose} wide>
+        {error && <div className="error">{error}</div>}
         <ul className="results-list">{results.map((r, i) => (
           <li key={i} className={`r-${r.outcome === "created" ? "created" : r.outcome === "conflict" ? "conflict" : "invalid"}`}>
             <span className="r-tag">{r.outcome === "created" ? "Added" : r.outcome === "conflict" ? "Number taken" : "Not added"}</span>
@@ -156,7 +168,7 @@ function DrawingImport({ items, lines, onClose, onSaved }: { items: Picked[]; li
   }
   return (
     <Modal title={`Import ${items.length} drawing ${items.length === 1 ? "file" : "files"}`} onClose={onClose} wide
-      actions={<button className="rb primary" disabled={busy || !status || chosen.length === 0 || chosen.some((r) => !r.number.trim())} onClick={send}>{busy ? "Saving…" : `Add ${chosen.length} drawings`}</button>}>
+      actions={<button className="rb primary" disabled={busy || !status || chosen.length === 0 || chosen.some((r) => !r.number.trim())} onClick={send}>{busy ? `Saving… ${sent} of ${chosen.length}` : `Add ${chosen.length} drawings`}</button>}>
       {error && <div className="error">{error}</div>}
       <p className="muted">Each drawing number starts as the file name without its extension. Check it and change it if needed. Type the revision if you know it; it is never taken from the file name. Files are kept exactly as they are.</p>
       <div className="fields row">
