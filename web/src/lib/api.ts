@@ -26,3 +26,24 @@ export type PermissionDef = { key: string; group: string; label: string; descrip
 export type AuditRec = { id: number; at: string; userName: string | null; action: string; entityType: string; entityId: string; summary: string };
 export type SearchHit = { kind: string; title: string; detail: string; path: string; exact: boolean };
 export type AppConfig = { appName: string; documentServer: { configured: boolean }; assistant: { enabled: boolean; dailyLimit: number } };
+
+/** Sends a form (files) with the same write header; the browser sets the multipart boundary. */
+export async function upload<T = unknown>(path: string, form: FormData): Promise<T> {
+  const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "X-Torqd": "1" }, body: form });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : undefined;
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Upload failed (${res.status}).`);
+  return data as T;
+}
+
+export type Crumb = { id: string; name: string };
+export type FolderRow = { id: string; name: string; updatedAt: string; items: number };
+export type FileRec = {
+  id: string; folderId: string | null; name: string; contentType: string; size: number; version: number;
+  checkedOutById: string | null; checkedOutByName: string | null; checkedOutAt: string | null;
+  createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null; extension: string; inline: boolean;
+};
+export type Browse = { folder: { id: string; name: string; parentId: string | null } | null; breadcrumb: Crumb[]; folders: FolderRow[]; files: FileRec[] };
+export type UploadResult = { path: string; outcome: "created" | "versioned" | "conflict" | "locked" | "invalid"; fileId?: string; message?: string };
+export type VersionRec = { number: number; size: number; uploadedAt: string; uploadedByName: string | null; note: string | null; sha256: string };
+export type FolderPath = { id: string; path: string };

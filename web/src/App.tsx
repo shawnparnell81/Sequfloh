@@ -12,6 +12,9 @@ import { UserRecord } from "./pages/admin/UserRecord";
 import { Roles } from "./pages/admin/Roles";
 import { RoleRecord } from "./pages/admin/RoleRecord";
 import { Audit } from "./pages/admin/Audit";
+import { Explorer } from "./pages/files/Explorer";
+import { FileRecord } from "./pages/files/FileRecord";
+import { Editor } from "./pages/files/Editor";
 
 export function App() {
   const { state, can } = useAuth();
@@ -23,7 +26,11 @@ export function App() {
     <TabsProvider>
       <Shell>
         <Routes>
-          {stations.map((s) => <Route key={s.path} path={s.path} element={<Station station={s} />} />)}
+          {stations.filter((s) => s.phase).map((s) => <Route key={s.path} path={s.path} element={<Station station={s} />} />)}
+          {can("files.view") && <Route path="/files" element={<Explorer />} />}
+          {can("files.view") && <Route path="/files/folder/:id" element={<Explorer />} />}
+          {can("files.view") && <Route path="/files/file/:id" element={<FileRecord />} />}
+          {can("files.view") && <Route path="/files/file/:id/edit" element={<Editor />} />}
           <Route path="/admin" element={<AdminHome />} />
           {(can("users.view") || can("users.manage")) && <Route path="/admin/users" element={<Users />} />}
           {(can("users.view") || can("users.manage")) && <Route path="/admin/users/:id" element={<UserRecord />} />}

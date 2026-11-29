@@ -14,6 +14,18 @@ services:
         sync: false   # ONLYOFFICE on the Oracle Always Free server, once it exists
       - key: DocumentServer__JwtSecret
         sync: false
+      - key: DocumentServer__AppUrl
+        sync: false   # this app's public address, so the document server can reach it
+      - key: Storage__Provider
+        value: S3     # the free service's disk is wiped on every deploy, so files live in R2
+      - key: Storage__ServiceUrl
+        sync: false   # https://<account>.r2.cloudflarestorage.com
+      - key: Storage__Bucket
+        sync: false
+      - key: Storage__AccessKeyId
+        sync: false
+      - key: Storage__SecretAccessKey
+        sync: false
       - key: Assistant__ApiKey
         sync: false   # Ask stays off until this is set
       - key: Assistant__DailyLimit
