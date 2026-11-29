@@ -1,33 +1,63 @@
 import { useEffect, useState } from "react";
 import { upload } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
 import { Modal } from "../../components/Modal";
 
-type Row = { row: number; partNumber: string; description: string; drawingNumber: string; customer: string; outcome: "add" | "skip" | "invalid"; message: string };
-type Result = { saved: boolean; added: number; headers: Record<string, string>; missing: string[]; rows: Row[] };
+type Row = { tab: string | null; line: string; row: number; partNumber: string; description: string; drawingNumber: string; upc: string; customer: string; outcome: "add" | "skip" | "invalid"; message: string };
+type Tab = { tab: string; line: string | null; isNew: boolean; skipped: string | null; add?: number; skip?: number; invalid?: number; headers?: Record<string, string>; missing?: string[]; unused?: string[] };
+type Result = { saved: boolean; added: number; headers: Record<string, string> | null; missing: string[] | null; unused: string[] | null; allTabs: boolean; tabs: Tab[]; newLines: string[]; rows: Row[] };
 
-/** Preview a parts file, then import. Importing never links drawings; that's the Link drawings button. */
-export function PartsImport({ file, lineId, lineName, onClose, onSaved }: { file: File; lineId: string; lineName: string; onClose: () => void; onSaved: () => void }) {
+/** How many rows the preview lists; every row that won't be added is always listed. */
+const SHOW_ADDS = 300;
+
+/**
+ * Preview a parts file, then import. One line: the file goes into the line picked. Every tab: each tab of the workbook goes into the product line
+ * with the same name, as QualGuard IQ did. Importing never links drawings; that's the Link drawings button.
+ */
+export function PartsImport({ file, lineId, lineName, onClose, onSaved }: { file: File; lineId: string | null; lineName: string | null; onClose: () => void; onSaved: () => void }) {
+  const { can } = useAuth();
+  const workbook = /\.xls[xm]$/i.test(file.name);
+  const [allTabs, setAllTabs] = useState(!lineId);
+  const [addLines, setAddLines] = useState(can("lines.manage"));
   const [res, setRes] = useState<Result | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const send = async (confirm: boolean) => {
-    setBusy(true);
+    setBusy(true); setError("");
     try {
       const form = new FormData();
-      form.append("file", file); form.append("lineId", lineId); form.append("confirm", confirm ? "true" : "false");
+      form.append("file", file); form.append("confirm", confirm ? "true" : "false");
+      if (lineId) form.append("lineId", lineId);
+      form.append("allTabs", allTabs ? "true" : "false"); form.append("addLines", allTabs && addLines ? "true" : "false");
       const r = await upload<Result>("/api/eng/parts/import", form);
       setRes(r);
       if (confirm) onSaved();
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setRes(null); setError((e as Error).message); }
     setBusy(false);
   };
-  useEffect(() => { send(false); }, []);
+  useEffect(() => { send(false); }, [allTabs, addLines]);
 
   const adds = res?.rows.filter((r) => r.outcome === "add").length ?? 0;
+  let shownAdds = 0;
+  const shown = res?.rows.filter((r) => r.outcome !== "add" || shownAdds++ < SHOW_ADDS) ?? [];
+  const where = allTabs ? "the product lines named after each tab" : lineName;
   return (
-    <Modal title={res?.saved ? `Imported ${res.added} parts into ${lineName}` : `Import ${file.name} into ${lineName}`} onClose={onClose} wide
+    <Modal title={res?.saved ? `Imported ${res.added} parts` : `Import ${file.name}`} onClose={onClose} wide
       actions={res && !res.saved && <button className="rb primary" disabled={busy || adds === 0} onClick={() => send(true)}>{busy ? "Importing…" : `Import ${adds} ${adds === 1 ? "part" : "parts"}`}</button>}>
       {error && <div className="error">{error}</div>}
+      {!res?.saved && (
+        <div className="fields row">
+          {workbook && lineId && (
+            <label className="check"><input type="checkbox" checked={allTabs} disabled={busy} onChange={(e) => setAllTabs(e.target.checked)} />
+              Import every tab <small>each tab goes into the product line with the same name</small></label>
+          )}
+          {!allTabs && <p className="muted">Into <b>{lineName}</b>. Only the first sheet is read.</p>}
+          {allTabs && can("lines.manage") && (
+            <label className="check"><input type="checkbox" checked={addLines} disabled={busy} onChange={(e) => setAddLines(e.target.checked)} />
+              Add the missing product lines <small>a tab with no line of its name becomes a new line, named exactly as the tab</small></label>
+          )}
+        </div>
+      )}
       {busy && !res && <div className="busy">Reading the file…</div>}
       {res && (
         <>
@@ -36,18 +66,31 @@ export function PartsImport({ file, lineId, lineName, onClose, onSaved }: { file
             <span className="t-warn"><b>{res.rows.filter((r) => r.outcome === "skip").length}</b> skipped</span>
             <span className="t-bad"><b>{res.rows.filter((r) => r.outcome === "invalid").length}</b> not usable</span>
           </div>
-          <p className="muted">Columns found: {Object.entries(res.headers).map(([k, v]) => <span key={k} className="chip">{v}</span>)}
-            {res.missing.includes("Drawing number") && <b className="flag"> No Drawing number column, so Link drawings will have nothing to match for these parts.</b>}
-          </p>
-          <p className="muted">Values are saved exactly as written. Existing parts are never overwritten. No drawings are linked by importing.</p>
+          {res.allTabs ? (
+            <ul className="results-list">{res.tabs.map((t) => (
+              <li key={t.tab} className={t.skipped ? "r-invalid" : "r-created"}>
+                <span className="r-tag">{t.skipped ? "Skipped" : t.isNew ? (res.saved ? "New line added" : "New line") : "Line"}</span>
+                <span className="b">{t.tab.trim() || "(no name)"}</span>{t.line && t.line !== t.tab.trim() && <span>→ {t.line}</span>}
+                {t.skipped ? <span className="r-msg">{t.skipped}</span> : <span className="r-msg">{t.add} to add · {t.skip} skipped · {t.invalid} not usable
+                  {t.headers && <> · columns: {Object.values(t.headers).join(", ")}</>}{t.unused && t.unused.length > 0 && <> · <b>not imported:</b> {t.unused.join(", ")}</>}</span>}
+              </li>))}</ul>
+          ) : res.headers && (
+            <p className="muted">Columns found: {Object.entries(res.headers).map(([k, v]) => <span key={k} className="chip">{v}</span>)}
+              {res.unused && res.unused.length > 0 && <> · <b>Not imported:</b> {res.unused.join(", ")}</>}
+              {res.missing?.includes("Drawing number") && <b className="flag"> No Drawing number column, so Link drawings will have nothing to match for these parts.</b>}
+            </p>
+          )}
+          <p className="muted">Into {where}. Values are saved exactly as written; blanks stay blank. Existing parts are never overwritten. No drawings are linked by importing.
+            {adds > SHOW_ADDS && ` The first ${SHOW_ADDS} parts to add are listed below, with every row that won't be added.`}</p>
           <div className="sheet-scroll short">
             <table className="sheet">
-              <thead><tr><th>Row</th><th>Result</th><th>Part number</th><th>Description</th><th>Drawing number</th><th>Customer</th><th>Note</th></tr></thead>
+              <thead><tr>{res.allTabs && <th>Tab</th>}<th>Row</th><th>Result</th><th>Part number</th><th>Description</th><th>Drawing number</th><th>UPC</th><th>Customer</th><th>Note</th></tr></thead>
               <tbody>
-                {res.rows.map((r) => (
-                  <tr key={r.row} className={`o-${r.outcome}`}>
+                {shown.map((r) => (
+                  <tr key={`${r.tab}-${r.row}`} className={`o-${r.outcome}`}>
+                    {res.allTabs && <td>{r.tab}</td>}
                     <th>{r.row}</th><td><span className={`otag o-${r.outcome}`}>{r.outcome === "add" ? (res.saved ? "Added" : "Add") : r.outcome === "skip" ? "Skip" : "Not usable"}</span></td>
-                    <td>{r.partNumber}</td><td>{r.description}</td><td>{r.drawingNumber}</td><td>{r.customer}</td><td className="note">{r.message}</td>
+                    <td>{r.partNumber}</td><td>{r.description}</td><td>{r.drawingNumber}</td><td className="mono">{r.upc}</td><td>{r.customer}</td><td className="note">{r.message}</td>
                   </tr>
                 ))}
               </tbody>

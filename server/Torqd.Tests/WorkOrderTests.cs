@@ -51,8 +51,10 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
 
         var a = await Create(c, Wo(t, "Test order one", parts: [new { partNumber = "TEST-P1", description = "Test", quantity = 2, notes = (string?)null }]));
         var b = await Create(c, Wo(t, "Test order two"));
-        Assert.Equal("TR-0041", a.GetProperty("number").GetString());
-        Assert.Equal("TR-0042", b.GetProperty("number").GetString());
+        // Numbered as QualGuard IQ numbers them: prefix-year-part number; these have no part, so prefix-year, then -2.
+        var year = Torqd.Api.Work.WorkOrderEndpoints.NumberBase("TR", null, DateTime.UtcNow);
+        Assert.Equal(year, a.GetProperty("number").GetString());
+        Assert.Equal(year + "-2", b.GetProperty("number").GetString());
 
         var board = await Json(await c.GetAsync("/api/wo/board"));
         Assert.Equal(2, board.GetProperty("counts").GetProperty("unclaimed").GetInt32());
@@ -64,7 +66,7 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         // A type with orders can't be deleted, only turned off.
         Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/api/wo-types/{t}")).StatusCode);
         // The scanner finds an order by its exact number.
-        var hits = await Json(await c.GetAsync("/api/search?q=TR-0042"));
+        var hits = await Json(await c.GetAsync($"/api/search?q={year}-2"));
         Assert.True(hits[0].GetProperty("exact").GetBoolean());
         Assert.Equal("wo", hits[0].GetProperty("kind").GetString());
     }
@@ -127,7 +129,11 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         // The filled copy is also saved alongside its blank in the Forms library.
         var alongside = await Json(await c.GetAsync($"/api/forms/filled?templateId={blankId}"));
         Assert.Equal(1, alongside.GetArrayLength());
-        Assert.Equal("TF-0001", alongside[0].GetProperty("workOrderNumber").GetString());
+        var faiNumber = Torqd.Api.Work.WorkOrderEndpoints.NumberBase("TF", "TEST-100", DateTime.UtcNow);
+        Assert.EndsWith("-TEST-100", faiNumber);
+        Assert.Equal(faiNumber, alongside[0].GetProperty("workOrderNumber").GetString());
+        // a second order of the same type for the same part that year gets -2
+        Assert.Equal(faiNumber + "-2", (await Json(await c.PostAsync($"/api/wo/{w1}/duplicate", null))).GetProperty("number").GetString());
         Assert.Equal("Test Blank Form.csv", (await Json(await c.GetAsync($"/api/wo-files/{copyId}"))).GetProperty("file").GetProperty("name").GetString());
 
         // Order files live on the order, not in the File Explorer.

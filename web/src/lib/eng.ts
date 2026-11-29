@@ -12,6 +12,8 @@ export type PartDetail = Omit<PartRow, "drawing" | "drawings"> & {
   drawing: LinkedDrawing | null;
   drawings?: LinkedDrawing[];
   assembly?: PartAssembly | null;
+  /** The part's other numbers from the parts file (OR #, NAPA, LINYI PN ...), exactly as written. */
+  numbers?: { key: string; label: string; value: string }[];
 };
 /** Component and cross part numbers of a CSA assembly, exactly as written. */
 export type AssemblyValues = Record<(typeof assemblyFields)[number][0], string | null>;

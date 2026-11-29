@@ -190,8 +190,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
         b.Entity<WorkOrder>(e =>
         {
             e.ToTable("work_orders");
-            e.Property(x => x.Number).HasMaxLength(60);
-            e.Property(x => x.NumberKey).HasMaxLength(60);
+            e.Property(x => x.Number).HasMaxLength(200);
+            e.Property(x => x.NumberKey).HasMaxLength(200);
             e.Property(x => x.Title).HasMaxLength(300);
             e.Property(x => x.Status).HasMaxLength(20);
             e.Property(x => x.Customer).HasMaxLength(200);
@@ -507,6 +507,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
             e.Property(x => x.Customer).HasMaxLength(200);
             e.Property(x => x.Notes).HasMaxLength(2000);
+            e.Property(x => x.Attributes).HasMaxLength(8000);
             e.Property(x => x.Upc).HasMaxLength(14);
             e.HasIndex(x => x.PartKey).IsUnique();
             e.HasIndex(x => x.SourceId).IsUnique();

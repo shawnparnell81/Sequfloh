@@ -28,6 +28,9 @@ public class Part
     /// <summary>The part's UPC exactly as the company has it. Never made up; blank stays blank.</summary>
     public string? Upc { get; set; }
     public string? Notes { get; set; }
+    /// <summary>The part's other numbers and details from the parts file (OR #, NAPA, Nissan VA, LINYI PN, Key Application ...), as JSON keyed by
+    /// <see cref="PartNumbers"/>. Kept exactly as written; blanks are not stored.</summary>
+    public string? Attributes { get; set; }
     /// <summary>Id of the record this came from in a data import, so the import can be run again without doubling anything.</summary>
     public Guid? SourceId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

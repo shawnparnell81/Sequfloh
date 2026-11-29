@@ -139,7 +139,7 @@ public static class EngineeringEndpoints
             {
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
                 parts = parts.Where(p => EF.Functions.ILike(p.PartNumber, like, "\\") || EF.Functions.ILike(p.Description ?? "", like, "\\")
-                    || EF.Functions.ILike(p.DrawingNumber ?? "", like, "\\") || EF.Functions.ILike(p.Customer ?? "", like, "\\") || EF.Functions.ILike(p.Upc ?? "", like, "\\"));
+                    || EF.Functions.ILike(p.DrawingNumber ?? "", like, "\\") || EF.Functions.ILike(p.Customer ?? "", like, "\\") || EF.Functions.ILike(p.Upc ?? "", like, "\\") || EF.Functions.ILike(p.Attributes ?? "", like, "\\"));
             }
             var since = DateTime.UtcNow.AddDays(-7);
             var counts = new
@@ -196,7 +196,7 @@ public static class EngineeringEndpoints
             return Results.Ok(new
             {
                 p.Id, p.ProductLineId, lineName = line.Name, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Upc, p.Notes,
-                p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName, drawing = drawings.FirstOrDefault(), drawings,
+                numbers = PartNumbers.View(p.Attributes), p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName, drawing = drawings.FirstOrDefault(), drawings,
                 assembly = await AssemblyEndpoints.ForPart(db, p.Id, line.Name),
             });
         }).RequireAny(Permissions.EngView);
@@ -245,60 +245,111 @@ public static class EngineeringEndpoints
             return Results.Ok(new { deleted = n });
         }).RequireAny(Permissions.PartsDelete);
 
-        // ---------- Import a parts file into a line: preview first, save only when confirmed ----------
+        // ---------- Import a parts file: preview first, save only when confirmed ----------
+        // One line: the file's first sheet goes into the picked line. Every tab: each tab goes into the product line with the same name
+        // (spaces and case ignored), as QualGuard IQ did; a tab with no such line is added as a new line only when addLines is on, otherwise skipped.
         g.MapPost("/parts/import", async (HttpRequest request, TorqdDb db, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
             if (!request.HasFormContentType) return Validate.Problem("Send the parts file as a form upload.");
             var form = await request.ReadFormAsync(ct);
             var file = form.Files.GetFile("file");
             if (file is null) return Validate.Problem("Choose an Excel or CSV file.");
-            if (!Guid.TryParse(form["lineId"], out var lineId) || !await db.ProductLines.AnyAsync(l => l.Id == lineId, ct)) return Validate.Problem("Pick the product line to import into.");
+            var allTabs = form["allTabs"] == "true";
+            var addLines = form["addLines"] == "true";
             var confirm = form["confirm"] == "true";
-            PartsImport.Table table;
-            try { await using var s = file.OpenReadStream(); var ms = new MemoryStream(); await s.CopyToAsync(ms, ct); ms.Position = 0; table = PartsImport.Read(ms, file.FileName); }
+            Guid? pickedLine = Guid.TryParse(form["lineId"], out var lid) ? lid : null;
+            if (!allTabs && (pickedLine is null || !await db.ProductLines.AnyAsync(l => l.Id == pickedLine, ct))) return Validate.Problem("Pick the product line to import into.");
+            if (addLines && !await current.HasAsync(Permissions.LinesManage)) return Validate.Problem("Adding product lines needs the Manage product lines permission. Ask an Admin, or untick Add the missing product lines.", 403);
+            List<PartsImport.Sheet> sheets;
+            try { await using var s = file.OpenReadStream(); var ms = new MemoryStream(); await s.CopyToAsync(ms, ct); ms.Position = 0; sheets = PartsImport.ReadSheets(ms, file.FileName, allTabs); }
             catch (InvalidDataException e) { return Validate.Problem(e.Message); }
             catch { return Validate.Problem("That file couldn't be read. Save it as .xlsx or .csv and try again."); }
-            var (headerRow, cols, headers) = PartsImport.Detect(table);
-            if (headerRow < 0) return Validate.Problem("No Part number column was found in the first 10 rows.");
 
             var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+            var byKey = lines.GroupBy(l => PartsImport.LineKey(l.Value)).ToDictionary(g => g.Key, g => g.First().Key);
             var existing = await db.Parts.AsNoTracking().Select(p => new { p.PartKey, p.ProductLineId }).ToDictionaryAsync(p => p.PartKey, p => p.ProductLineId, ct);
-            string Cell(List<string> r, string key) => cols.TryGetValue(key, out var c) && c < r.Count ? r[c].Trim() : "";
+            var me = (await current.GetAsync())?.DisplayName;
             var seen = new HashSet<string>();
             var rows = new List<object>();
+            var tabs = new List<object>();
             var toAdd = new List<Part>();
-            var me = (await current.GetAsync())?.DisplayName;
-            for (var i = headerRow + 1; i < table.Rows.Count && rows.Count < PartsImport.MaxRows; i++)
+            var newLines = new Dictionary<string, ProductLine>();
+            Dictionary<string, string>? firstHeaders = null; List<string>? firstMissing = null; List<string>? firstUnused = null;
+            var total = 0;
+            foreach (var sheet in sheets)
             {
-                var r = table.Rows[i];
-                if (r.All(string.IsNullOrWhiteSpace)) continue;
-                var pn = Cell(r, "partNumber");
-                var row = new { row = i + 1, partNumber = pn, description = Cell(r, "description"), drawingNumber = Cell(r, "drawingNumber"), customer = Cell(r, "customer"), notes = Cell(r, "notes") };
-                string outcome = "add", message = "";
-                var key = pn.ToLowerInvariant();
-                if (pn.Length == 0) { outcome = "invalid"; message = "No part number."; }
-                else if (pn.Length > 100 || row.description.Length > 500 || row.drawingNumber.Length > 100 || row.customer.Length > 200 || row.notes.Length > 2000) { outcome = "invalid"; message = "A value is too long."; }
-                else if (existing.TryGetValue(key, out var inLine)) { outcome = "skip"; message = $"Already in the Part Master ({lines.GetValueOrDefault(inLine)}). Left as it is."; }
-                else if (!seen.Add(key)) { outcome = "skip"; message = "Listed more than once in this file. The first row is used."; }
-                rows.Add(new { row.row, row.partNumber, row.description, row.drawingNumber, row.customer, outcome, message });
-                if (outcome == "add")
-                    toAdd.Add(new Part
+                // the product line this sheet goes into
+                Guid lineId; string lineName; var isNew = false;
+                if (!allTabs) { lineId = pickedLine!.Value; lineName = lines[lineId]; }
+                else
+                {
+                    var key = PartsImport.LineKey(sheet.Name);
+                    if (key.Length == 0) { tabs.Add(new { tab = sheet.Name, line = (string?)null, isNew = false, skipped = "The tab has no name to match a product line." }); continue; }
+                    if (byKey.TryGetValue(key, out var found)) { lineId = found; lineName = lines[found]; }
+                    else if (newLines.TryGetValue(key, out var made)) { lineId = made.Id; lineName = made.Name; isNew = true; }
+                    else if (addLines)
                     {
-                        ProductLineId = lineId, PartNumber = pn, PartKey = key, Description = Clean(row.description), DrawingNumber = Clean(row.drawingNumber),
-                        Customer = Clean(row.customer), Notes = Clean(row.notes), CreatedByName = me, UpdatedByName = me,
-                    });
+                        var name = string.Join(' ', sheet.Name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                        if (name.Length > 120) { tabs.Add(new { tab = sheet.Name, line = (string?)null, isNew = false, skipped = "The tab name is too long for a product line name." }); continue; }
+                        var nl = new ProductLine { Name = name, NameKey = name.ToLowerInvariant() };
+                        newLines[key] = nl; lineId = nl.Id; lineName = name; isNew = true;
+                    }
+                    else { tabs.Add(new { tab = sheet.Name, line = (string?)null, isNew = false, skipped = $"No product line is named {sheet.Name.Trim()}. Tick Add the missing product lines, or add it in Product lines first." }); continue; }
+                }
+                var table = sheet.Table;
+                var (headerRow, cols, headers) = PartsImport.Detect(table, PartsImport.IsCsa(lineName));
+                var missing = PartsImport.Fields.Where(f => !f.Key.StartsWith("n:") && !cols.ContainsKey(f.Key)).Select(f => f.Label).ToList();
+                var unused = PartsImport.Unused(table, headerRow, cols);
+                if (!allTabs && headerRow < 0) return Validate.Problem("No Part number column was found in the first 10 rows.");
+                if (headerRow < 0) { tabs.Add(new { tab = sheet.Name, line = lineName, isNew, skipped = "No Part number column was found in the first 10 rows." }); if (isNew) newLines.Remove(PartsImport.LineKey(sheet.Name)); continue; }
+                firstHeaders ??= headers; firstMissing ??= missing; firstUnused ??= unused;
+                string Cell(List<string> r, string key) => cols.TryGetValue(key, out var c) && c < r.Count ? r[c].Trim() : "";
+                int add = 0, skip = 0, bad = 0;
+                for (var i = headerRow + 1; i < table.Rows.Count && total < (allTabs ? PartsImport.MaxRowsAllTabs : PartsImport.MaxRows); i++)
+                {
+                    var r = table.Rows[i];
+                    if (r.All(string.IsNullOrWhiteSpace)) continue;
+                    total++;
+                    var pn = Cell(r, "partNumber");
+                    var upc = Cell(r, "upc"); if (PartsImport.IsBlank(upc)) upc = "";
+                    var numbers = PartNumbers.All.ToDictionary(a => a.Key, a => Cell(r, "n:" + a.Key));
+                    var row = new { row = i + 1, partNumber = pn, description = Cell(r, "description"), drawingNumber = Cell(r, "drawingNumber"), upc, customer = Cell(r, "customer"), notes = Cell(r, "notes") };
+                    string outcome = "add", message = "";
+                    var key = pn.ToLowerInvariant();
+                    if (PartsImport.IsBlank(pn)) { outcome = "invalid"; message = pn.Length == 0 ? "No part number." : $"\"{pn}\" is not a part number."; }
+                    else if (pn.Length > 100 || row.description.Length > 500 || row.drawingNumber.Length > 100 || row.customer.Length > 200 || row.notes.Length > 2000 || upc.Length > 14
+                        || numbers.Values.Any(v => v.Length > PartNumbers.MaxLength)) { outcome = "invalid"; message = upc.Length > 14 ? $"UPC \"{upc}\" is longer than 14 characters, so the row isn't imported. Correct or clear the UPC cell and import again." : "A value is too long."; }
+                    else if (existing.TryGetValue(key, out var inLine)) { outcome = "skip"; message = $"Already in the Part Master ({lines.GetValueOrDefault(inLine)}). Left as it is."; }
+                    else if (!seen.Add(key)) { outcome = "skip"; message = "Listed more than once in this file. The first row is used."; }
+                    if (outcome == "add") add++; else if (outcome == "skip") skip++; else bad++;
+                    rows.Add(new { tab = allTabs ? sheet.Name : null, line = lineName, row.row, row.partNumber, row.description, row.drawingNumber, row.upc, row.customer, outcome, message });
+                    if (outcome == "add")
+                        toAdd.Add(new Part
+                        {
+                            ProductLineId = lineId, PartNumber = pn, PartKey = key, Description = Clean(row.description), DrawingNumber = Clean(row.drawingNumber),
+                            Upc = Clean(upc), Customer = Clean(row.customer), Notes = Clean(row.notes), Attributes = PartNumbers.Write(numbers), CreatedByName = me, UpdatedByName = me,
+                        });
+                }
+                tabs.Add(new { tab = sheet.Name, line = lineName, isNew, skipped = (string?)null, add, skip, invalid = bad, headers, missing, unused });
             }
+            if (allTabs && firstHeaders is null) return Validate.Problem(tabs.Count == 0 ? "No tab of the workbook has rows." : "No tab could be imported. See the reasons listed.", 400);
+            // a new line that ends up with no parts to add is not made
+            var usedLines = toAdd.Select(p => p.ProductLineId).ToHashSet();
+            var linesToAdd = newLines.Values.Where(l => usedLines.Contains(l.Id)).ToList();
             if (confirm && toAdd.Count > 0)
             {
+                var order = await db.ProductLines.Select(l => (int?)l.SortOrder).MaxAsync(ct) ?? 0;
+                foreach (var l in linesToAdd) { l.SortOrder = ++order; db.ProductLines.Add(l); }
                 db.Parts.AddRange(toAdd);
                 await db.SaveChangesAsync(ct);
-                await audit.RecordAsync("create", "product-line", lineId.ToString(), $"Imported {toAdd.Count} parts into {lines[lineId]} from {file.FileName}");
+                foreach (var l in linesToAdd) await audit.RecordAsync("create", "product-line", l.Id.ToString(), $"Added product line {l.Name} from the tab in {file.FileName}");
+                foreach (var g2 in toAdd.GroupBy(p => p.ProductLineId))
+                    await audit.RecordAsync("create", "product-line", g2.Key.ToString(), $"Imported {g2.Count()} parts into {lines.GetValueOrDefault(g2.Key) ?? linesToAdd.First(l => l.Id == g2.Key).Name} from {file.FileName}");
             }
             return Results.Ok(new
             {
-                saved = confirm, added = toAdd.Count, headers,
-                missing = PartsImport.Fields.Where(f => !cols.ContainsKey(f.Key)).Select(f => f.Label),
-                rows,
+                saved = confirm, added = toAdd.Count, headers = firstHeaders, missing = firstMissing, unused = firstUnused, allTabs, tabs,
+                newLines = linesToAdd.Select(l => l.Name), rows,
             });
         }).RequireAny(Permissions.PartsEdit);
 
@@ -307,7 +358,7 @@ public static class EngineeringEndpoints
             var line = await db.ProductLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == lineId);
             if (line is null) return Results.NotFound();
             var parts = await db.Parts.AsNoTracking().Where(p => p.ProductLineId == lineId).OrderBy(p => p.PartKey)
-                .Select(p => new { p.Id, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Upc, p.Notes }).ToListAsync();
+                .Select(p => new { p.Id, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Upc, p.Notes, p.Attributes }).ToListAsync();
             var linkedNumbers = (await (from k in db.PartDrawingLinks.AsNoTracking()
                                         join p in db.Parts.AsNoTracking() on k.PartId equals p.Id
                                         join d in db.Drawings.AsNoTracking() on k.DrawingId equals d.Id
@@ -315,8 +366,12 @@ public static class EngineeringEndpoints
                                         orderby d.NumberKey
                                         select new { k.PartId, d.DrawingNumber }).ToListAsync())
                 .GroupBy(x => x.PartId).ToDictionary(x => x.Key, x => string.Join("; ", x.Select(y => y.DrawingNumber)));
-            string[] head = ["Part number", "Description", "Drawing number", "Customer", "UPC", "Notes", "Linked drawing"];
-            var data = parts.Select(r => new[] { r.PartNumber, r.Description ?? "", r.DrawingNumber ?? "", r.Customer ?? "", r.Upc ?? "", r.Notes ?? "", linkedNumbers.GetValueOrDefault(r.Id) ?? "" }).ToList();
+            // the part's other numbers (OR #, LINYI PN ...) get a column each when any part in the line has one
+            var nums = parts.ToDictionary(r => r.Id, r => PartNumbers.Read(r.Attributes));
+            var numCols = PartNumbers.All.Where(a => nums.Values.Any(v => v.ContainsKey(a.Key))).ToList();
+            string[] head = ["Part number", "Description", "Drawing number", "Customer", "UPC", .. numCols.Select(a => a.Label), "Notes", "Linked drawing"];
+            var data = parts.Select(r => (string[])[r.PartNumber, r.Description ?? "", r.DrawingNumber ?? "", r.Customer ?? "", r.Upc ?? "",
+                .. numCols.Select(a => nums[r.Id].GetValueOrDefault(a.Key) ?? ""), r.Notes ?? "", linkedNumbers.GetValueOrDefault(r.Id) ?? ""]).ToList();
             // The download is named after the product line exactly as written; characters Windows can't store become a space.
             var baseName = new string(line.Name.Select(c => "\\/:*?\"<>|".Contains(c) ? ' ' : c).ToArray()).Trim();
             if (format == "xlsx")

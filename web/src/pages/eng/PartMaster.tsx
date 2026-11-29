@@ -100,7 +100,9 @@ export function PartMaster() {
       {error && <div className="error">{error}</div>}
       {lines && lines.length === 0 && (
         <div className="phase-note"><span className="phase-stamp">Start here</span>
-          <p>No product lines yet. {can("lines.manage") ? <Link to="/engineering/lines">Add a product line</Link> : "Ask an Admin to add product lines."} and then add or import parts into it.</p></div>
+          <p>No product lines yet. {can("lines.manage") ? <Link to="/engineering/lines">Add a product line</Link> : "Ask an Admin to add product lines."} and then add or import parts into it.</p>
+          {can("parts.edit") && <p><button className="btn primary" onClick={() => fileInput.current?.click()}>Import a Part Master workbook</button> <small className="muted">Each tab goes into the product line with the same name{can("lines.manage") ? "; missing lines are added after you check the preview" : ""}.</small>
+            <input ref={fileInput} type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setImportFile(f); e.target.value = ""; }} /></p>}</div>
       )}
       {lines && lines.length > 0 && (
         <div className="pm">
@@ -245,7 +247,7 @@ export function PartMaster() {
       )}
       {linking && line && <LinkByNumber title={`Link drawings · ${line.name}`} scope={{ productLineId: line.id }} onClose={() => setLinking(false)} onSaved={refresh} />}
       {asmFile && line && <AssemblyImport file={asmFile} lineId={line.id} lineName={line.name} onClose={() => setAsmFile(null)} onSaved={refresh} />}
-      {importFile && line && <PartsImport file={importFile} lineId={line.id} lineName={line.name} onClose={() => setImportFile(null)} onSaved={refresh} />}
+      {importFile && (line || lines?.length === 0) && <PartsImport file={importFile} lineId={line?.id ?? null} lineName={line?.name ?? null} onClose={() => setImportFile(null)} onSaved={refresh} />}
       {deleteAll !== null && line && (
         <Modal title={`Delete all ${line.parts} parts in ${line.name}?`} onClose={() => setDeleteAll(null)}
           actions={<button className="rb danger solid" disabled={deleteAll !== line.name}

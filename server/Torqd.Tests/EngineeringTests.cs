@@ -285,4 +285,82 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         Assert.Contains("Part number,Description,Drawing number", csv);
         Assert.Contains("TEST-SCAN-9,Test part,TEST-D1", csv);
     }
+
+    [Fact]
+    public async Task A_workbook_imports_tab_by_tab_into_lines_of_the_same_name_with_UPC_and_the_other_numbers()
+    {
+        var c = await app.SetupAdminAsync();
+        var csa = await Line(c, "CSA");
+        using var wb = new XLWorkbook();
+        var t1 = wb.AddWorksheet("CSA");
+        string[] h1 = ["Part Number", "UPC Code", "Drawing Number", "SENSEN #", "LINYI PN", "Application ", "Product"];
+        for (var i = 0; i < h1.Length; i++) t1.Cell(1, i + 1).Value = h1[i];
+        string[] r1 = ["TEST-CSA-1", "012345678905", "TEST-DWG-X", "TEST-SEN-1", "3.TY.BC.039", "Test application", "Strut"];
+        for (var i = 0; i < r1.Length; i++) t1.Cell(2, i + 1).SetValue(r1[i]);
+        t1.Cell(3, 1).Value = "/";
+        var t2 = wb.AddWorksheet(" Test  Pumps ");
+        string[] h2 = ["Part Number", "UPC Code", "Drawing Number", "SENSEN #", "OR #"];
+        for (var i = 0; i < h2.Length; i++) t2.Cell(1, i + 1).Value = h2[i];
+        string[] r2 = ["TEST-FP-1", "", "TEST-DWG-FP", "TEST-SEN-2", "/"];
+        for (var i = 0; i < r2.Length; i++) t2.Cell(2, i + 1).SetValue(r2[i]);
+        var hidden = wb.AddWorksheet("Test Hidden");
+        hidden.Cell(1, 1).Value = "Part Number"; hidden.Cell(2, 1).Value = "TEST-HIDDEN-1";
+        hidden.Visibility = XLWorksheetVisibility.Hidden;
+        var ms = new MemoryStream(); wb.SaveAs(ms);
+
+        async Task<JsonElement> Send(bool addLines, bool confirm)
+        {
+            var form = new MultipartFormDataContent
+            {
+                { new ByteArrayContent(ms.ToArray()), "file", "Test Part Master.xlsx" }, { new StringContent("true"), "allTabs" },
+                { new StringContent(addLines ? "true" : "false"), "addLines" }, { new StringContent(confirm ? "true" : "false"), "confirm" },
+            };
+            var r = await c.PostAsync("/api/eng/parts/import", form);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            return await Json(r);
+        }
+
+        // Without adding lines, the tab with no line of its name is skipped and said so.
+        var preview = await Send(false, false);
+        var tabs = preview.GetProperty("tabs").EnumerateArray().ToList();
+        Assert.Equal(2, tabs.Count); // the hidden tab isn't read
+        Assert.Equal("CSA", tabs[0].GetProperty("line").GetString());
+        Assert.Contains("Product", tabs[0].GetProperty("unused").EnumerateArray().Select(x => x.GetString()));
+        Assert.Contains("No product line", tabs[1].GetProperty("skipped").GetString());
+        var rows = preview.GetProperty("rows").EnumerateArray().ToList();
+        Assert.Equal("TEST-SEN-1", rows[0].GetProperty("drawingNumber").GetString()); // CSA: the SENSEN # is the drawing number
+        Assert.Equal("invalid", rows[1].GetProperty("outcome").GetString()); // "/" is not a part number
+
+        var saved = await Send(true, true);
+        Assert.Equal(2, saved.GetProperty("added").GetInt32());
+        Assert.Equal("Test Pumps", saved.GetProperty("newLines")[0].GetString());
+        var lines = await Json(await c.GetAsync("/api/eng/lines"));
+        var pumps = lines.EnumerateArray().First(l => l.GetProperty("name").GetString() == "Test Pumps").GetProperty("id").GetGuid();
+
+        var csaParts = await Json(await c.GetAsync($"/api/eng/parts?lineId={csa}"));
+        var p1 = await Json(await c.GetAsync($"/api/eng/parts/{csaParts.GetProperty("rows")[0].GetProperty("id").GetGuid()}"));
+        Assert.Equal("TEST-CSA-1", p1.GetProperty("partNumber").GetString());
+        Assert.Equal("012345678905", p1.GetProperty("upc").GetString());
+        Assert.Equal("TEST-SEN-1", p1.GetProperty("drawingNumber").GetString());
+        var nums = p1.GetProperty("numbers").EnumerateArray().ToDictionary(x => x.GetProperty("label").GetString()!, x => x.GetProperty("value").GetString());
+        Assert.Equal("3.TY.BC.039", nums["LINYI PN"]);
+        Assert.Equal("Test application", nums["Key Application"]);
+        Assert.Equal(0, (await Json(await c.GetAsync($"/api/eng/parts/{p1.GetProperty("id").GetGuid()}"))).GetProperty("drawings").GetArrayLength()); // nothing linked
+
+        // Other lines never use the SENSEN # as the drawing number; the OR # "/" is kept as written; a blank UPC stays blank.
+        var fpRows = await Json(await c.GetAsync($"/api/eng/parts?lineId={pumps}"));
+        var p2 = await Json(await c.GetAsync($"/api/eng/parts/{fpRows.GetProperty("rows")[0].GetProperty("id").GetGuid()}"));
+        Assert.Equal("TEST-DWG-FP", p2.GetProperty("drawingNumber").GetString());
+        Assert.Equal(JsonValueKind.Null, p2.GetProperty("upc").ValueKind);
+        Assert.Equal("/", p2.GetProperty("numbers")[0].GetProperty("value").GetString());
+
+        // The LINYI PN is found by search, and the export carries it.
+        Assert.Equal(1, (await Json(await c.GetAsync($"/api/eng/parts?lineId={csa}&q=3.TY.BC"))).GetProperty("rows").GetArrayLength());
+        var csv = await (await c.GetAsync($"/api/eng/parts/export?lineId={csa}")).Content.ReadAsStringAsync();
+        Assert.Contains("LINYI PN", csv);
+        Assert.Contains("3.TY.BC.039", csv);
+
+        // Importing again adds nothing: parts already in the Part Master are left as they are.
+        Assert.Equal(0, (await Send(true, true)).GetProperty("added").GetInt32());
+    }
 }

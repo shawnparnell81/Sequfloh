@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, Fragment } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -79,6 +79,7 @@ export function PartRecord() {
             <dt>Drawing number</dt><dd className="mono">{p.drawingNumber ?? "—"}</dd>
             <dt>Customer</dt><dd>{p.customer ?? "—"}</dd>
             <dt>UPC</dt><dd className="mono">{p.upc ?? "—"}</dd>
+            {p.numbers?.map((n) => <Fragment key={n.key}><dt>{n.label}</dt><dd className="mono">{n.value}</dd></Fragment>)}
             <dt>Notes</dt><dd className="pre">{p.notes ?? "—"}</dd>
             <dt>Added</dt><dd>{fmtDate(p.createdAt)}{p.createdByName && ` · ${p.createdByName}`}</dd>
             <dt>Last change</dt><dd>{fmtDate(p.updatedAt)}{p.updatedByName && ` · ${p.updatedByName}`}</dd>

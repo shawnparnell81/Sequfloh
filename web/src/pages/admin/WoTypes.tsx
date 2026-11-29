@@ -13,6 +13,8 @@ const empty: Edit = { id: null, name: "", prefix: "", kind: "standard", color: "
 const PLAN_TYPES = [["Repair", "repair"], ["Rework", "standard"], ["Validation", "standard"], ["Development", "standard"], ["FAI", "fai"], ["Inspection request", "standard"]] as const;
 
 /** Admin: work order types (name, prefix, next number, kind, color, on/off), and their order. */
+const year = new Date().getFullYear();
+
 export function WoTypes() {
   const { can } = useAuth();
   const manage = can("wo.types");
@@ -43,14 +45,14 @@ export function WoTypes() {
       {types && types.length === 0 && <div className="empty-board">No work order types yet. Orders can't be created until at least one exists.</div>}
       {types && types.length > 0 && (
         <table className="grid-table">
-          <thead><tr>{manage && <th className="no-print" />}<th>Type</th><th>Prefix</th><th>Next number</th><th>Brings</th><th className="num">Orders</th><th>Status</th>{manage && <th className="no-print" />}</tr></thead>
+          <thead><tr>{manage && <th className="no-print" />}<th>Type</th><th>Prefix</th><th>Numbered</th><th>Brings</th><th className="num">Orders</th><th>Status</th>{manage && <th className="no-print" />}</tr></thead>
           <tbody>{types.map((t) => (
             <tr key={t.id} className={`static ${dragId === t.id ? "dragging" : ""}`} draggable={manage}
               onDragStart={() => setDragId(t.id)} onDragEnd={() => setDragId(null)} onDragOver={(e) => manage && dragId && e.preventDefault()} onDrop={() => dropOn(t.id)}>
               {manage && <td className="grip no-print">⋮⋮</td>}
               <td><span className={`typetag c-${t.color}`}>{t.name}</span></td>
               <td className="mono b">{t.prefix}</td>
-              <td className="mono">{t.prefix}-{String(t.nextNumber).padStart(4, "0")}</td>
+              <td className="mono">{t.prefix}-{year}-<i>part number</i></td>
               <td>{KIND_LABEL[t.kind]}</td>
               <td className="num mono">{t.orders}</td>
               <td><span className={`state ${t.isActive ? "ok" : "off"}`}>{t.isActive ? "On" : "Off"}</span></td>
@@ -78,7 +80,7 @@ export function WoTypes() {
           <div className="fields two">
             <label>Name<input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus /></label>
             <label>Prefix <small>goes in front of the number</small><input className="mono" value={edit.prefix} onChange={(e) => setEdit({ ...edit, prefix: e.target.value })} /></label>
-            <label>Next number<input type="number" min={1} value={edit.nextNumber} onChange={(e) => setEdit({ ...edit, nextNumber: Number(e.target.value) })} /><small className="hint">Next order: <b className="mono">{edit.prefix || "…"}-{String(edit.nextNumber || 1).padStart(4, "0")}</b></small></label>
+            <div className="field"><span className="flabel">Order numbers</span><small className="hint">As in QualGuard IQ: <b className="mono">{edit.prefix || "…"}-{year}-<i>part number</i></b>. A second order of this type for the same part that year gets -2, then -3. An order without a part is <b className="mono">{edit.prefix || "…"}-{year}</b>, then -2.</small></div>
             <label>Brings<select value={edit.kind} disabled={edit.orders > 0} onChange={(e) => setEdit({ ...edit, kind: e.target.value })}>{Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
             <div className="field span2"><span className="flabel">Color on the board</span>
               <div className="swatches">{TYPE_COLORS.map((c) => <button type="button" key={c} className={`sw c-${c}${edit.color === c ? " on" : ""}`} onClick={() => setEdit({ ...edit, color: c })} aria-label={c} />)}</div></div>

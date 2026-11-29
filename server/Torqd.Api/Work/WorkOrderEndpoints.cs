@@ -77,7 +77,8 @@ public static class WorkOrderEndpoints
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
-                p = p.Where(x => EF.Functions.ILike(x.PartNumber, like, "\\") || EF.Functions.ILike(x.Description ?? "", like, "\\"));
+                p = p.Where(x => EF.Functions.ILike(x.PartNumber, like, "\\") || EF.Functions.ILike(x.Description ?? "", like, "\\")
+                    || EF.Functions.ILike(x.Upc ?? "", like, "\\") || EF.Functions.ILike(x.Attributes ?? "", like, "\\"));
             }
             var key = q?.Trim().ToLowerInvariant();
             var parts = await p.OrderBy(x => x.PartKey == key ? 0 : 1).ThenBy(x => x.PartKey).Take(25).ToListAsync();
@@ -186,14 +187,7 @@ public static class WorkOrderEndpoints
                 return Validate.Problem(aerr);
 
             await using var tx = await db.Database.BeginTransactionAsync();
-            for (var attempt = 0; ; attempt++)
-            {
-                var n = await db.Database.SqlQuery<int>($"UPDATE work_order_types SET \"NextNumber\" = \"NextNumber\" + 1 WHERE \"Id\" = {type.Id} RETURNING \"NextNumber\" - 1 AS \"Value\"").ToListAsync();
-                w.Number = $"{type.Prefix}-{n[0]:0000}";
-                w.NumberKey = w.Number.ToUpperInvariant();
-                if (!await db.WorkOrders.AnyAsync(x => x.NumberKey == w.NumberKey)) break;
-                if (attempt > 200) return Validate.Problem("Couldn't find a free order number. Check the type's next number in Admin.", 409);
-            }
+            await NumberAsync(db, w, type);
             db.WorkOrders.Add(w);
             if (type.Kind == WoKind.Repair && req.Parts is { Count: > 0 })
                 for (var i = 0; i < req.Parts.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, req.Parts[i]));
@@ -567,6 +561,33 @@ public static class WorkOrderEndpoints
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
+    static readonly TimeZoneInfo Eastern = FindZone("America/New_York");
+    static TimeZoneInfo FindZone(string id) { try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch { return TimeZoneInfo.Utc; } }
+
+    /// <summary>
+    /// The order number as QualGuard IQ makes it: type prefix, year, then the part number (for example VAL-2026-43GM1000PS). A second order of the
+    /// same type for the same part that year gets -2, then -3 and so on. An order without a part is prefix-year, then -2, -3.
+    /// </summary>
+    public static string NumberBase(string prefix, string? partNumber, DateTime utcNow)
+    {
+        var year = TimeZoneInfo.ConvertTimeFromUtc(utcNow, Eastern).Year;
+        var subject = System.Text.RegularExpressions.Regex.Replace((partNumber ?? "").Trim().ToUpperInvariant(), @"\s+", "");
+        var b = subject.Length > 0 ? $"{prefix}-{year}-{subject}" : $"{prefix}-{year}";
+        return b.Length > 190 ? b[..190] : b;
+    }
+
+    private static async Task NumberAsync(TorqdDb db, WorkOrder w, WorkOrderType type)
+    {
+        var b = NumberBase(type.Prefix, w.PartNumber, DateTime.UtcNow);
+        var key = b.ToUpperInvariant();
+        // one number at a time per type, so two people creating the same order at once don't get the same number
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM work_order_types WHERE \"Id\" = {type.Id} FOR UPDATE");
+        var taken = (await db.WorkOrders.Where(x => x.NumberKey == key || x.NumberKey.StartsWith(key + "-")).Select(x => x.NumberKey).ToListAsync()).ToHashSet();
+        var n = b;
+        for (var i = 2; taken.Contains(n.ToUpperInvariant()); i++) n = $"{b}-{i}";
+        w.Number = n; w.NumberKey = n.ToUpperInvariant();
+    }
+
     private static string? CheckLines(List<WoPartLine>? lines)
     {
         if (lines is null) return null;
@@ -612,13 +633,7 @@ public static class WorkOrderEndpoints
         var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFormId);
         if (await ApplyAsync(db, w, type, save, true) is { } err) return Validate.Problem(err);
         await using var tx = await db.Database.BeginTransactionAsync();
-        for (var attempt = 0; ; attempt++)
-        {
-            var n = await db.Database.SqlQuery<int>($"UPDATE work_order_types SET \"NextNumber\" = \"NextNumber\" + 1 WHERE \"Id\" = {type.Id} RETURNING \"NextNumber\" - 1 AS \"Value\"").ToListAsync();
-            w.Number = $"{type.Prefix}-{n[0]:0000}"; w.NumberKey = w.Number.ToUpperInvariant();
-            if (!await db.WorkOrders.AnyAsync(x => x.NumberKey == w.NumberKey)) break;
-            if (attempt > 200) return Validate.Problem("Couldn't find a free order number.", 409);
-        }
+        await NumberAsync(db, w, type);
         db.WorkOrders.Add(w);
         for (var i = 0; i < lines.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, lines[i]));
         await db.SaveChangesAsync();
