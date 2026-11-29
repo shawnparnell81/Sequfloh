@@ -17,6 +17,18 @@ public static class Permissions
     public const string FilesEdit = "files.edit";
     public const string FilesDelete = "files.delete";
     public const string FilesRelease = "files.release";
+    public const string EngView = "engineering.view";
+    public const string LinesManage = "lines.manage";
+    public const string PartsEdit = "parts.edit";
+    public const string PartsDelete = "parts.delete";
+    public const string PartsLink = "parts.link";
+    public const string DrawingsAdd = "drawings.add";
+    public const string DrawingsEdit = "drawings.edit";
+    public const string DrawingsRevise = "drawings.revise";
+    public const string DrawingsDelete = "drawings.delete";
+    public const string WiEdit = "wi.edit";
+    public const string WiApprove = "wi.approve";
+    public const string WiDelete = "wi.delete";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -33,6 +45,18 @@ public static class Permissions
         new(FilesEdit, "Files", "Rename and move", "Rename and move files and folders."),
         new(FilesDelete, "Files", "Delete files and folders", "Delete files, folders and everything inside them."),
         new(FilesRelease, "Files", "Release other people's check-outs", "Undo a check-out held by someone else."),
+        new(EngView, "Engineering", "See engineering", "Open the Part Master, drawings, revision history and work instructions, and download their files."),
+        new(LinesManage, "Engineering", "Manage product lines", "Add, rename, reorder, leave out and show product lines."),
+        new(PartsEdit, "Engineering", "Add, edit and import parts", "Add parts, edit them inline, import parts files and move parts between lines."),
+        new(PartsDelete, "Engineering", "Delete parts", "Delete a part, or every part in a product line."),
+        new(PartsLink, "Engineering", "Link drawings to parts", "Link, change and unlink a part's drawing, and run Link drawings / Link parts."),
+        new(DrawingsAdd, "Engineering", "Add and import drawings", "Add drawings one at a time or import a folder of drawing files."),
+        new(DrawingsEdit, "Engineering", "Edit drawings", "Change a drawing's number, title and line, add redline markups, and check drawings out."),
+        new(DrawingsRevise, "Engineering", "Revise and release drawings", "Add a revision with its file and set revisions released or superseded."),
+        new(DrawingsDelete, "Engineering", "Delete drawings", "Delete a drawing with every revision and markup."),
+        new(WiEdit, "Engineering", "Create and revise work instructions", "Add work instructions, revise them, submit them for approval, archive and restore."),
+        new(WiApprove, "Engineering", "Approve work instructions", "Approve (sign) or reject a work instruction in review."),
+        new(WiDelete, "Engineering", "Delete work instructions", "Delete a work instruction with every revision."),
     };
 
     public static readonly HashSet<string> Keys = Catalog.Select(p => p.Key).ToHashSet();

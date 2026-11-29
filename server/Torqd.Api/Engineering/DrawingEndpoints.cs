@@ -1,0 +1,269 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Endpoints;
+using Torqd.Api.Files;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Engineering;
+
+public record DrawingSave(string DrawingNumber, string? Title, Guid? ProductLineId);
+public record StatusSave(string Status);
+public record MarkupSave(int Page, string Kind, JsonElement Geometry, string? Color, string? Text);
+
+public static class DrawingEndpoints
+{
+    static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>Stores a file exactly as uploaded under an internal key. The name is kept as given.</summary>
+    public static async Task<(string Key, long Size)> StoreAsync(IFileStore store, IFormFile file, CancellationToken ct)
+    {
+        var key = StorageKeys.New();
+        await using var s = file.OpenReadStream();
+        await store.PutAsync(key, s, FileNames.ContentType(file.FileName), ct);
+        return (key, file.Length);
+    }
+
+    public static void MapDrawings(this WebApplication app)
+    {
+        var g = app.MapGroup("/api/eng/drawings");
+
+        g.MapGet("", async (Guid? lineId, string? q, TorqdDb db) =>
+        {
+            var ds = db.Drawings.AsNoTracking().AsQueryable();
+            if (lineId is { } l) ds = ds.Where(d => d.ProductLineId == l);
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+                ds = ds.Where(d => EF.Functions.ILike(d.DrawingNumber, like, "\\") || EF.Functions.ILike(d.Title ?? "", like, "\\"));
+            }
+            var rows = await ds.OrderBy(d => d.NumberKey).Select(d => new
+            {
+                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, d.CheckedOutByName, d.UpdatedAt,
+                lineName = db.ProductLines.Where(x => x.Id == d.ProductLineId).Select(x => x.Name).FirstOrDefault(),
+                revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
+                status = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
+                fileName = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault(),
+                parts = db.PartDrawingLinks.Count(k => k.DrawingId == d.Id),
+            }).Take(3000).ToListAsync();
+            return Results.Ok(rows);
+        }).RequireAny(Permissions.EngView);
+
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
+        {
+            var d = await db.Drawings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (d is null) return Results.NotFound();
+            var revisions = await db.DrawingRevisions.AsNoTracking().Where(r => r.DrawingId == id).OrderByDescending(r => r.Seq)
+                .Select(r => new { r.Id, r.Seq, r.Revision, r.Status, r.FileName, r.ContentType, r.Size, r.Note, r.CreatedAt, r.CreatedByName, r.StatusChangedAt, r.StatusChangedByName,
+                    markups = db.Markups.Count(m => m.RevisionId == r.Id) }).ToListAsync();
+            var parts = await (from k in db.PartDrawingLinks.AsNoTracking().Where(k => k.DrawingId == id)
+                               join p in db.Parts on k.PartId equals p.Id
+                               join l in db.ProductLines on p.ProductLineId equals l.Id
+                               orderby p.PartKey
+                               select new { p.Id, p.PartNumber, p.Description, line = l.Name, k.LinkedAt, k.LinkedByName, k.Method }).ToListAsync();
+            var lineName = d.ProductLineId is { } lid ? await db.ProductLines.Where(x => x.Id == lid).Select(x => x.Name).FirstOrDefaultAsync() : null;
+            return Results.Ok(new
+            {
+                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, lineName, d.CheckedOutById, d.CheckedOutByName, d.CheckedOutAt,
+                d.CreatedAt, d.CreatedByName, d.UpdatedAt, d.UpdatedByName, revisions, parts,
+            });
+        }).RequireAny(Permissions.EngView);
+
+        // Import drawing files. Each row carries the drawing number and revision the person confirmed in the preview; nothing is read from the file itself.
+        g.MapPost("/import", async (HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType) return Validate.Problem("Send the drawings as a form upload.");
+            var form = await request.ReadFormAsync(ct);
+            var files = form.Files.GetFiles("files");
+            if (files.Count == 0) return Validate.Problem("Choose at least one drawing file.");
+            var status = form["status"].ToString();
+            if (!RevisionStatus.All.Contains(status)) return Validate.Problem("Pick the status these drawings are in: Draft, Released or Superseded.");
+            Guid? lineId = Guid.TryParse(form["lineId"], out var lid) ? lid : null;
+            if (lineId is { } l0 && !await db.ProductLines.AnyAsync(l => l.Id == l0, ct)) return Validate.Problem("That product line doesn't exist.");
+            var numbers = form["numbers"]; var revisions = form["revisions"];
+            var me = (await current.GetAsync())?.DisplayName;
+            var keys = (await db.Drawings.Select(d => d.NumberKey).ToListAsync(ct)).ToHashSet();
+            var results = new List<object>();
+            var added = 0;
+            for (var i = 0; i < files.Count; i++)
+            {
+                var f = files[i];
+                var number = (i < numbers.Count ? numbers[i] : "")?.Trim() ?? "";
+                var rev = (i < revisions.Count ? revisions[i] : "")?.Trim() ?? "";
+                var name = Path.GetFileName(f.FileName);
+                if (number.Length == 0) { results.Add(new { fileName = name, number, outcome = "invalid", message = "Enter a drawing number." }); continue; }
+                if (number.Length > 100 || rev.Length > 20) { results.Add(new { fileName = name, number, outcome = "invalid", message = "Drawing number or revision is too long." }); continue; }
+                if (FileNames.Problem(name) is { } bad) { results.Add(new { fileName = name, number, outcome = "invalid", message = bad }); continue; }
+                var key = DrawingKeys.Key(number);
+                if (!keys.Add(key)) { results.Add(new { fileName = name, number, outcome = "conflict", message = "A drawing with that number already exists. Use Revise on that drawing to add a revision." }); continue; }
+                var (sk, size) = await StoreAsync(store, f, ct);
+                var d = new Drawing { DrawingNumber = number, NumberKey = key, ProductLineId = lineId, CreatedByName = me, UpdatedByName = me };
+                d.Revisions.Add(new DrawingRevision { Seq = 1, Revision = rev, Status = status, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, StatusChangedAt = DateTime.UtcNow, StatusChangedByName = me });
+                db.Drawings.Add(d);
+                await db.SaveChangesAsync(ct);
+                added++;
+                results.Add(new { fileName = name, number, outcome = "created", id = d.Id, message = (string?)null });
+            }
+            if (added > 0) await audit.RecordAsync("create", "drawing", "many", $"Imported {added} drawings");
+            return Results.Ok(new { added, results });
+        }).RequireAny(Permissions.DrawingsAdd);
+
+        g.MapPut("/{id:guid}", async (Guid id, DrawingSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var d = await db.Drawings.FirstOrDefaultAsync(x => x.Id == id);
+            if (d is null) return Results.NotFound();
+            if (Validate.Required(req.DrawingNumber, "Drawing number", 100) is { } err) return Validate.Problem(err);
+            if ((req.Title?.Length ?? 0) > 300) return Validate.Problem("Title is too long.");
+            var me = await current.GetAsync();
+            if (d.CheckedOutById is { } h && h != me!.Id) return Validate.Problem($"Checked out by {d.CheckedOutByName}.", 409);
+            var key = DrawingKeys.Key(req.DrawingNumber);
+            if (await db.Drawings.AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("Another drawing already has that number.", 409);
+            if (req.ProductLineId is { } l && !await db.ProductLines.AnyAsync(x => x.Id == l)) return Validate.Problem("That product line doesn't exist.");
+            d.DrawingNumber = req.DrawingNumber.Trim(); d.NumberKey = key; d.Title = Clean(req.Title); d.ProductLineId = req.ProductLineId;
+            d.UpdatedAt = DateTime.UtcNow; d.UpdatedByName = me?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "drawing", id.ToString(), $"Edited drawing {d.DrawingNumber}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, IFileStore store, AuditTrail audit, CancellationToken ct) =>
+        {
+            var d = await db.Drawings.Include(x => x.Revisions).FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (d is null) return Results.NotFound();
+            var keys = d.Revisions.Select(r => r.StorageKey).ToList();
+            db.Drawings.Remove(d);
+            await db.SaveChangesAsync(ct);
+            foreach (var k in keys) { try { await store.DeleteAsync(k, ct); } catch { /* the record is gone; a stray stored copy is harmless */ } }
+            await audit.RecordAsync("delete", "drawing", id.ToString(), $"Deleted drawing {d.DrawingNumber}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.DrawingsDelete);
+
+        // Revise: the engineer uploads the file and types the revision. The system never works out a revision.
+        g.MapPost("/{id:guid}/revisions", async (Guid id, HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            var d = await db.Drawings.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (d is null) return Results.NotFound();
+            var me = (await current.GetAsync())!;
+            if (d.CheckedOutById is { } h && h != me.Id) return Validate.Problem($"Checked out by {d.CheckedOutByName}.", 409);
+            if (!request.HasFormContentType) return Validate.Problem("Send the file as a form upload.");
+            var form = await request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            if (file is null) return Validate.Problem("Choose the drawing file for this revision.");
+            var rev = form["revision"].ToString().Trim();
+            var status = form["status"].ToString();
+            var note = form["note"].ToString().Trim();
+            if (rev.Length == 0) return Validate.Problem("Enter the revision.");
+            if (rev.Length > 20 || note.Length > 400) return Validate.Problem("Revision or note is too long.");
+            if (!RevisionStatus.All.Contains(status)) return Validate.Problem("Pick a status.");
+            var name = Path.GetFileName(file.FileName);
+            if (FileNames.Problem(name) is { } bad) return Validate.Problem(bad);
+            var seq = (await db.DrawingRevisions.Where(r => r.DrawingId == id).MaxAsync(r => (int?)r.Seq, ct) ?? 0) + 1;
+            var (sk, size) = await StoreAsync(store, file, ct);
+            db.DrawingRevisions.Add(new DrawingRevision { DrawingId = id, Seq = seq, Revision = rev, Status = status, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, Note = note.Length > 0 ? note : null, CreatedByName = me.DisplayName, StatusChangedAt = DateTime.UtcNow, StatusChangedByName = me.DisplayName });
+            if (d.CheckedOutById == me.Id) { d.CheckedOutById = null; d.CheckedOutByName = null; d.CheckedOutAt = null; }
+            d.UpdatedAt = DateTime.UtcNow; d.UpdatedByName = me.DisplayName;
+            await db.SaveChangesAsync(ct);
+            await audit.RecordAsync("edit", "drawing", id.ToString(), $"Added revision {rev} to drawing {d.DrawingNumber}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.DrawingsRevise);
+
+        g.MapPut("/{id:guid}/revisions/{rid:guid}/status", async (Guid id, Guid rid, StatusSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var r = await db.DrawingRevisions.FirstOrDefaultAsync(x => x.Id == rid && x.DrawingId == id);
+            if (r is null) return Results.NotFound();
+            if (!RevisionStatus.All.Contains(req.Status)) return Validate.Problem("Pick Draft, Released or Superseded.");
+            r.Status = req.Status; r.StatusChangedAt = DateTime.UtcNow; r.StatusChangedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "drawing", id.ToString(), $"Set revision {r.Revision} to {r.Status}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.DrawingsRevise);
+
+        g.MapPost("/{id:guid}/checkout", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var d = await db.Drawings.FirstOrDefaultAsync(x => x.Id == id);
+            if (d is null) return Results.NotFound();
+            var me = (await current.GetAsync())!;
+            if (d.CheckedOutById is not null && d.CheckedOutById != me.Id) return Validate.Problem($"Already checked out by {d.CheckedOutByName}.", 409);
+            d.CheckedOutById = me.Id; d.CheckedOutByName = me.DisplayName; d.CheckedOutAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("checkout", "drawing", id.ToString(), $"Checked out drawing {d.DrawingNumber}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        g.MapPost("/{id:guid}/undo-checkout", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var d = await db.Drawings.FirstOrDefaultAsync(x => x.Id == id);
+            if (d is null) return Results.NotFound();
+            var me = (await current.GetAsync())!;
+            if (d.CheckedOutById is null) return Results.Ok(new { id });
+            if (d.CheckedOutById != me.Id && !await current.HasAsync(Permissions.DrawingsRevise)) return Validate.Problem("Only the person who checked it out, or someone allowed to revise drawings, can release it.", 403);
+            d.CheckedOutById = null; d.CheckedOutByName = null; d.CheckedOutAt = null;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("checkin", "drawing", id.ToString(), $"Undid check-out of drawing {d.DrawingNumber}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.DrawingsEdit, Permissions.DrawingsRevise);
+
+        g.MapGet("/revisions/{rid:guid}/file", async (Guid rid, bool? inline, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        {
+            var r = await db.DrawingRevisions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rid, ct);
+            if (r is null) return Results.NotFound();
+            var s = await store.OpenReadAsync(r.StorageKey, ct);
+            if (inline == true && FileNames.Inline(r.FileName))
+            {
+                response.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'";
+                return Results.File(s, r.ContentType, enableRangeProcessing: true);
+            }
+            return Results.File(s, r.ContentType, r.FileName);
+        }).RequireAny(Permissions.EngView);
+
+        // ---------- Markups: a separate layer; the drawing file is never changed ----------
+        g.MapGet("/revisions/{rid:guid}/markups", async (Guid rid, TorqdDb db) =>
+            Results.Ok((await db.Markups.AsNoTracking().Where(m => m.RevisionId == rid).OrderBy(m => m.CreatedAt).ToListAsync())
+                .Select(m => new { m.Id, m.Page, m.Kind, geometry = JsonDocument.Parse(m.Geometry).RootElement, m.Color, m.Text, m.CreatedAt, m.CreatedByName, m.CreatedById })))
+            .RequireAny(Permissions.EngView);
+
+        g.MapPost("/revisions/{rid:guid}/markups", async (Guid rid, MarkupSave req, TorqdDb db, CurrentUser current) =>
+        {
+            if (!await db.DrawingRevisions.AnyAsync(r => r.Id == rid)) return Results.NotFound();
+            if (req.Kind is not ("pen" or "box" or "note")) return Validate.Problem("Unknown markup.");
+            if (req.Page is < 1 or > 500 || (req.Text?.Length ?? 0) > 500) return Validate.Problem("That markup isn't valid.");
+            if (req.Geometry.ValueKind != JsonValueKind.Array || req.Geometry.GetArrayLength() > 4000) return Validate.Problem("That markup isn't valid.");
+            foreach (var v in req.Geometry.EnumerateArray())
+                if (v.ValueKind != JsonValueKind.Number || v.GetDouble() is < 0 or > 1) return Validate.Problem("That markup isn't valid.");
+            var color = req.Color is { Length: 7 } c && c[0] == '#' && c[1..].All(Uri.IsHexDigit) ? c : "#e0261b";
+            var me = (await current.GetAsync())!;
+            var m = new Markup { RevisionId = rid, Page = req.Page, Kind = req.Kind, Geometry = req.Geometry.GetRawText(), Color = color, Text = Clean(req.Text), CreatedById = me.Id, CreatedByName = me.DisplayName };
+            db.Markups.Add(m);
+            await db.SaveChangesAsync();
+            return Results.Created($"/api/eng/drawings/markups/{m.Id}", new { id = m.Id });
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        g.MapDelete("/markups/{mid:guid}", async (Guid mid, TorqdDb db) =>
+        {
+            var m = await db.Markups.FirstOrDefaultAsync(x => x.Id == mid);
+            if (m is null) return Results.NotFound();
+            db.Markups.Remove(m);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAny(Permissions.DrawingsEdit);
+
+        // ---------- Revision history: product lines, then each line's drawings and their revision trail ----------
+        g.MapGet("/history", async (TorqdDb db) =>
+        {
+            var lines = await db.ProductLines.AsNoTracking().OrderBy(l => l.SortOrder).ThenBy(l => l.NameKey).Select(l => new { l.Id, l.Name }).ToListAsync();
+            var drawings = await db.Drawings.AsNoTracking().OrderBy(d => d.NumberKey).Select(d => new { d.Id, d.DrawingNumber, d.Title, d.ProductLineId }).ToListAsync();
+            var revs = (await db.DrawingRevisions.AsNoTracking().OrderByDescending(r => r.Seq)
+                .Select(r => new { r.DrawingId, r.Id, r.Revision, r.Status, r.FileName, r.CreatedAt, r.CreatedByName, r.StatusChangedAt, r.StatusChangedByName, r.Note }).ToListAsync())
+                .GroupBy(r => r.DrawingId).ToDictionary(x => x.Key, x => x.ToList());
+            object Group(Guid? lineId, string name) => new
+            {
+                id = lineId, name,
+                drawings = drawings.Where(d => d.ProductLineId == lineId).Select(d => new { d.Id, d.DrawingNumber, d.Title, revisions = revs.GetValueOrDefault(d.Id) ?? [] }),
+            };
+            var groups = lines.Select(l => Group(l.Id, l.Name)).ToList();
+            if (drawings.Any(d => d.ProductLineId is null)) groups.Add(Group(null, "No product line"));
+            return Results.Ok(groups);
+        }).RequireAny(Permissions.EngView);
+    }
+}

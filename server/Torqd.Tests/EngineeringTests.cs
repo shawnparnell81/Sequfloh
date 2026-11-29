@@ -1,0 +1,283 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using ClosedXML.Excel;
+
+namespace Torqd.Tests;
+
+[Collection("db")]
+public class EngineeringTests(TestApp app) : IAsyncLifetime
+{
+    public Task InitializeAsync() => app.ResetAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
+    static byte[] Text(string s) => Encoding.UTF8.GetBytes(s);
+
+    static async Task<Guid> Line(HttpClient c, string name)
+    {
+        var r = await c.PostAsJsonAsync("/api/eng/lines", new { name, description = (string?)null, isHidden = false });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await Json(r)).GetProperty("id").GetGuid();
+    }
+
+    static async Task<Guid> Part(HttpClient c, Guid line, string pn, string? dwg = null)
+    {
+        var r = await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = pn, description = "Test part", drawingNumber = dwg, customer = (string?)null, notes = (string?)null });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await Json(r)).GetProperty("id").GetGuid();
+    }
+
+    static async Task<JsonElement> ImportDrawings(HttpClient c, string status, params (string file, string number, string rev, byte[] bytes)[] rows)
+    {
+        var form = new MultipartFormDataContent { { new StringContent(status), "status" } };
+        foreach (var (file, number, rev, bytes) in rows)
+        {
+            form.Add(new ByteArrayContent(bytes), "files", file);
+            form.Add(new StringContent(number), "numbers");
+            form.Add(new StringContent(rev), "revisions");
+        }
+        var r = await c.PostAsync("/api/eng/drawings/import", form);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return await Json(r);
+    }
+
+    static async Task<JsonElement> ImportParts(HttpClient c, Guid line, string fileName, byte[] bytes, bool confirm)
+    {
+        var form = new MultipartFormDataContent
+        {
+            { new ByteArrayContent(bytes), "file", fileName },
+            { new StringContent(line.ToString()), "lineId" },
+            { new StringContent(confirm ? "true" : "false"), "confirm" },
+        };
+        var r = await c.PostAsync("/api/eng/parts/import", form);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return await Json(r);
+    }
+
+    async Task<HttpClient> UserWith(HttpClient admin, string email, params string[] perms)
+    {
+        var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test " + email, permissions = perms }));
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        var c = app.Client();
+        await c.PostAsJsonAsync("/api/auth/login", new { email, password = "test-password-2" });
+        return c;
+    }
+
+    [Fact]
+    public async Task Product_lines_are_unique_ordered_and_keep_their_parts()
+    {
+        var c = await app.SetupAdminAsync();
+        var a = await Line(c, "Test Line A");
+        var b = await Line(c, "Test Line B");
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/eng/lines", new { name = "test line a", isHidden = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PutAsJsonAsync("/api/eng/lines/order", new { ids = new[] { b, a } })).StatusCode);
+        await c.PutAsJsonAsync($"/api/eng/lines/{a}", new { name = "Test Line A", isHidden = true });
+        var lines = await Json(await c.GetAsync("/api/eng/lines"));
+        Assert.Equal("Test Line B", lines[0].GetProperty("name").GetString());
+        Assert.True(lines[1].GetProperty("isHidden").GetBoolean());
+
+        await Part(c, a, "TEST-001");
+        Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/api/eng/lines/{a}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/eng/lines/{a}/delete-parts", new { confirm = "wrong" })).StatusCode);
+        var del = await Json(await c.PostAsJsonAsync($"/api/eng/lines/{a}/delete-parts", new { confirm = "Test Line A" }));
+        Assert.Equal(1, del.GetProperty("deleted").GetInt32());
+    }
+
+    [Fact]
+    public async Task Parts_have_one_number_and_edits_need_permission()
+    {
+        var admin = await app.SetupAdminAsync();
+        var line = await Line(admin, "Test Line");
+        var id = await Part(admin, line, "TEST-100", "TEST-DWG-1");
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = " test-100 " })).StatusCode);
+        var put = await admin.PutAsJsonAsync($"/api/eng/parts/{id}", new { productLineId = line, partNumber = "TEST-100", description = "Test edited", drawingNumber = "TEST-DWG-1", customer = "Test Customer", notes = (string?)null });
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Equal("Test Customer", (await Json(await admin.GetAsync($"/api/eng/parts/{id}"))).GetProperty("customer").GetString());
+
+        var viewer = await UserWith(admin, "viewer@example.test", "engineering.view");
+        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync($"/api/eng/parts?lineId={line}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-101" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/eng/parts/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/eng/links/preview", new { })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Parts_import_previews_first_keeps_values_as_written_and_never_links()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test Line");
+        await Part(c, line, "TEST-EXISTS");
+        await ImportDrawings(c, "Released", ("Test D1.pdf", "TEST-D1", "B", Text("%PDF d1")));
+        byte[] xlsx;
+        using (var wb = new XLWorkbook())
+        {
+            var ws = wb.AddWorksheet("Parts");
+            ws.Cell(1, 1).Value = "Test parts list (example only)";
+            string[] head = ["Part Number", "Description", "Drawing Number", "Customer"];
+            for (var i = 0; i < head.Length; i++) ws.Cell(2, i + 1).Value = head[i];
+            object[][] rows = [["TEST-A1", "Test bracket", "test-d1 ", "Test Co"], ["TEST-A2", "Test cover", "TEST-D9", ""], ["TEST-EXISTS", "x", "", ""], ["TEST-A1", "dup", "", ""], ["", "no number", "", ""], ["0042", "Test leading zero", "", ""]];
+            for (var r = 0; r < rows.Length; r++) for (var col = 0; col < 4; col++) ws.Cell(r + 3, col + 1).SetValue(rows[r][col].ToString());
+            var ms = new MemoryStream(); wb.SaveAs(ms); xlsx = ms.ToArray();
+        }
+        var preview = await ImportParts(c, line, "Test Parts.xlsx", xlsx, confirm: false);
+        Assert.False(preview.GetProperty("saved").GetBoolean());
+        Assert.Equal("Drawing Number", preview.GetProperty("headers").GetProperty("drawingNumber").GetString());
+        Assert.Equal(new[] { "add", "add", "skip", "skip", "invalid", "add" }, preview.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("outcome").GetString()));
+        Assert.Equal(1, (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}"))).GetProperty("counts").GetProperty("all").GetInt32());
+
+        var saved = await ImportParts(c, line, "Test Parts.xlsx", xlsx, confirm: true);
+        Assert.Equal(3, saved.GetProperty("added").GetInt32());
+        var list = await Json(await c.GetAsync($"/api/eng/parts?lineId={line}"));
+        var a1 = list.GetProperty("rows").EnumerateArray().Single(r => r.GetProperty("partNumber").GetString() == "TEST-A1");
+        Assert.Equal("test-d1", a1.GetProperty("drawingNumber").GetString());
+        Assert.Equal(JsonValueKind.Null, a1.GetProperty("drawing").ValueKind);
+        Assert.Contains(list.GetProperty("rows").EnumerateArray(), r => r.GetProperty("partNumber").GetString() == "0042");
+        Assert.Equal(0, list.GetProperty("counts").GetProperty("linked").GetInt32());
+    }
+
+    [Fact]
+    public async Task Link_drawings_previews_matches_saves_only_on_confirm_and_never_touches_the_drawing()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test Line");
+        var imp = await ImportDrawings(c, "Released", ("Test Drawing 1 Rev B.pdf", "TEST-D1", "B", Text("%PDF drawing one")), ("Test D2.pdf", "TEST-D2", "", Text("%PDF two")));
+        var d1 = imp.GetProperty("results")[0].GetProperty("id").GetGuid();
+        var p1 = await Part(c, line, "TEST-P1", " test-d1");
+        var p2 = await Part(c, line, "TEST-P2", "TEST-D404");
+        await Part(c, line, "TEST-P3");
+        var p4 = await Part(c, line, "TEST-P4", "TEST-D2");
+        await c.PutAsJsonAsync($"/api/eng/parts/{p4}/link", new { drawingId = d1 });
+
+        var preview = await Json(await c.PostAsJsonAsync("/api/eng/links/preview", new { productLineId = line }));
+        Assert.Equal(p1, preview.GetProperty("matches").EnumerateArray().Single().GetProperty("partId").GetGuid());
+        Assert.Equal(p2, preview.GetProperty("unmatched").EnumerateArray().Single().GetProperty("partId").GetGuid());
+        Assert.Equal(1, preview.GetProperty("noDrawingNumber").GetInt32());
+        var already = preview.GetProperty("alreadyLinked").EnumerateArray().Single();
+        Assert.False(already.GetProperty("same").GetBoolean());
+        Assert.Equal(0, (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&filter=linked"))).GetProperty("counts").GetProperty("linked").GetInt32() - 1);
+
+        var apply = await Json(await c.PostAsJsonAsync("/api/eng/links/apply", new { pairs = new[] { new { partId = p1, drawingId = d1 }, new { partId = p2, drawingId = d1 } } }));
+        Assert.Equal(1, apply.GetProperty("linked").GetInt32());
+        Assert.Single(apply.GetProperty("skipped").EnumerateArray());
+
+        var part = await Json(await c.GetAsync($"/api/eng/parts/{p1}"));
+        Assert.Equal("drawing-number", part.GetProperty("drawing").GetProperty("method").GetString());
+        var d = await Json(await c.GetAsync($"/api/eng/drawings/{d1}"));
+        Assert.Equal("TEST-D1", d.GetProperty("drawingNumber").GetString());
+        var rev = d.GetProperty("revisions").EnumerateArray().Single();
+        Assert.Equal("B", rev.GetProperty("revision").GetString());
+        Assert.Equal("Test Drawing 1 Rev B.pdf", rev.GetProperty("fileName").GetString());
+        Assert.Equal("%PDF drawing one", await (await c.GetAsync($"/api/eng/drawings/revisions/{rev.GetProperty("id").GetGuid()}/file")).Content.ReadAsStringAsync());
+
+        // Link parts from a drawing: same rule, scoped to that drawing.
+        var p5 = await Part(c, line, "TEST-P5", "TEST-D1");
+        var fromDrawing = await Json(await c.PostAsJsonAsync("/api/eng/links/preview", new { drawingId = d1 }));
+        Assert.Equal(p5, fromDrawing.GetProperty("matches").EnumerateArray().Single().GetProperty("partId").GetGuid());
+        Assert.Empty(fromDrawing.GetProperty("unmatched").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Drawing_import_keeps_names_refuses_duplicates_and_needs_a_status()
+    {
+        var c = await app.SetupAdminAsync();
+        var form = new MultipartFormDataContent { { new ByteArrayContent(Text("x")), "files", "Test.pdf" }, { new StringContent("TEST-X"), "numbers" } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsync("/api/eng/drawings/import", form)).StatusCode);
+        var r = await ImportDrawings(c, "Draft", ("Test A.pdf", "TEST-A", "1", Text("a")), ("Test A copy.pdf", "test-a", "2", Text("b")), ("Test none.pdf", " ", "", Text("c")));
+        Assert.Equal(new[] { "created", "conflict", "invalid" }, r.GetProperty("results").EnumerateArray().Select(x => x.GetProperty("outcome").GetString()));
+        var list = await Json(await c.GetAsync("/api/eng/drawings"));
+        Assert.Equal("Test A.pdf", list[0].GetProperty("fileName").GetString());
+        Assert.Equal("Draft", list[0].GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Revisions_are_typed_by_the_engineer_and_check_out_and_markups_work()
+    {
+        var admin = await app.SetupAdminAsync();
+        var id = (await ImportDrawings(admin, "Released", ("Test R.pdf", "TEST-R", "A", Text("rev a"))))
+            .GetProperty("results")[0].GetProperty("id").GetGuid();
+
+        MultipartFormDataContent Rev(string rev, string status) => new()
+        {
+            { new ByteArrayContent(Text("rev " + rev)), "file", "Test R new.pdf" }, { new StringContent(rev), "revision" }, { new StringContent(status), "status" },
+        };
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("", "Released"))).StatusCode);
+
+        var eng = await UserWith(admin, "eng@example.test", "engineering.view", "drawings.edit", "drawings.revise");
+        Assert.Equal(HttpStatusCode.OK, (await eng.PostAsync($"/api/eng/drawings/{id}/checkout", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("B", "Released"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await eng.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("B", "Released"))).StatusCode);
+
+        var d = await Json(await admin.GetAsync($"/api/eng/drawings/{id}"));
+        Assert.Equal(JsonValueKind.Null, d.GetProperty("checkedOutById").ValueKind);
+        var revs = d.GetProperty("revisions");
+        Assert.Equal(new[] { "B", "A" }, revs.EnumerateArray().Select(r => r.GetProperty("revision").GetString()));
+        Assert.Equal("Released", revs[1].GetProperty("status").GetString());
+        var oldRev = revs[1].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{oldRev}/status", new { status = "Superseded" })).StatusCode);
+
+        var newRev = revs[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await eng.PostAsJsonAsync($"/api/eng/drawings/revisions/{newRev}/markups", new { page = 1, kind = "box", geometry = new[] { 0.1, 0.2, 1.5, 0.4 } })).StatusCode);
+        var m = await eng.PostAsJsonAsync($"/api/eng/drawings/revisions/{newRev}/markups", new { page = 1, kind = "note", geometry = new[] { 0.5, 0.5 }, color = "#e0261b", text = "Test note: check radius" });
+        Assert.Equal(HttpStatusCode.Created, m.StatusCode);
+        var marks = await Json(await admin.GetAsync($"/api/eng/drawings/revisions/{newRev}/markups"));
+        Assert.Equal("Test note: check radius", marks[0].GetProperty("text").GetString());
+        Assert.Equal("rev B", await (await admin.GetAsync($"/api/eng/drawings/revisions/{newRev}/file")).Content.ReadAsStringAsync());
+
+        var viewer = await UserWith(admin, "v@example.test", "engineering.view");
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync($"/api/eng/drawings/revisions/{newRev}/markups", new { page = 1, kind = "note", geometry = new[] { 0.5, 0.5 } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync($"/api/eng/drawings/{id}", new { drawingNumber = "X" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Work_instructions_go_through_review_and_a_revision_needs_approval_again()
+    {
+        var admin = await app.SetupAdminAsync();
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent("TEST-WI-001"), "number" }, { new StringContent("Test fixture setup"), "title" }, { new StringContent("A"), "revision" },
+            { new ByteArrayContent(Text("wi a")), "file", "Test WI-001.docx" },
+        };
+        var created = await admin.PostAsync("/api/eng/wi", form);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var id = (await Json(created)).GetProperty("id").GetGuid();
+
+        var editor = await UserWith(admin, "wi@example.test", "engineering.view", "wi.edit");
+        Assert.Equal(HttpStatusCode.OK, (await editor.PostAsync($"/api/eng/wi/{id}/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await editor.PostAsync($"/api/eng/wi/{id}/approve", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/eng/wi/{id}/reject", new { reason = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/eng/wi/{id}/approve", null)).StatusCode);
+        var w = await Json(await admin.GetAsync($"/api/eng/wi/{id}"));
+        Assert.Equal("Released", w.GetProperty("status").GetString());
+        Assert.Equal("Test Admin", w.GetProperty("approvedByName").GetString());
+
+        var rev = new MultipartFormDataContent { { new StringContent("B"), "revision" }, { new ByteArrayContent(Text("wi b")), "file", "Test WI-001 B.docx" } };
+        Assert.Equal(HttpStatusCode.OK, (await editor.PostAsync($"/api/eng/wi/{id}/revisions", rev)).StatusCode);
+        w = await Json(await admin.GetAsync($"/api/eng/wi/{id}"));
+        Assert.Equal("Draft", w.GetProperty("status").GetString());
+        Assert.Equal(2, w.GetProperty("revisions").GetArrayLength());
+
+        Assert.Equal(HttpStatusCode.OK, (await editor.PostAsync($"/api/eng/wi/{id}/archive", null)).StatusCode);
+        Assert.Empty((await Json(await admin.GetAsync("/api/eng/wi"))).EnumerateArray());
+        Assert.Equal("Draft", (await Json(await editor.PostAsync($"/api/eng/wi/{id}/restore", null))).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Search_finds_parts_drawings_and_work_instructions_and_export_lists_the_line()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test Line");
+        await Part(c, line, "TEST-SCAN-9", "TEST-D1");
+        await ImportDrawings(c, "Released", ("Test D1.pdf", "TEST-D1", "A", Text("x")));
+        var hits = await Json(await c.GetAsync("/api/search?q=TEST-SCAN-9"));
+        Assert.True(hits[0].GetProperty("exact").GetBoolean());
+        Assert.Equal("part", hits[0].GetProperty("kind").GetString());
+        var dhits = await Json(await c.GetAsync("/api/search?q=TEST-D1"));
+        Assert.Equal("drawing", dhits[0].GetProperty("kind").GetString());
+
+        var csv = await (await c.GetAsync($"/api/eng/parts/export?lineId={line}")).Content.ReadAsStringAsync();
+        Assert.Contains("Part number,Description,Drawing number", csv);
+        Assert.Contains("TEST-SCAN-9,Test part,TEST-D1", csv);
+    }
+}

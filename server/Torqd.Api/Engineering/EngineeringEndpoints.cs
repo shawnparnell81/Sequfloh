@@ -1,0 +1,403 @@
+using ClosedXML.Excel;
+using Microsoft.EntityFrameworkCore;
+using System.Text;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Endpoints;
+using Torqd.Api.Files;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Engineering;
+
+public record LineSave(string Name, string? Description, bool IsHidden);
+public record LineOrder(List<Guid> Ids);
+public record PartSave(Guid ProductLineId, string PartNumber, string? Description, string? DrawingNumber, string? Customer, string? Notes);
+public record LinkSet(Guid DrawingId);
+public record LinkScope(Guid? ProductLineId, Guid? DrawingId);
+public record LinkPair(Guid PartId, Guid DrawingId);
+public record LinkApply(List<LinkPair> Pairs);
+public record DeleteAll(string Confirm);
+
+public static class EngineeringEndpoints
+{
+    static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    public static void MapEngineering(this WebApplication app)
+    {
+        var g = app.MapGroup("/api/eng");
+
+        // ---------- Product lines ----------
+        g.MapGet("/lines", async (TorqdDb db) =>
+        {
+            var lines = await db.ProductLines.AsNoTracking().OrderBy(l => l.SortOrder).ThenBy(l => l.NameKey)
+                .Select(l => new
+                {
+                    l.Id, l.Name, l.Description, l.IsHidden, l.SortOrder,
+                    parts = db.Parts.Count(p => p.ProductLineId == l.Id),
+                    noDrawing = db.Parts.Count(p => p.ProductLineId == l.Id && !db.PartDrawingLinks.Any(k => k.PartId == p.Id)),
+                }).ToListAsync();
+            return Results.Ok(lines);
+        }).RequireAny(Permissions.EngView);
+
+        g.MapPost("/lines", async (LineSave req, TorqdDb db, AuditTrail audit) =>
+        {
+            if (Validate.Required(req.Name, "Name", 120) is { } err) return Validate.Problem(err);
+            var key = req.Name.Trim().ToLowerInvariant();
+            if (await db.ProductLines.AnyAsync(l => l.NameKey == key)) return Validate.Problem("A product line with that name already exists.", 409);
+            var max = await db.ProductLines.Select(l => (int?)l.SortOrder).MaxAsync() ?? 0;
+            var line = new ProductLine { Name = req.Name.Trim(), NameKey = key, Description = Clean(req.Description), IsHidden = req.IsHidden, SortOrder = max + 1 };
+            db.ProductLines.Add(line);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("create", "product-line", line.Id.ToString(), $"Added product line {line.Name}");
+            return Results.Created($"/api/eng/lines/{line.Id}", new { id = line.Id });
+        }).RequireAny(Permissions.LinesManage);
+
+        g.MapPut("/lines/{id:guid}", async (Guid id, LineSave req, TorqdDb db, AuditTrail audit) =>
+        {
+            var line = await db.ProductLines.FirstOrDefaultAsync(l => l.Id == id);
+            if (line is null) return Results.NotFound();
+            if (Validate.Required(req.Name, "Name", 120) is { } err) return Validate.Problem(err);
+            var key = req.Name.Trim().ToLowerInvariant();
+            if (await db.ProductLines.AnyAsync(l => l.NameKey == key && l.Id != id)) return Validate.Problem("A product line with that name already exists.", 409);
+            line.Name = req.Name.Trim(); line.NameKey = key; line.Description = Clean(req.Description); line.IsHidden = req.IsHidden; line.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "product-line", id.ToString(), $"Edited product line {line.Name}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.LinesManage);
+
+        g.MapPut("/lines/order", async (LineOrder req, TorqdDb db) =>
+        {
+            var lines = await db.ProductLines.ToListAsync();
+            for (var i = 0; i < req.Ids.Count; i++)
+                if (lines.FirstOrDefault(l => l.Id == req.Ids[i]) is { } l) l.SortOrder = i + 1;
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAny(Permissions.LinesManage);
+
+        g.MapDelete("/lines/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        {
+            var line = await db.ProductLines.FirstOrDefaultAsync(l => l.Id == id);
+            if (line is null) return Results.NotFound();
+            if (await db.Parts.AnyAsync(p => p.ProductLineId == id)) return Validate.Problem("This line still has parts. Move or delete them first.", 409);
+            db.ProductLines.Remove(line);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("delete", "product-line", id.ToString(), $"Deleted product line {line.Name}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.LinesManage);
+
+        // ---------- Parts ----------
+        g.MapGet("/parts", async (Guid? lineId, string? q, string? filter, TorqdDb db) =>
+        {
+            var parts = db.Parts.AsNoTracking().AsQueryable();
+            if (lineId is { } l) parts = parts.Where(p => p.ProductLineId == l);
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+                parts = parts.Where(p => EF.Functions.ILike(p.PartNumber, like, "\\") || EF.Functions.ILike(p.Description ?? "", like, "\\")
+                    || EF.Functions.ILike(p.DrawingNumber ?? "", like, "\\") || EF.Functions.ILike(p.Customer ?? "", like, "\\"));
+            }
+            var since = DateTime.UtcNow.AddDays(-7);
+            var counts = new
+            {
+                all = await parts.CountAsync(),
+                noDrawing = await parts.CountAsync(p => !db.PartDrawingLinks.Any(k => k.PartId == p.Id)),
+                linked = await parts.CountAsync(p => db.PartDrawingLinks.Any(k => k.PartId == p.Id)),
+                recent = await parts.CountAsync(p => p.UpdatedAt >= since),
+            };
+            parts = filter switch
+            {
+                "noDrawing" => parts.Where(p => !db.PartDrawingLinks.Any(k => k.PartId == p.Id)),
+                "linked" => parts.Where(p => db.PartDrawingLinks.Any(k => k.PartId == p.Id)),
+                "recent" => parts.Where(p => p.UpdatedAt >= since),
+                _ => parts,
+            };
+            var rows = await (from p in parts
+                              join k in db.PartDrawingLinks on p.Id equals k.PartId into lk
+                              from k in lk.DefaultIfEmpty()
+                              join d in db.Drawings on k.DrawingId equals d.Id into dk
+                              from d in dk.DefaultIfEmpty()
+                              orderby p.PartKey
+                              select new
+                              {
+                                  p.Id, p.ProductLineId, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Notes, p.UpdatedAt, p.UpdatedByName,
+                                  drawing = d == null ? null : new
+                                  {
+                                      d.Id, d.DrawingNumber, d.Title,
+                                      revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
+                                      status = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
+                                  },
+                              }).Take(2000).ToListAsync();
+            return Results.Ok(new { counts, rows });
+        }).RequireAny(Permissions.EngView);
+
+        g.MapGet("/parts/{id:guid}", async (Guid id, TorqdDb db) =>
+        {
+            var p = await db.Parts.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (p is null) return Results.NotFound();
+            var line = await db.ProductLines.AsNoTracking().FirstAsync(l => l.Id == p.ProductLineId);
+            var link = await db.PartDrawingLinks.AsNoTracking().FirstOrDefaultAsync(k => k.PartId == id);
+            object? drawing = null;
+            if (link is not null)
+            {
+                var d = await db.Drawings.AsNoTracking().FirstAsync(x => x.Id == link.DrawingId);
+                var rev = await db.DrawingRevisions.AsNoTracking().Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).FirstOrDefaultAsync();
+                drawing = new
+                {
+                    d.Id, d.DrawingNumber, d.Title, revision = rev?.Revision, status = rev?.Status, revisionId = rev?.Id, fileName = rev?.FileName,
+                    link.LinkedAt, link.LinkedByName, link.Method,
+                };
+            }
+            return Results.Ok(new
+            {
+                p.Id, p.ProductLineId, lineName = line.Name, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Notes,
+                p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName, drawing,
+            });
+        }).RequireAny(Permissions.EngView);
+
+        g.MapPost("/parts", async (PartSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            if (await CheckPart(req, null, db) is { } bad) return bad;
+            var me = await current.GetAsync();
+            var p = new Part { CreatedByName = me?.DisplayName };
+            Apply(p, req, me?.DisplayName);
+            db.Parts.Add(p);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("create", "part", p.Id.ToString(), $"Added part {p.PartNumber}");
+            return Results.Created($"/api/eng/parts/{p.Id}", new { id = p.Id });
+        }).RequireAny(Permissions.PartsEdit);
+
+        g.MapPut("/parts/{id:guid}", async (Guid id, PartSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var p = await db.Parts.FirstOrDefaultAsync(x => x.Id == id);
+            if (p is null) return Results.NotFound();
+            if (await CheckPart(req, id, db) is { } bad) return bad;
+            Apply(p, req, (await current.GetAsync())?.DisplayName);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "part", id.ToString(), $"Edited part {p.PartNumber}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.PartsEdit);
+
+        g.MapDelete("/parts/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        {
+            var p = await db.Parts.FirstOrDefaultAsync(x => x.Id == id);
+            if (p is null) return Results.NotFound();
+            db.Parts.Remove(p);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("delete", "part", id.ToString(), $"Deleted part {p.PartNumber}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.PartsDelete);
+
+        // Delete all parts in one line. The person types the line name to confirm.
+        g.MapPost("/lines/{id:guid}/delete-parts", async (Guid id, DeleteAll req, TorqdDb db, AuditTrail audit) =>
+        {
+            var line = await db.ProductLines.FirstOrDefaultAsync(l => l.Id == id);
+            if (line is null) return Results.NotFound();
+            if (!string.Equals((req.Confirm ?? "").Trim(), line.Name, StringComparison.Ordinal)) return Validate.Problem($"Type {line.Name} exactly to confirm.");
+            var n = await db.Parts.Where(p => p.ProductLineId == id).ExecuteDeleteAsync();
+            await audit.RecordAsync("delete", "product-line", id.ToString(), $"Deleted all {n} parts in {line.Name}");
+            return Results.Ok(new { deleted = n });
+        }).RequireAny(Permissions.PartsDelete);
+
+        // ---------- Import a parts file into a line: preview first, save only when confirmed ----------
+        g.MapPost("/parts/import", async (HttpRequest request, TorqdDb db, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType) return Validate.Problem("Send the parts file as a form upload.");
+            var form = await request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            if (file is null) return Validate.Problem("Choose an Excel or CSV file.");
+            if (!Guid.TryParse(form["lineId"], out var lineId) || !await db.ProductLines.AnyAsync(l => l.Id == lineId, ct)) return Validate.Problem("Pick the product line to import into.");
+            var confirm = form["confirm"] == "true";
+            PartsImport.Table table;
+            try { await using var s = file.OpenReadStream(); var ms = new MemoryStream(); await s.CopyToAsync(ms, ct); ms.Position = 0; table = PartsImport.Read(ms, file.FileName); }
+            catch (InvalidDataException e) { return Validate.Problem(e.Message); }
+            catch { return Validate.Problem("That file couldn't be read. Save it as .xlsx or .csv and try again."); }
+            var (headerRow, cols, headers) = PartsImport.Detect(table);
+            if (headerRow < 0) return Validate.Problem("No Part number column was found in the first 10 rows.");
+
+            var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(l => l.Id, l => l.Name, ct);
+            var existing = await db.Parts.AsNoTracking().Select(p => new { p.PartKey, p.ProductLineId }).ToDictionaryAsync(p => p.PartKey, p => p.ProductLineId, ct);
+            string Cell(List<string> r, string key) => cols.TryGetValue(key, out var c) && c < r.Count ? r[c].Trim() : "";
+            var seen = new HashSet<string>();
+            var rows = new List<object>();
+            var toAdd = new List<Part>();
+            var me = (await current.GetAsync())?.DisplayName;
+            for (var i = headerRow + 1; i < table.Rows.Count && rows.Count < PartsImport.MaxRows; i++)
+            {
+                var r = table.Rows[i];
+                if (r.All(string.IsNullOrWhiteSpace)) continue;
+                var pn = Cell(r, "partNumber");
+                var row = new { row = i + 1, partNumber = pn, description = Cell(r, "description"), drawingNumber = Cell(r, "drawingNumber"), customer = Cell(r, "customer"), notes = Cell(r, "notes") };
+                string outcome = "add", message = "";
+                var key = pn.ToLowerInvariant();
+                if (pn.Length == 0) { outcome = "invalid"; message = "No part number."; }
+                else if (pn.Length > 100 || row.description.Length > 500 || row.drawingNumber.Length > 100 || row.customer.Length > 200 || row.notes.Length > 2000) { outcome = "invalid"; message = "A value is too long."; }
+                else if (existing.TryGetValue(key, out var inLine)) { outcome = "skip"; message = $"Already in the Part Master ({lines.GetValueOrDefault(inLine)}). Left as it is."; }
+                else if (!seen.Add(key)) { outcome = "skip"; message = "Listed more than once in this file. The first row is used."; }
+                rows.Add(new { row.row, row.partNumber, row.description, row.drawingNumber, row.customer, outcome, message });
+                if (outcome == "add")
+                    toAdd.Add(new Part
+                    {
+                        ProductLineId = lineId, PartNumber = pn, PartKey = key, Description = Clean(row.description), DrawingNumber = Clean(row.drawingNumber),
+                        Customer = Clean(row.customer), Notes = Clean(row.notes), CreatedByName = me, UpdatedByName = me,
+                    });
+            }
+            if (confirm && toAdd.Count > 0)
+            {
+                db.Parts.AddRange(toAdd);
+                await db.SaveChangesAsync(ct);
+                await audit.RecordAsync("create", "product-line", lineId.ToString(), $"Imported {toAdd.Count} parts into {lines[lineId]} from {file.FileName}");
+            }
+            return Results.Ok(new
+            {
+                saved = confirm, added = toAdd.Count, headers,
+                missing = PartsImport.Fields.Where(f => !cols.ContainsKey(f.Key)).Select(f => f.Label),
+                rows,
+            });
+        }).RequireAny(Permissions.PartsEdit);
+
+        g.MapGet("/parts/export", async (Guid lineId, string? format, TorqdDb db) =>
+        {
+            var line = await db.ProductLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == lineId);
+            if (line is null) return Results.NotFound();
+            var rows = await (from p in db.Parts.AsNoTracking().Where(p => p.ProductLineId == lineId)
+                              join k in db.PartDrawingLinks on p.Id equals k.PartId into lk
+                              from k in lk.DefaultIfEmpty()
+                              join d in db.Drawings on k.DrawingId equals d.Id into dk
+                              from d in dk.DefaultIfEmpty()
+                              orderby p.PartKey
+                              select new { p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Notes, linked = d == null ? null : d.DrawingNumber }).ToListAsync();
+            string[] head = ["Part number", "Description", "Drawing number", "Customer", "Notes", "Linked drawing"];
+            var data = rows.Select(r => new[] { r.PartNumber, r.Description ?? "", r.DrawingNumber ?? "", r.Customer ?? "", r.Notes ?? "", r.linked ?? "" }).ToList();
+            // The download is named after the product line exactly as written; characters Windows can't store become a space.
+            var baseName = new string(line.Name.Select(c => "\\/:*?\"<>|".Contains(c) ? ' ' : c).ToArray()).Trim();
+            if (format == "xlsx")
+            {
+                using var wb = new XLWorkbook();
+                var ws = wb.AddWorksheet("Parts");
+                for (var c = 0; c < head.Length; c++) { ws.Cell(1, c + 1).Value = head[c]; ws.Cell(1, c + 1).Style.Font.Bold = true; }
+                for (var r = 0; r < data.Count; r++) for (var c = 0; c < head.Length; c++) ws.Cell(r + 2, c + 1).SetValue(data[r][c]);
+                ws.Columns().AdjustToContents();
+                var ms = new MemoryStream(); wb.SaveAs(ms);
+                return Results.File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{baseName}.xlsx");
+            }
+            var sb = new StringBuilder();
+            static string Esc(string v) => v.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
+            sb.AppendLine(string.Join(",", head));
+            foreach (var r in data) sb.AppendLine(string.Join(",", r.Select(Esc)));
+            return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", $"{baseName}.csv");
+        }).RequireAny(Permissions.EngView);
+
+        // ---------- Manual links ----------
+        g.MapPut("/parts/{id:guid}/link", async (Guid id, LinkSet req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var p = await db.Parts.FirstOrDefaultAsync(x => x.Id == id);
+            var d = await db.Drawings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == req.DrawingId);
+            if (p is null || d is null) return Results.NotFound();
+            var existing = await db.PartDrawingLinks.FirstOrDefaultAsync(k => k.PartId == id);
+            if (existing is not null) db.PartDrawingLinks.Remove(existing);
+            db.PartDrawingLinks.Add(new PartDrawingLink { PartId = id, DrawingId = d.Id, LinkedByName = (await current.GetAsync())?.DisplayName, Method = "manual" });
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "part", id.ToString(), $"Linked part {p.PartNumber} to drawing {d.DrawingNumber}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.PartsLink);
+
+        g.MapDelete("/parts/{id:guid}/link", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        {
+            var k = await db.PartDrawingLinks.FirstOrDefaultAsync(x => x.PartId == id);
+            if (k is null) return Results.NoContent();
+            db.PartDrawingLinks.Remove(k);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "part", id.ToString(), "Unlinked the part's drawing");
+            return Results.NoContent();
+        }).RequireAny(Permissions.PartsLink);
+
+        // ---------- Link drawings / Link parts: runs only when pressed, preview first ----------
+        g.MapPost("/links/preview", async (LinkScope req, TorqdDb db) => Results.Ok(await PreviewAsync(req, db))).RequireAny(Permissions.PartsLink);
+
+        g.MapPost("/links/apply", async (LinkApply req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var me = (await current.GetAsync())?.DisplayName;
+            var partIds = req.Pairs.Select(x => x.PartId).Distinct().ToList();
+            var drawingIds = req.Pairs.Select(x => x.DrawingId).Distinct().ToList();
+            var parts = await db.Parts.Where(p => partIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+            var drawings = await db.Drawings.AsNoTracking().Where(d => drawingIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id);
+            var linked = await db.PartDrawingLinks.Where(k => partIds.Contains(k.PartId)).Select(k => k.PartId).ToListAsync();
+            var done = 0;
+            var skipped = new List<object>();
+            foreach (var pair in req.Pairs.DistinctBy(x => x.PartId))
+            {
+                // Each pair is checked again: the part is still unlinked and its Drawing number still matches the drawing.
+                if (!parts.TryGetValue(pair.PartId, out var p) || !drawings.TryGetValue(pair.DrawingId, out var d)) { skipped.Add(new { pair.PartId, reason = "Part or drawing no longer exists." }); continue; }
+                if (linked.Contains(p.Id)) { skipped.Add(new { pair.PartId, reason = $"{p.PartNumber} was linked by someone else meanwhile." }); continue; }
+                if (DrawingKeys.Key(p.DrawingNumber) != d.NumberKey || d.NumberKey.Length == 0) { skipped.Add(new { pair.PartId, reason = $"{p.PartNumber}'s Drawing number no longer matches {d.DrawingNumber}." }); continue; }
+                db.PartDrawingLinks.Add(new PartDrawingLink { PartId = p.Id, DrawingId = d.Id, LinkedByName = me, Method = "drawing-number" });
+                done++;
+            }
+            await db.SaveChangesAsync();
+            if (done > 0) await audit.RecordAsync("edit", "part", "many", $"Linked {done} parts to drawings by Drawing number");
+            return Results.Ok(new { linked = done, skipped });
+        }).RequireAny(Permissions.PartsLink);
+    }
+
+    public static async Task<object> PreviewAsync(LinkScope req, TorqdDb db)
+    {
+        var parts = db.Parts.AsNoTracking().AsQueryable();
+        if (req.ProductLineId is { } l) parts = parts.Where(p => p.ProductLineId == l);
+        var list = await parts.Select(p => new { p.Id, p.PartNumber, p.DrawingNumber, p.ProductLineId }).ToListAsync();
+        var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
+        var drawingsQ = db.Drawings.AsNoTracking().AsQueryable();
+        if (req.DrawingId is { } did) drawingsQ = drawingsQ.Where(d => d.Id == did);
+        var drawings = await drawingsQ.Select(d => new
+        {
+            d.Id, d.DrawingNumber, d.NumberKey,
+            revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
+        }).ToListAsync();
+        var byKey = drawings.Where(d => d.NumberKey.Length > 0).ToDictionary(d => d.NumberKey);
+        var allDrawings = await db.Drawings.AsNoTracking().Select(d => new { d.Id, d.DrawingNumber }).ToDictionaryAsync(d => d.Id, d => d.DrawingNumber);
+        var links = await db.PartDrawingLinks.AsNoTracking().ToDictionaryAsync(k => k.PartId, k => k.DrawingId);
+
+        var matches = new List<object>(); var unmatched = new List<object>(); var already = new List<object>();
+        var noNumber = 0;
+        foreach (var p in list.OrderBy(p => p.PartNumber, StringComparer.OrdinalIgnoreCase))
+        {
+            var key = DrawingKeys.Key(p.DrawingNumber);
+            var line = lines.GetValueOrDefault(p.ProductLineId);
+            if (links.TryGetValue(p.Id, out var linkedTo))
+            {
+                if (req.DrawingId is null || byKey.ContainsKey(key) || linkedTo == req.DrawingId)
+                    already.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, linkedDrawing = allDrawings.GetValueOrDefault(linkedTo), same = DrawingKeys.Key(allDrawings.GetValueOrDefault(linkedTo)) == key });
+                continue;
+            }
+            if (key.Length == 0) { if (req.DrawingId is null) noNumber++; continue; }
+            if (byKey.TryGetValue(key, out var d))
+                matches.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, drawingId = d.Id, drawing = d.DrawingNumber, d.revision });
+            else if (req.DrawingId is null)
+                unmatched.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber });
+        }
+        return new { matches, unmatched, alreadyLinked = already, noDrawingNumber = noNumber };
+    }
+
+    static async Task<IResult?> CheckPart(PartSave req, Guid? id, TorqdDb db)
+    {
+        if (Validate.Required(req.PartNumber, "Part number", 100) is { } e1) return Validate.Problem(e1);
+        if ((req.Description?.Length ?? 0) > 500 || (req.DrawingNumber?.Length ?? 0) > 100 || (req.Customer?.Length ?? 0) > 200 || (req.Notes?.Length ?? 0) > 2000)
+            return Validate.Problem("A value is too long.");
+        if (!await db.ProductLines.AnyAsync(l => l.Id == req.ProductLineId)) return Validate.Problem("Pick a product line.");
+        var key = req.PartNumber.Trim().ToLowerInvariant();
+        if (await db.Parts.AnyAsync(p => p.PartKey == key && p.Id != id)) return Validate.Problem("That part number is already in the Part Master.", 409);
+        return null;
+    }
+
+    static void Apply(Part p, PartSave req, string? by)
+    {
+        p.ProductLineId = req.ProductLineId;
+        p.PartNumber = req.PartNumber.Trim();
+        p.PartKey = p.PartNumber.ToLowerInvariant();
+        p.Description = Clean(req.Description);
+        p.DrawingNumber = Clean(req.DrawingNumber);
+        p.Customer = Clean(req.Customer);
+        p.Notes = Clean(req.Notes);
+        p.UpdatedAt = DateTime.UtcNow;
+        p.UpdatedByName = by;
+    }
+}

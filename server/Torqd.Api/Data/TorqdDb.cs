@@ -14,6 +14,14 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
     public DbSet<FileVersion> FileVersions => Set<FileVersion>();
+    public DbSet<ProductLine> ProductLines => Set<ProductLine>();
+    public DbSet<Part> Parts => Set<Part>();
+    public DbSet<Drawing> Drawings => Set<Drawing>();
+    public DbSet<DrawingRevision> DrawingRevisions => Set<DrawingRevision>();
+    public DbSet<PartDrawingLink> PartDrawingLinks => Set<PartDrawingLink>();
+    public DbSet<Markup> Markups => Set<Markup>();
+    public DbSet<WorkInstruction> WorkInstructions => Set<WorkInstruction>();
+    public DbSet<WorkInstructionRevision> WorkInstructionRevisions => Set<WorkInstructionRevision>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -85,6 +93,90 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.StorageKey).HasMaxLength(80);
             e.Property(x => x.ContentType).HasMaxLength(160);
             e.Property(x => x.Sha256).HasMaxLength(64);
+            e.Property(x => x.Note).HasMaxLength(400);
+        });
+
+        b.Entity<ProductLine>(e =>
+        {
+            e.ToTable("product_lines");
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.Property(x => x.NameKey).HasMaxLength(120);
+            e.Property(x => x.Description).HasMaxLength(400);
+            e.HasIndex(x => x.NameKey).IsUnique();
+        });
+        b.Entity<Part>(e =>
+        {
+            e.ToTable("parts");
+            e.Property(x => x.PartNumber).HasMaxLength(100);
+            e.Property(x => x.PartKey).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.DrawingNumber).HasMaxLength(100);
+            e.Property(x => x.Customer).HasMaxLength(200);
+            e.Property(x => x.Notes).HasMaxLength(2000);
+            e.HasIndex(x => x.PartKey).IsUnique();
+            e.HasIndex(x => x.ProductLineId);
+            e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<Drawing>(e =>
+        {
+            e.ToTable("drawings");
+            e.Property(x => x.DrawingNumber).HasMaxLength(100);
+            e.Property(x => x.NumberKey).HasMaxLength(100);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.HasIndex(x => x.NumberKey).IsUnique();
+            e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(x => x.Revisions).WithOne().HasForeignKey(r => r.DrawingId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<DrawingRevision>(e =>
+        {
+            e.ToTable("drawing_revisions");
+            e.HasIndex(x => new { x.DrawingId, x.Seq }).IsUnique();
+            e.Property(x => x.Revision).HasMaxLength(20);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.FileName).HasMaxLength(255);
+            e.Property(x => x.StorageKey).HasMaxLength(80);
+            e.Property(x => x.ContentType).HasMaxLength(160);
+            e.Property(x => x.Note).HasMaxLength(400);
+        });
+        b.Entity<PartDrawingLink>(e =>
+        {
+            e.ToTable("part_drawing_links");
+            e.HasKey(x => x.PartId);
+            e.Property(x => x.Method).HasMaxLength(20);
+            e.HasIndex(x => x.DrawingId);
+            e.HasOne<Part>().WithOne().HasForeignKey<PartDrawingLink>(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Markup>(e =>
+        {
+            e.ToTable("markups");
+            e.HasIndex(x => x.RevisionId);
+            e.Property(x => x.Kind).HasMaxLength(10);
+            e.Property(x => x.Color).HasMaxLength(9);
+            e.Property(x => x.Text).HasMaxLength(500);
+            e.HasOne<DrawingRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WorkInstruction>(e =>
+        {
+            e.ToTable("work_instructions");
+            e.Property(x => x.Number).HasMaxLength(100);
+            e.Property(x => x.NumberKey).HasMaxLength(100);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.StatusBeforeArchive).HasMaxLength(20);
+            e.Property(x => x.RejectReason).HasMaxLength(500);
+            e.HasIndex(x => x.NumberKey).IsUnique();
+            e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(x => x.Revisions).WithOne().HasForeignKey(r => r.WorkInstructionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WorkInstructionRevision>(e =>
+        {
+            e.ToTable("work_instruction_revisions");
+            e.HasIndex(x => new { x.WorkInstructionId, x.Seq }).IsUnique();
+            e.Property(x => x.Revision).HasMaxLength(20);
+            e.Property(x => x.FileName).HasMaxLength(255);
+            e.Property(x => x.StorageKey).HasMaxLength(80);
+            e.Property(x => x.ContentType).HasMaxLength(160);
             e.Property(x => x.Note).HasMaxLength(400);
         });
     }

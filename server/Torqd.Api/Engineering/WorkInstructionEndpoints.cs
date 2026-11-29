@@ -1,0 +1,187 @@
+using Microsoft.EntityFrameworkCore;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Endpoints;
+using Torqd.Api.Files;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Engineering;
+
+public record WiSave(string Number, string Title, Guid? ProductLineId);
+public record WiReject(string Reason);
+
+/// <summary>Work instructions saved as files: the company's own number, revisions it types, and a simple review: submit, approve (signed) or reject.</summary>
+public static class WorkInstructionEndpoints
+{
+    public static void MapWorkInstructions(this WebApplication app)
+    {
+        var g = app.MapGroup("/api/eng/wi");
+
+        g.MapGet("", async (Guid? lineId, string? status, string? q, TorqdDb db) =>
+        {
+            var w = db.WorkInstructions.AsNoTracking().AsQueryable();
+            if (lineId is { } l) w = w.Where(x => x.ProductLineId == l);
+            if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
+            else w = w.Where(x => x.Status != WiStatus.Archived);
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+                w = w.Where(x => EF.Functions.ILike(x.Number, like, "\\") || EF.Functions.ILike(x.Title, like, "\\"));
+            }
+            return Results.Ok(await w.OrderBy(x => x.NumberKey).Select(x => new
+            {
+                x.Id, x.Number, x.Title, x.ProductLineId, x.Status, x.UpdatedAt, x.ApprovedByName, x.ApprovedAt,
+                lineName = db.ProductLines.Where(p => p.Id == x.ProductLineId).Select(p => p.Name).FirstOrDefault(),
+                revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
+                fileName = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault(),
+            }).Take(3000).ToListAsync());
+        }).RequireAny(Permissions.EngView);
+
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
+        {
+            var w = await db.WorkInstructions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            var revisions = await db.WorkInstructionRevisions.AsNoTracking().Where(r => r.WorkInstructionId == id).OrderByDescending(r => r.Seq)
+                .Select(r => new { r.Id, r.Seq, r.Revision, r.FileName, r.ContentType, r.Size, r.Note, r.CreatedAt, r.CreatedByName }).ToListAsync();
+            var lineName = w.ProductLineId is { } lid ? await db.ProductLines.Where(x => x.Id == lid).Select(x => x.Name).FirstOrDefaultAsync() : null;
+            return Results.Ok(new
+            {
+                w.Id, w.Number, w.Title, w.ProductLineId, lineName, w.Status, w.ApprovedByName, w.ApprovedAt, w.RejectedByName, w.RejectReason,
+                w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName, revisions,
+            });
+        }).RequireAny(Permissions.EngView);
+
+        g.MapPost("", async (HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            if (!request.HasFormContentType) return Validate.Problem("Send the work instruction as a form upload.");
+            var form = await request.ReadFormAsync(ct);
+            var number = form["number"].ToString().Trim(); var title = form["title"].ToString().Trim(); var rev = form["revision"].ToString().Trim();
+            if ((Validate.Required(number, "Number", 100) ?? Validate.Required(title, "Title", 300) ?? Validate.Required(rev, "Revision", 20)) is { } err) return Validate.Problem(err);
+            var file = form.Files.GetFile("file");
+            if (file is null) return Validate.Problem("Choose the work instruction file.");
+            var name = Path.GetFileName(file.FileName);
+            if (FileNames.Problem(name) is { } bad) return Validate.Problem(bad);
+            Guid? lineId = Guid.TryParse(form["lineId"], out var lid) ? lid : null;
+            if (lineId is { } l0 && !await db.ProductLines.AnyAsync(l => l.Id == l0, ct)) return Validate.Problem("That product line doesn't exist.");
+            var key = number.ToLowerInvariant();
+            if (await db.WorkInstructions.AnyAsync(x => x.NumberKey == key, ct)) return Validate.Problem("A work instruction with that number already exists.", 409);
+            var me = (await current.GetAsync())?.DisplayName;
+            var (sk, size) = await DrawingEndpoints.StoreAsync(store, file, ct);
+            var w = new WorkInstruction { Number = number, NumberKey = key, Title = title, ProductLineId = lineId, CreatedByName = me, UpdatedByName = me };
+            w.Revisions.Add(new WorkInstructionRevision { Seq = 1, Revision = rev, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, Note = NoteOf(form) });
+            db.WorkInstructions.Add(w);
+            await db.SaveChangesAsync(ct);
+            await audit.RecordAsync("create", "work-instruction", w.Id.ToString(), $"Added work instruction {w.Number}");
+            return Results.Created($"/api/eng/wi/{w.Id}", new { id = w.Id });
+        }).RequireAny(Permissions.WiEdit);
+
+        g.MapPut("/{id:guid}", async (Guid id, WiSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var w = await db.WorkInstructions.FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            if ((Validate.Required(req.Number, "Number", 100) ?? Validate.Required(req.Title, "Title", 300)) is { } err) return Validate.Problem(err);
+            var key = req.Number.Trim().ToLowerInvariant();
+            if (await db.WorkInstructions.AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("Another work instruction already has that number.", 409);
+            if (req.ProductLineId is { } l && !await db.ProductLines.AnyAsync(x => x.Id == l)) return Validate.Problem("That product line doesn't exist.");
+            w.Number = req.Number.Trim(); w.NumberKey = key; w.Title = req.Title.Trim(); w.ProductLineId = req.ProductLineId;
+            w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-instruction", id.ToString(), $"Edited work instruction {w.Number}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.WiEdit);
+
+        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, IFileStore store, AuditTrail audit, CancellationToken ct) =>
+        {
+            var w = await db.WorkInstructions.Include(x => x.Revisions).FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (w is null) return Results.NotFound();
+            var keys = w.Revisions.Select(r => r.StorageKey).ToList();
+            db.WorkInstructions.Remove(w);
+            await db.SaveChangesAsync(ct);
+            foreach (var k in keys) { try { await store.DeleteAsync(k, ct); } catch { } }
+            await audit.RecordAsync("delete", "work-instruction", id.ToString(), $"Deleted work instruction {w.Number}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.WiDelete);
+
+        // A new revision goes back to Draft until it is approved again.
+        g.MapPost("/{id:guid}/revisions", async (Guid id, HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            var w = await db.WorkInstructions.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (w is null) return Results.NotFound();
+            if (w.Status == WiStatus.Archived) return Validate.Problem("Restore it before revising.", 409);
+            if (!request.HasFormContentType) return Validate.Problem("Send the file as a form upload.");
+            var form = await request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            var rev = form["revision"].ToString().Trim();
+            if (file is null) return Validate.Problem("Choose the file for this revision.");
+            if (Validate.Required(rev, "Revision", 20) is { } err) return Validate.Problem(err);
+            var name = Path.GetFileName(file.FileName);
+            if (FileNames.Problem(name) is { } bad) return Validate.Problem(bad);
+            var seq = (await db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == id).MaxAsync(r => (int?)r.Seq, ct) ?? 0) + 1;
+            var me = (await current.GetAsync())?.DisplayName;
+            var (sk, size) = await DrawingEndpoints.StoreAsync(store, file, ct);
+            db.WorkInstructionRevisions.Add(new WorkInstructionRevision { WorkInstructionId = id, Seq = seq, Revision = rev, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, Note = NoteOf(form) });
+            w.Status = WiStatus.Draft; w.ApprovedByName = null; w.ApprovedAt = null; w.RejectedByName = null; w.RejectReason = null;
+            w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = me;
+            await db.SaveChangesAsync(ct);
+            await audit.RecordAsync("edit", "work-instruction", id.ToString(), $"Revised work instruction {w.Number} to {rev}");
+            return Results.Ok(new { id });
+        }).RequireAny(Permissions.WiEdit);
+
+        g.MapPost("/{id:guid}/submit", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            Move(id, db, current, audit, [WiStatus.Draft], WiStatus.InReview, "Submitted", w => { w.RejectedByName = null; w.RejectReason = null; })).RequireAny(Permissions.WiEdit);
+
+        g.MapPost("/{id:guid}/approve", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var me = (await current.GetAsync())!;
+            return await Move(id, db, current, audit, [WiStatus.InReview], WiStatus.Released, "Approved", w => { w.ApprovedByName = me.DisplayName; w.ApprovedAt = DateTime.UtcNow; });
+        }).RequireAny(Permissions.WiApprove);
+
+        g.MapPost("/{id:guid}/reject", async (Guid id, WiReject req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            if (Validate.Required(req.Reason, "Reason", 500) is { } err) return Validate.Problem(err);
+            var me = (await current.GetAsync())!;
+            return await Move(id, db, current, audit, [WiStatus.InReview], WiStatus.Draft, "Rejected", w => { w.RejectedByName = me.DisplayName; w.RejectReason = req.Reason.Trim(); });
+        }).RequireAny(Permissions.WiApprove);
+
+        g.MapPost("/{id:guid}/archive", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            Move(id, db, current, audit, [WiStatus.Draft, WiStatus.InReview, WiStatus.Released], WiStatus.Archived, "Archived", w => w.StatusBeforeArchive = w.Status)).RequireAny(Permissions.WiEdit);
+
+        g.MapPost("/{id:guid}/restore", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var w = await db.WorkInstructions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            return await Move(id, db, current, audit, [WiStatus.Archived], w.StatusBeforeArchive ?? WiStatus.Draft, "Restored", x => x.StatusBeforeArchive = null);
+        }).RequireAny(Permissions.WiEdit);
+
+        g.MapGet("/revisions/{rid:guid}/file", async (Guid rid, bool? inline, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        {
+            var r = await db.WorkInstructionRevisions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rid, ct);
+            if (r is null) return Results.NotFound();
+            var s = await store.OpenReadAsync(r.StorageKey, ct);
+            if (inline == true && FileNames.Inline(r.FileName))
+            {
+                response.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'";
+                return Results.File(s, r.ContentType, enableRangeProcessing: true);
+            }
+            return Results.File(s, r.ContentType, r.FileName);
+        }).RequireAny(Permissions.EngView);
+    }
+
+    static string? NoteOf(IFormCollection form)
+    {
+        var n = form["note"].ToString().Trim();
+        return n.Length == 0 ? null : n.Length > 400 ? n[..400] : n;
+    }
+
+    static async Task<IResult> Move(Guid id, TorqdDb db, CurrentUser current, AuditTrail audit, string[] from, string to, string verb, Action<WorkInstruction> also)
+    {
+        var w = await db.WorkInstructions.FirstOrDefaultAsync(x => x.Id == id);
+        if (w is null) return Results.NotFound();
+        if (!from.Contains(w.Status)) return Validate.Problem($"A work instruction that is {w.Status} can't be {verb.ToLowerInvariant()}.", 409);
+        also(w);
+        w.Status = to; w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+        await db.SaveChangesAsync();
+        await audit.RecordAsync("edit", "work-instruction", id.ToString(), $"{verb} work instruction {w.Number}");
+        return Results.Ok(new { id, status = w.Status });
+    }
+}

@@ -81,11 +81,28 @@ public static class SystemEndpoints
                 results.AddRange(found.Select(f => new SearchHit("file", f.Name, $"Version {f.CurrentVersion}", $"/files/file/{f.Id}",
                     string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
             }
+            if (perms.Contains(Permissions.EngView))
+            {
+                var parts = await db.Parts.AsNoTracking().Where(p => EF.Functions.ILike(p.PartNumber, like, "\\") || EF.Functions.ILike(p.Description ?? "", like, "\\") || EF.Functions.ILike(p.DrawingNumber ?? "", like, "\\"))
+                    .OrderBy(p => p.PartKey).Take(30).ToListAsync();
+                results.AddRange(parts.Select(p => new SearchHit("part", p.PartNumber, p.Description ?? (p.DrawingNumber is null ? "Part" : $"Drawing number {p.DrawingNumber}"), $"/engineering/parts/{p.Id}",
+                    string.Equals(p.PartNumber, term, StringComparison.OrdinalIgnoreCase))));
+                var dwgs = await db.Drawings.AsNoTracking().Where(d => EF.Functions.ILike(d.DrawingNumber, like, "\\") || EF.Functions.ILike(d.Title ?? "", like, "\\"))
+                    .OrderBy(d => d.NumberKey).Take(20).ToListAsync();
+                results.AddRange(dwgs.Select(d => new SearchHit("drawing", d.DrawingNumber, d.Title ?? "Drawing", $"/engineering/drawings/{d.Id}",
+                    string.Equals(d.DrawingNumber, term, StringComparison.OrdinalIgnoreCase))));
+                var wis = await db.WorkInstructions.AsNoTracking().Where(w => EF.Functions.ILike(w.Number, like, "\\") || EF.Functions.ILike(w.Title, like, "\\"))
+                    .OrderBy(w => w.NumberKey).Take(20).ToListAsync();
+                results.AddRange(wis.Select(w => new SearchHit("wi", w.Number, w.Title, $"/engineering/wi/{w.Id}",
+                    string.Equals(w.Number, term, StringComparison.OrdinalIgnoreCase))));
+            }
+            // Exact matches first so a scan lands on the record it names.
+            results = results.OrderByDescending(r => r.Exact).ToList();
             return Results.Ok(results);
         }).RequireAny();
     }
 
     public record SearchHit(string Kind, string Title, string Detail, string Path, bool Exact);
 
-    private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+    public static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 }
