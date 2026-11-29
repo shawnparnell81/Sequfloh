@@ -1,3 +1,4 @@
+import { fmtDateTime } from "../../lib/dates";
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { Hero, SubStrip } from "../../components/Hero";
@@ -23,6 +24,7 @@ export function AdminHome() {
   return first ? <Navigate to={first.path} replace /> : <Navigate to="/" replace />;
 }
 
+/** Date and time for records, lists, prints and PDF views. Comes from the one shared formatter (MM/DD/YYYY). */
 export function fmtDate(iso: string) {
-  return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return fmtDateTime(iso);
 }

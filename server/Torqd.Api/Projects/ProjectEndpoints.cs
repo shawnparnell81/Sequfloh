@@ -367,6 +367,7 @@ public static class ProjectEndpoints
         for (var c = 0; c < head.Length; c++) { ws.Cell(startRow, c + 1).Value = head[c]; ws.Cell(startRow, c + 1).Style.Font.Bold = true; }
         var r = startRow + 1;
         foreach (var row in rows) { for (var c = 0; c < row.Length; c++) ws.Cell(r, c + 1).Value = Cell(row[c]); r++; }
+        Services.DateFormats.Apply(ws);
         ws.Columns().AdjustToContents();
     }
 

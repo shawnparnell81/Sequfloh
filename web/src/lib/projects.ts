@@ -1,3 +1,4 @@
+import { fmtDay, fmtYmd } from "./dates";
 import type { WoCard } from "./wo";
 
 export type ProjectRow = {
@@ -102,7 +103,7 @@ export function hrs(n: number | null | undefined): string {
 export function periodRange(kind: "day" | "week" | "month", d: Date): { start: Date; end: Date; label: string } {
   const start = new Date(d); start.setHours(0, 0, 0, 0);
   const end = new Date(start);
-  const fmt = (x: Date) => `${String(x.getMonth() + 1).padStart(2, "0")}/${String(x.getDate()).padStart(2, "0")}/${x.getFullYear()}`;
+  const fmt = fmtDay;
   if (kind === "day") { end.setDate(end.getDate() + 1); return { start, end, label: fmt(start) }; }
   if (kind === "week") {
     start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
@@ -121,8 +122,7 @@ export function customRange(from: string, to: string): { start: Date; end: Date;
   const [fy, fm, fd] = from.split("-").map(Number); const [ty, tm, td] = to.split("-").map(Number);
   const start = new Date(fy, fm - 1, fd); const end = new Date(ty, tm - 1, td + 1);
   if (end <= start) return null;
-  const f = (y: number, m: number, d: number) => `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}/${y}`;
-  return { start, end, label: `${f(fy, fm, fd)} – ${f(ty, tm, td)}` };
+  return { start, end, label: `${fmtYmd(from)} – ${fmtYmd(to)}` };
 }
 
 /** Client-side preview of Sequfloh's money rules (the server re-totals on save). */

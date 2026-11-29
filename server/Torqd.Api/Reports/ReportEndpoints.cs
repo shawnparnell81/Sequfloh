@@ -195,14 +195,12 @@ public static class ReportEndpoints
         if (on.Contains("summary")) foreach (var k in d.Summary) rows.Add(new object?[] { k.Label, k.Value });
         if (on.Contains("notes") && r.Notes is not null) rows.Add(new object?[] { "Notes", r.Notes });
         ProjectEndpoints.Table(ws, ["Item", "Value"], rows);
-        foreach (var c in ws.Column(2).CellsUsed()) if (c.DataType == XLDataType.DateTime) c.Style.DateFormat.Format = "mm/dd/yyyy hh:mm AM/PM";
 
         void Sheet(string key, string name, string[] head, IEnumerable<object?[]> data)
         {
             if (!on.Contains(key)) return;
             var s = wb.AddWorksheet(name);
             ProjectEndpoints.Table(s, head, data);
-            foreach (var c in s.CellsUsed()) if (c.DataType == XLDataType.DateTime) c.Style.DateFormat.Format = "mm/dd/yyyy hh:mm AM/PM";
         }
         var groupHead = new[] { "Group", "Orders", "Opened", "Closed", "Cancelled", "People hours", "Crew hours", "Total hours" };
         object?[] G(GroupRow x) => [x.Label, x.Orders, x.Opened, x.Closed, x.Cancelled, x.People, x.Crew, x.Total];
@@ -214,7 +212,7 @@ public static class ReportEndpoints
         Sheet("projects", "Projects", ["Project", "Status", "Orders worked", "People hours", "Crew hours", "Total hours", "Opened this month", "Closed this month"],
             d.Projects.Select(p => new object?[] { p.Name, p.Status, p.Orders, p.People, p.Crew, p.Total, p.OpenedIn, p.ClosedIn }));
         Sheet("people", "People", ["Person", "Entries", "Hours", "First", "Last"], d.People.Select(p => new object?[] { p.Person, p.Entries, p.Hours, p.First, p.Last }));
-        Sheet("days", "Days", ["Day", "Weekday", "Entries", "People hours", "Crew hours", "Total hours"], d.Days.Select(x => new object?[] { DateTime.Parse(x.Label), x.Sub, x.Entries, x.People, x.Crew, x.Total }));
+        Sheet("days", "Days", ["Day", "Weekday", "Entries", "People hours", "Crew hours", "Total hours"], d.Days.Select(x => new object?[] { Services.DateFormats.ParseDayKey(x.Label), x.Sub, x.Entries, x.People, x.Crew, x.Total }));
         Sheet("orders", r.Kind == ReportKind.Time ? "By order" : "Work orders", r.Kind == ReportKind.Time ? ["Work order or project", "Type", "Entries", "People hours", "Crew hours", "Total hours"] : orderHead,
             r.Kind == ReportKind.Time ? d.OrderHours.Select(x => new object?[] { x.Label, x.Sub, x.Entries, x.People, x.Crew, x.Total }) : d.Orders.Select(O));
         Sheet("toporders", "Most hours", orderHead, d.TopOrders.Select(O));

@@ -1,3 +1,5 @@
+import { fmtDay, fmtTime, fmtWeekdayDay } from "./dates";
+
 export type ConvRow = { id: string; kind: "direct" | "group"; name: string; members: string[]; lastAt: string; lastFrom: string | null; preview: string; unread: number };
 export type Member = { id: string; displayName: string; isActive: boolean; isOwner: boolean; joinedAt: string };
 export type ConvFile = { id: string; fileId: string; name: string; version: number; size: number; senderName: string; createdAt: string; messageId: string };
@@ -40,7 +42,7 @@ export function dayLabel(iso: string, now = new Date()): string {
   const diff = Math.round((day(now) - day(d)) / 86400000);
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
-  return d.toLocaleDateString([], { weekday: "long", month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  return fmtWeekdayDay(d);
 }
 
 /** Messages from the same person within five minutes sit together without repeating the name. */
@@ -51,12 +53,12 @@ export function groupsWith(prev: Msg | undefined, m: Msg): boolean {
 }
 
 export function timeShort(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return fmtTime(iso);
 }
 
 export function listTime(iso: string, now = new Date()): string {
   const d = new Date(iso);
-  return dayLabel(iso, now) === "Today" ? timeShort(iso) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return dayLabel(iso, now) === "Today" ? timeShort(iso) : fmtDay(d);
 }
 
 export const isImage = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);

@@ -80,8 +80,8 @@ public static class TimeEndpoints
             var sb = new StringBuilder("Person,Work order,Project,Activity,Started (UTC),Ended (UTC),Hours,Source,Note\r\n");
             var now = DateTime.UtcNow;
             foreach (var r in rows)
-                sb.Append(string.Join(",", Csv(r.t.UserName), Csv(r.number), Csv(r.project), Csv(r.t.Activity), Csv(r.t.StartedAt.ToString("yyyy-MM-dd HH:mm")),
-                    Csv(r.t.EndedAt?.ToString("yyyy-MM-dd HH:mm") ?? "running"), (WorkClock.Minutes(r.t, now) / 60).ToString("0.00", CultureInfo.InvariantCulture),
+                sb.Append(string.Join(",", Csv(r.t.UserName), Csv(r.number), Csv(r.project), Csv(r.t.Activity), Csv(Services.DateFormats.DateTime(r.t.StartedAt)),
+                    Csv(r.t.EndedAt is { } e ? Services.DateFormats.DateTime(e) : "running"), (WorkClock.Minutes(r.t, now) / 60).ToString("0.00", CultureInfo.InvariantCulture),
                     Csv(r.t.Source), Csv(r.t.Note))).Append("\r\n");
             return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "time.csv");
         }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);

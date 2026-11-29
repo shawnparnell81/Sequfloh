@@ -1,3 +1,4 @@
+import { fmtWeekdayDay } from "../../lib/dates";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -52,7 +53,7 @@ export function ShopFloor() {
     { key: "closed", label: "Closed", sub: "today", items: orders.filter((o) => o.status === "Closed") },
   ];
   const activeTypes = types.filter((t) => t.isActive);
-  const today = new Date().toLocaleDateString([], { weekday: "long", month: "short", day: "numeric" });
+  const today = fmtWeekdayDay(new Date());
 
   return (
     <div className="floor">

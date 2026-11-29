@@ -148,12 +148,13 @@ public static class WorkOrderEndpoints
                     for (var c = 0; c < head.Length; c++)
                         ws.Cell(r + 2, c + 1).Value = data[r][c] switch { null => ClosedXML.Excel.Blank.Value, DateTime d => d, double d => d, int i => i, var o => o.ToString() };
                 ws.Row(1).Style.Font.Bold = true;
+                Services.DateFormats.Apply(ws);
                 ws.Columns().AdjustToContents(1, Math.Min(data.Count + 1, 200));
                 var ms = new MemoryStream(); wb.SaveAs(ms);
                 return Results.File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "work-orders.xlsx");
             }
             var sb = new System.Text.StringBuilder(string.Join(",", head)).Append("\r\n");
-            foreach (var r in data) sb.Append(string.Join(",", r.Select(v => CsvCell(v switch { null => "", DateTime d => d.ToString("yyyy-MM-dd HH:mm"), double d => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), var o => o.ToString() ?? "" })))).Append("\r\n");
+            foreach (var r in data) sb.Append(string.Join(",", r.Select(v => CsvCell(v switch { null => "", DateTime d => Services.DateFormats.DateTime(d), double d => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), var o => o.ToString() ?? "" })))).Append("\r\n");
             return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "work-orders.csv");
         }).RequireAny(Permissions.WoView);
 

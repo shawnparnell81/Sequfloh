@@ -1,3 +1,5 @@
+import { fmtYmd } from "./dates";
+
 export type ReportKind = "monthly" | "time" | "wo";
 export const KINDS: { key: ReportKind; label: string; path: string; blurb: string }[] = [
   { key: "monthly", label: "Monthly", path: "/reports/monthly", blurb: "One month for the whole shop: orders opened and closed, hours, projects, chargebacks and forms." },
@@ -52,8 +54,7 @@ export function fmtKv(k: Kv, fmtDate: (iso: string) => string): string {
 
 /** "2026-11-24" from the server's day rows, shown in the app's usual date style. */
 export function dayText(ymd: string): string {
-  const [y, m, d] = ymd.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString([], { dateStyle: "medium" });
+  return fmtYmd(ymd);
 }
 
 /** The whole calendar month that holds "2026-11" (from an <input type="month">). */

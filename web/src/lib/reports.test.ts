@@ -22,6 +22,6 @@ describe("report helpers", () => {
   it("adds group rows and reads day keys as local days", () => {
     const g = { label: "a", orders: 2, opened: 1, closed: 1, cancelled: 0, people: 1.5, crew: 3, total: 4.5 };
     expect(sumGroups([g, { ...g, label: "b" }])).toMatchObject({ label: "Total", orders: 4, total: 9 });
-    expect(dayText("2026-11-24")).toBe(new Date(2026, 10, 24).toLocaleDateString([], { dateStyle: "medium" }));
+    expect(dayText("2026-11-24")).toBe("11/24/2026");
   });
 });

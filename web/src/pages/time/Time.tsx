@@ -1,3 +1,4 @@
+import { fmtDay, fmtWeekdayDay } from "../../lib/dates";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -89,7 +90,7 @@ export function Time() {
           <>
             <div className="pm-tools no-print">
               <button className="btn ghost" onClick={() => setWeek(addDays(week, -7))}>← Week</button>
-              <b className="weeklabel">{week.toLocaleDateString([], { month: "short", day: "numeric" })} – {addDays(week, 6).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })}</b>
+              <b className="weeklabel">{fmtDay(week)} – {fmtDay(addDays(week, 6))}</b>
               <button className="btn ghost" onClick={() => setWeek(addDays(week, 7))}>Week →</button>
               <button className="btn ghost" onClick={() => setWeek(weekStart(new Date()))}>This week</button>
               {manage && (
@@ -104,7 +105,7 @@ export function Time() {
               <a className="btn ghost" href={`/api/time/export?${new URLSearchParams({ ...range, ...(userParam && { userId: userParam }) })}`}>Export CSV</a>
               <button className="btn ghost" onClick={() => window.print()}>Print</button>
             </div>
-            <div className="week-strip">{days.map((d) => { const h = byDay(d).reduce((a, r) => a + hrs(r, now), 0); return <div key={d.toISOString()} className={`day${d.toDateString() === new Date().toDateString() ? " today" : ""}`}><small>{d.toLocaleDateString([], { weekday: "short" })}</small><b>{d.getDate()}</b><span className="mono">{h ? h.toFixed(1) : "–"}</span></div>; })}</div>
+            <div className="week-strip">{days.map((d) => { const h = byDay(d).reduce((a, r) => a + hrs(r, now), 0); return <div key={d.toISOString()} className={`day${d.toDateString() === new Date().toDateString() ? " today" : ""}`}><small>{fmtWeekdayDay(d, true)}</small><b>{h ? h.toFixed(1) : "–"}</b><span className="mono">{h ? "h" : ""}</span></div>; })}</div>
             <table className="grid-table">
               <thead><tr><th>Person</th><th>On</th><th>Start</th><th>End</th><th className="num">Hours</th><th>Note</th><th /></tr></thead>
               <tbody>

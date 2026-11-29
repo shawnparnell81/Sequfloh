@@ -117,5 +117,22 @@
   "decisions": {
     "by": "Shawn Parnell",
     "date": "11/28/2026"
+  },
+  "appDates": {
+    "format": "MM/DD/YYYY",
+    "zeroPadded": true,
+    "example": "11/28/2026",
+    "time": "h:mm AM/PM (12-hour), e.g. 11/28/2026 8:30 PM",
+    "appliesTo": [
+      "screens",
+      "reports",
+      "prints",
+      "PDF views",
+      "Excel exports",
+      "CSV exports",
+      "document headers"
+    ],
+    "storedValues": "unchanged (UTC instants and yyyy-MM-dd day keys); only display and output use this format",
+    "decidedBy": "Shawn, 11/28/2026"
   }
 }

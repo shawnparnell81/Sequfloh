@@ -99,7 +99,7 @@ The starting values are in `format-policy.rules.json`. Admin can change any of t
 
 These override the "in use" notes above wherever they differ:
 
-1. **Date format: `MM/DD/YYYY`** (two-digit month, two-digit day, four-digit year, e.g. `07/17/2026`). Note: POL-GEN-001 Rev E itself shows `7/17/2026` in its header and `6/17/26` in its revision history, so it doesn't meet this either.
+1. **Date format: `MM/DD/YYYY`** (two-digit month, two-digit day, four-digit year, e.g. `07/17/2026`). **Decided by Shawn (11/28/2026): this is the one date format everywhere in TORQ'D** — screens, reports, prints, PDF views, Excel and CSV exports — always zero-padded, e.g. `11/28/2026` (times as `11/28/2026 8:30 PM`). Only display and output use it; stored values are unchanged. It comes from one shared formatter: `web/src/lib/dates.ts` and `server/Torqd.Api/Services/DateFormats.cs`. Note: POL-GEN-001 Rev E itself shows `7/17/2026` in its header and `6/17/26` in its revision history, so it doesn't meet this either.
 2. **Header label: `Document ID:`**, which is what POL-GEN-001 Rev E uses:
    `Document ID: POL-GEN-001 | Rev: E | Title: Document Hierarchy and Naming Policy | Date: 7/17/2026 | Approved By: Maxwell Tollefson`. That's ` | ` (space, bar, space) between fields and `Page X of Y` at top right. POL-GEN-001's title line above the metadata is `POL-GEN-001 – Document Hierarchy and Naming Policy` (ID, en dash, title).
 3. **Sections: the list POL-GEN-001 follows and PRO-GEN-001 §4.2 requires** ("all Procedures shall follow this structure"): Header · 1.0 Purpose · 2.0 Scope · 3.0 Responsibilities · 4.0 Procedure · 5.0 Related Documents · 6.0 Revision History. POL-GEN-001 Rev E uses exactly these six (its 4.0 is titled "Procedure (Policy Details)").
