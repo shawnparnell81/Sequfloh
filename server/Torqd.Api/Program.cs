@@ -100,6 +100,7 @@ app.MapWorkOrderTypes();
 app.MapWorkOrders();
 app.MapTime();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
+Torqd.Api.Forms.Built.BuiltFormEndpoints.MapBuiltForms(app);
 Torqd.Api.Projects.ProjectEndpoints.MapProjects(app);
 Torqd.Api.Projects.ChargebackEndpoints.MapChargebacks(app);
 Torqd.Api.Reports.ReportEndpoints.MapReports(app);

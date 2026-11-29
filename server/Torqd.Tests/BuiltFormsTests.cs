@@ -1,0 +1,91 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace Torqd.Tests;
+
+[Collection("db")]
+public class BuiltFormsTests(TestApp app) : IAsyncLifetime
+{
+    public Task InitializeAsync() => app.ResetAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
+
+    internal static object Definition() => new
+    {
+        schemaVersion = 2,
+        sections = new object[] { new { key = "sec_part", title = "Part identification", columns = 3 }, new { key = "sec_checks", title = "Checks", columns = 2 } },
+        fields = new object[]
+        {
+            new { key = "lot", label = "Lot", type = "text", section = "sec_part", required = true },
+            new { key = "length", label = "Length", type = "number", section = "sec_checks", min = 0 },
+            new { key = "width", label = "Width", type = "number", section = "sec_checks" },
+            new { key = "area", label = "Area", type = "calc", section = "sec_checks", formula = "length * width", decimals = 2 },
+        },
+        tables = new object[]
+        {
+            new { key = "dims", title = "Dimensions", section = "sec_checks", columns = new object[]
+            {
+                new { key = "feature", label = "Feature", type = "text" },
+                new { key = "measured", label = "Measured", type = "number" },
+            }, totals = new object[] { new { column = "measured", function = "sum" } } },
+        },
+        signatures = new object[] { new { key = "inspected_by", label = "Inspected by", role = "performed", meaning = "Inspection performed as recorded.", section = "sec_checks", order = 1 } },
+    };
+
+    internal static async Task<Guid> Released(HttpClient c, string title = "Test Final Check", string docId = "FRM-TST-901")
+    {
+        var r = await c.PostAsJsonAsync("/api/forms/built", new { title, documentId = docId, category = "Test Quality" });
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        var id = (await Json(r)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/{id}/definition", new { definition = Definition() })).StatusCode);
+        var rel = await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "A", changeDescription = "Initial release", password = "test-password-1" });
+        Assert.Equal(HttpStatusCode.OK, rel.StatusCode);
+        return id;
+    }
+
+    [Fact]
+    public async Task A_built_form_is_released_filled_with_calculations_and_submitted()
+    {
+        var c = await app.SetupAdminAsync();
+        var id = await Released(c);
+
+        // A released revision can't be released again, and a wrong password can't release.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "A", changeDescription = "Again", password = "test-password-1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "B", changeDescription = "x", password = "nope-nope-1" })).StatusCode);
+        // A bad formula is refused by the designer.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/forms/built/{id}/definition", new { definition = new { schemaVersion = 2, sections = new[] { new { key = "s", title = "S" } }, fields = new[] { new { key = "x", label = "X", type = "calc", section = "s", formula = "1 +" } } } })).StatusCode);
+
+        var start = await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { reference = "Test Lot 1" });
+        Assert.Equal(HttpStatusCode.Created, start.StatusCode);
+        var s = await Json(start);
+        var eid = s.GetProperty("id").GetGuid();
+        Assert.Equal($"FRM-TST-901-{DateTime.UtcNow.Year}-001", s.GetProperty("recordNo").GetString());
+
+        // Submitting with a required field blank is refused.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsync($"/api/forms/built/entries/{eid}/submit", null)).StatusCode);
+
+        var rows = JsonSerializer.Serialize(new[] { new { feature = "A", measured = "1.5" }, new { feature = "B", measured = "2" } });
+        var saved = await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L1", ["length"] = "2.5", ["width"] = "4", ["dims"] = rows }, reference = "Test Lot 1" });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var d = await Json(saved);
+        Assert.Equal("10.00", d.GetProperty("values").GetProperty("area").GetString());
+        Assert.Equal("FRM-TST-901", d.GetProperty("header").GetProperty("documentId").GetString());
+        Assert.Equal("A", d.GetProperty("header").GetProperty("rev").GetString());
+        Assert.Equal("Test Admin", d.GetProperty("header").GetProperty("approvedBy").GetString());
+
+        // Bad numbers are refused; nothing is guessed.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["length"] = "abc" } })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/built/entries/{eid}/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L2" } })).StatusCode);
+        var reopened = await Json(await c.PostAsync($"/api/forms/built/entries/{eid}/reopen", null));
+        Assert.Equal("Draft", reopened.GetProperty("entry").GetProperty("status").GetString());
+
+        // A design with records can't be deleted; a second record numbers on.
+        Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/api/forms/built/{id}")).StatusCode);
+        var second = await Json(await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { }));
+        Assert.EndsWith("-002", second.GetProperty("recordNo").GetString());
+    }
+}
