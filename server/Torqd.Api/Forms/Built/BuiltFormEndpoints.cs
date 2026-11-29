@@ -277,12 +277,38 @@ public static class BuiltFormEndpoints
             return Results.Ok(await EntryDetail(db, e));
         }).RequireAny(Permissions.FormsSignOff);
 
-        g.MapDelete("/entries/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        // Attachment and photo fields: files kept with the record (stored as the record's own files).
+        g.MapPost("/entries/{id:guid}/files", async (Guid id, HttpRequest request, TorqdDb db, Files.FileService files, CurrentUser current, CancellationToken ct) =>
         {
-            var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id);
+            var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (e is null) return Results.NotFound();
+            if (e.Status != FilledStatus.Draft) return Validate.Problem($"This record is {e.Status.ToLowerInvariant()}. Reopen it to change it.", 409);
+            if (!request.HasFormContentType || (await request.ReadFormAsync(ct)).Files.GetFile("file") is not { } up) return Validate.Problem("Choose a file.");
+            await using var s = up.OpenReadStream();
+            var me = await Files.FileEndpoints.ActorAsync(current);
+            var r = await files.AddOwnedAsync(FileScope.Entry, id, null, Path.GetFileName(up.FileName), s, me, $"Attached to {e.RecordNo}", ct);
+            if (r.File is null) return Validate.Problem(r.Message ?? "Couldn't attach it.", r.Outcome == "conflict" ? 409 : 400);
+            db.FormEntryEvents.Add(new FormEntryEvent { EntryId = id, UserName = me.Name, Action = "Attached", Detail = r.File.Name });
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { id = r.File.Id, name = r.File.Name });
+        }).RequireAny(Permissions.FormsFill);
+
+        g.MapGet("/entries/{id:guid}/files/{fileId:guid}", async (Guid id, Guid fileId, TorqdDb db, Files.IFileStore store, CancellationToken ct) =>
+        {
+            var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fileId && x.Scope == FileScope.Entry && x.OwnerId == id, ct);
+            if (f is null) return Results.NotFound();
+            var v = await db.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == f.Id && x.Number == f.CurrentVersion, ct);
+            return Results.File(await store.OpenReadAsync(v.StorageKey, ct), f.ContentType, f.Name);
+        }).RequireAny(Permissions.FormsView);
+
+        g.MapDelete("/entries/{id:guid}", async (Guid id, TorqdDb db, Files.FileService files, AuditTrail audit, CancellationToken ct) =>
+        {
+            var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (e is null) return Results.NotFound();
+            var attached = await db.Files.Where(f => f.Scope == FileScope.Entry && f.OwnerId == id).ToListAsync(ct);
             db.FormEntries.Remove(e);
-            await db.SaveChangesAsync();
+            await db.SaveChangesAsync(ct);
+            foreach (var f in attached) await files.DeleteFileAsync(f, ct);
             await audit.RecordAsync("delete", "form-entry", id.ToString(), $"Deleted record {e.RecordNo}");
             return Results.NoContent();
         }).RequireAny(Permissions.FormsDelete);
@@ -338,8 +364,10 @@ public static class BuiltFormEndpoints
         var wo = e.WorkOrderId is { } w ? await db.WorkOrders.AsNoTracking().Where(x => x.Id == w).Select(x => new { x.Id, x.Number, x.Title }).FirstOrDefaultAsync() : null;
         var part = e.PartId is { } p ? await db.Parts.AsNoTracking().Where(x => x.Id == p).Select(x => new { x.Id, number = x.PartNumber }).FirstOrDefaultAsync() : null;
         var drawing = e.DrawingId is { } dw ? await db.Drawings.AsNoTracking().Where(x => x.Id == dw).Select(x => new { x.Id, number = x.DrawingNumber }).FirstOrDefaultAsync() : null;
+        var attached = await db.Files.AsNoTracking().Where(f => f.Scope == FileScope.Entry && f.OwnerId == e.Id).OrderBy(f => f.NameKey).Select(f => new { f.Id, f.Name }).ToListAsync();
         return new
         {
+            files = attached,
             entry = new { e.Id, e.RecordNo, e.Reference, e.Status, e.DesignId, e.CreatedAt, e.CreatedByName, e.UpdatedAt, e.UpdatedByName, e.SubmittedAt, e.SubmittedByName, e.SignedOffAt },
             header = new { v.DocumentId, v.Rev, v.Title, date = v.ReleasedAt, approvedBy = v.ApprovedByName, version = v.Number },
             definition = JsonDocument.Parse(v.DefinitionJson).RootElement,

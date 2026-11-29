@@ -8,6 +8,7 @@ import { statusTone, type DesignDetail, type FormDef } from "../../lib/builtForm
 import { Modal } from "../../components/Modal";
 import { FormsFrame } from "./FormsFrame";
 import { BuiltDesigner } from "./BuiltDesigner";
+import { FormSheet } from "./FormSheet";
 
 /** One built form: its controlled header, the designer, its released revisions and the records filled from it. */
 export function BuiltDesign() {
@@ -18,7 +19,7 @@ export function BuiltDesign() {
   const [d, setD] = useState<DesignDetail | null>(null);
   const [def, setDef] = useState<FormDef | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<"design" | "records" | "revisions">("design");
+  const [tab, setTab] = useState<"design" | "preview" | "records" | "revisions">("design");
   const [editing, setEditing] = useState(false);
   const [meta, setMeta] = useState({ title: "", documentId: "", category: "", description: "", recordPrefix: "" });
   const [releasing, setReleasing] = useState(false);
@@ -99,6 +100,7 @@ export function BuiltDesign() {
 
       <div className="tabs-row no-print">
         <button className={tab === "design" ? "on" : ""} onClick={() => setTab("design")}>Design</button>
+        <button className={tab === "preview" ? "on" : ""} onClick={() => setTab("preview")}>Preview</button>
         <button className={tab === "records" ? "on" : ""} onClick={() => setTab("records")}>Records <span className="count">{d.entries.length}</span></button>
         <button className={tab === "revisions" ? "on" : ""} onClick={() => setTab("revisions")}>Revision history <span className="count">{d.versions.length}</span></button>
         <span className="spacer" />
@@ -110,6 +112,8 @@ export function BuiltDesign() {
       </div>
 
       {tab === "design" && <BuiltDesigner def={def} readOnly={!manage || retired} onChange={(n) => { setDef(n); setDirty(true); }} />}
+      {tab === "preview" && <><p className="muted small no-print">How the form reads with what's in the designer now{dirty ? " (including unsaved changes)" : ""}. Try it out here; nothing typed in the preview is kept.</p>
+        <Preview def={def} header={{ documentId: x.documentId ?? "", rev: x.rev ?? "", title: x.title, date: x.releasedAt, approvedBy: x.approvedByName ?? "" }} /></>}
       {tab === "records" && (d.entries.length === 0 ? <div className="muted">No records yet.</div> : (
         <table className="grid-table">
           <thead><tr><th>Record</th><th>Reference</th><th>Rev</th><th>Status</th><th>Work order</th><th>Part</th><th>Last saved</th></tr></thead>
@@ -129,6 +133,11 @@ export function BuiltDesign() {
       {releasing && <ReleaseDialog id={x.id} first={!x.currentVersion} onClose={() => setReleasing(false)} onDone={async () => { setReleasing(false); setNote("Released."); await load(); }} />}
     </FormsFrame>
   );
+}
+
+function Preview({ def, header }: { def: FormDef; header: { documentId: string; rev: string; title: string; date: string | null; approvedBy: string } }) {
+  const [values, setValues] = useState<Record<string, string | null>>({});
+  return <FormSheet def={def} header={header} values={values} editable onChange={(k, v) => setValues((c) => ({ ...c, [k]: v }))} />;
 }
 
 function ReleaseDialog({ id, first, onClose, onDone }: { id: string; first: boolean; onClose: () => void; onDone: () => void }) {

@@ -88,4 +88,21 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         var second = await Json(await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { }));
         Assert.EndsWith("-002", second.GetProperty("recordNo").GetString());
     }
+
+    [Fact]
+    public async Task Files_attach_to_a_draft_record_and_are_removed_with_it()
+    {
+        var c = await app.SetupAdminAsync();
+        var id = await Released(c);
+        var eid = (await Json(await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { }))).GetProperty("id").GetGuid();
+        var up = new MultipartFormDataContent { { new ByteArrayContent(System.Text.Encoding.UTF8.GetBytes("photo")), "file", "Test photo.png" } };
+        var r = await c.PostAsync($"/api/forms/built/entries/{eid}/files", up);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var fid = (await Json(r)).GetProperty("id").GetGuid();
+        Assert.Equal("photo", await c.GetStringAsync($"/api/forms/built/entries/{eid}/files/{fid}"));
+        var d = await Json(await c.GetAsync($"/api/forms/built/entries/{eid}"));
+        Assert.Equal("Test photo.png", d.GetProperty("files")[0].GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/forms/built/entries/{eid}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/forms/built/entries/{eid}/files/{fid}")).StatusCode);
+    }
 }

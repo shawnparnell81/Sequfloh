@@ -3,7 +3,7 @@ export type Cond = { field: string; operator: string; value?: string | null };
 export type FieldDef = {
   key: string; label: string; type: string; required?: boolean; options?: string[] | null; min?: number | null; max?: number | null; unit?: string | null;
   formula?: string | null; section?: string | null; visibleWhen?: Cond | null; requiredWhen?: Cond | null; help?: string | null; prefill?: string | null;
-  width?: number | null; decimals?: number | null; resultLabels?: string[] | null; placeholder?: string | null;
+  width?: number | null; decimals?: number | null; resultLabels?: string[] | null; placeholder?: string | null; maxLength?: number | null;
 };
 export type TableDef = {
   key: string; title: string; section?: string | null; instructions?: string | null; columns: FieldDef[]; fixedRows?: string[] | null; minRows?: number; maxRows?: number;

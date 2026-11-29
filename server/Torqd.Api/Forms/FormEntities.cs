@@ -20,6 +20,8 @@ public static class FileScope
     public const string Form = "form";
     /// <summary>A filled form that isn't on a work order.</summary>
     public const string Filled = "filled";
+    /// <summary>A file attached to a record filled from a built form.</summary>
+    public const string Entry = "entry";
 }
 
 /// <summary>A blank form in the library. The file keeps the company's own name; filling always makes a copy.</summary>
