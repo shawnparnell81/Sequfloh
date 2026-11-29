@@ -16,7 +16,7 @@ export function FormSheet(p: Props) {
   const { def, header, values } = p;
   const visibleSections = def.sections.filter((s) => !s.parent && matches(s.visibleWhen, values));
   return (
-    <article className={`sheet${def.page?.orientation === "landscape" ? " landscape" : ""}`}>
+    <article className={`fsheet${def.page?.orientation === "landscape" ? " landscape" : ""}`}>
       <table className="sheet-frame"><thead><tr><td>
         <div className="hdr">
           <div className="row1">

@@ -35,62 +35,62 @@
 .doc-bar .crumbs-line { margin-right: auto; }
 .doc-bar .ref { display: flex; align-items: center; gap: 6px; font-size: 13px; } .doc-bar .ref input { width: 180px; }
 .warn-line { background: #f6eedf; color: #8a5a14; border: 1px solid #e3cfa6; padding: 6px 10px; margin: 0 0 10px; font-size: 13px; }
-.sheet { max-width: 980px; margin: 0 auto 20px; background: #fff; border: 1px solid #d5dbe1; padding: 32px 40px; font-family: Arial, "Helvetica Neue", sans-serif; font-size: 11pt; color: #1a1f24; }
-.sheet.landscape { max-width: 1240px; }
+.fsheet { max-width: 980px; margin: 0 auto 20px; background: #fff; border: 1px solid #d5dbe1; padding: 32px 40px; font-family: Arial, "Helvetica Neue", sans-serif; font-size: 11pt; color: #1a1f24; }
+.fsheet.landscape { max-width: 1240px; }
 .sheet-frame { width: 100%; border-collapse: collapse; } .sheet-frame > thead > tr > td, .sheet-frame > tbody > tr > td { padding: 0; }
-.sheet .hdr { border: 1px solid #9aa3ac; }
-.sheet .hdr .row1 { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid #9aa3ac; }
-.sheet .hdr .title { font-size: 14pt; font-weight: 700; }
-.sheet .hdr .pg { font-size: 9.5pt; color: #4a545e; white-space: nowrap; }
-.sheet .hdr .meta { display: flex; flex-wrap: wrap; font-size: 9.5pt; }
-.sheet .hdr .meta > div { padding: 5px 10px; border-right: 1px solid #c4cad0; } .sheet .hdr .meta > div:last-child { border-right: 0; }
-.sheet .hdr .meta span { font-weight: 700; }
-.sheet .rec { display: flex; flex-wrap: wrap; gap: 18px; margin: 8px 0 14px; font-size: 9.5pt; color: #4a545e; } .sheet .rec b { color: #1a1f24; }
-.sheet h3 { font-size: 11pt; font-weight: 700; margin: 18px 0 8px; padding-bottom: 3px; border-bottom: 2px solid #1f4e5a; color: #1f4e5a; }
-.sheet .note { font-size: 9.5pt; color: #4a545e; margin: 0 0 8px; }
-.sheet .fields-grid { display: grid; border-left: 1px solid #c4cad0; border-top: 1px solid #c4cad0; }
-.sheet .fcell { border-right: 1px solid #c4cad0; border-bottom: 1px solid #c4cad0; padding: 5px 8px; min-height: 44px; }
-.sheet .fcell label { display: block; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; color: #5f6973; }
-.sheet .fcell input:not([type=radio]):not([type=checkbox]):not([type=file]), .sheet .fcell select, .sheet .fcell textarea, .sheet .t input, .sheet .t select { width: 100%; font: inherit; font-size: 10.5pt; border: 1px solid #d5dbe1; border-radius: 3px; padding: 3px 6px; background: #fbfcfd; }
-.sheet .fcell .help { display: block; color: #6f7983; font-size: 8.5pt; margin-top: 2px; }
-.sheet .fcell.calc .v { font-weight: 700; }
-.sheet .instr { border-right: 1px solid #c4cad0; border-bottom: 1px solid #c4cad0; padding: 6px 8px; font-size: 9.5pt; color: #3d464f; background: #f6f8fa; }
-.sheet .v { font-size: 10.5pt; min-height: 1.3em; white-space: pre-wrap; }
-.sheet .tblock { margin: 10px 0; } .sheet .tblock-title { font-weight: 700; font-size: 10pt; margin-bottom: 4px; }
-.sheet table.t { width: 100%; border-collapse: collapse; font-size: 10pt; }
-.sheet .t th { background: #eef1f3; text-align: left; font-weight: 700; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .03em; color: #3d464f; }
-.sheet .t th, .sheet .t td { border: 1px solid #c4cad0; padding: 4px 6px; vertical-align: top; }
-.sheet .t th.grp { text-align: center; } .sheet .t td.rowlabel { font-weight: 600; background: #fafbfc; } .sheet .t td.calc { background: #f6f8fa; font-weight: 600; }
-.sheet .t tfoot td { background: #f6f8fa; font-weight: 700; } .sheet .t tfoot small { font-weight: 400; color: #6f7983; text-transform: uppercase; font-size: 7.5pt; }
-.sheet .pf { display: inline-block; min-width: 40px; text-align: center; font-size: 8.5pt; font-weight: 700; padding: 1px 6px; border: 1px solid #c4cad0; border-radius: 3px; }
-.sheet .pf.p { color: #2f6b4f; border-color: #8fb9a3; } .sheet .pf.f { color: #9b2c2c; border-color: #d49b9b; }
-.sheet .pf-pick { display: inline-flex; gap: 4px; } .sheet .pf-pick button { border: 1px solid #c4cad0; background: #fff; font-size: 8.5pt; font-weight: 700; padding: 2px 8px; border-radius: 3px; color: #4a545e; }
-.sheet .pf-pick button.on.pass { background: #e4f1ea; color: #2f6b4f; border-color: #8fb9a3; } .sheet .pf-pick button.on.fail { background: #f6e6e6; color: #9b2c2c; border-color: #d49b9b; } .sheet .pf-pick button.on.na { background: #eef1f3; }
-.sheet .choice-row { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 10pt; } .sheet .choice-row label { text-transform: none; letter-spacing: 0; font-size: 10pt; color: inherit; display: inline-flex; gap: 4px; align-items: center; }
-.sheet .linkish { background: none; border: 0; color: #2d6a78; font-size: 9pt; text-decoration: underline; }
-.sheet .repeat-item { border: 1px dashed #c4cad0; padding: 6px; margin-bottom: 8px; } .sheet .repeat-head { font-weight: 700; font-size: 9.5pt; margin-bottom: 4px; display: flex; justify-content: space-between; }
-.sheet .sig { display: grid; grid-template-columns: repeat(2, 1fr); border: 1px solid #c4cad0; border-right: 0; margin-top: 8px; }
-.sheet .sig > div { border-right: 1px solid #c4cad0; border-bottom: 1px solid #c4cad0; padding: 8px 10px; }
-.sheet .sig .role { font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; color: #5f6973; } .sheet .sig .name { font-size: 11pt; font-weight: 700; margin-top: 4px; } .sheet .sig .m { font-size: 9pt; color: #4a545e; }
-.sheet .foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 6px; border-top: 1px solid #c4cad0; font-size: 8.5pt; color: #5f6973; }
-.sheet .files-cell { display: grid; gap: 4px; font-size: 10pt; }
+.fsheet .hdr { border: 1px solid #9aa3ac; }
+.fsheet .hdr .row1 { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid #9aa3ac; }
+.fsheet .hdr .title { font-size: 14pt; font-weight: 700; }
+.fsheet .hdr .pg { font-size: 9.5pt; color: #4a545e; white-space: nowrap; }
+.fsheet .hdr .meta { display: flex; flex-wrap: wrap; font-size: 9.5pt; }
+.fsheet .hdr .meta > div { padding: 5px 10px; border-right: 1px solid #c4cad0; } .fsheet .hdr .meta > div:last-child { border-right: 0; }
+.fsheet .hdr .meta span { font-weight: 700; }
+.fsheet .rec { display: flex; flex-wrap: wrap; gap: 18px; margin: 8px 0 14px; font-size: 9.5pt; color: #4a545e; } .fsheet .rec b { color: #1a1f24; }
+.fsheet h3 { font-size: 11pt; font-weight: 700; margin: 18px 0 8px; padding-bottom: 3px; border-bottom: 2px solid #1f4e5a; color: #1f4e5a; }
+.fsheet .note { font-size: 9.5pt; color: #4a545e; margin: 0 0 8px; }
+.fsheet .fields-grid { display: grid; border-left: 1px solid #c4cad0; border-top: 1px solid #c4cad0; }
+.fsheet .fcell { border-right: 1px solid #c4cad0; border-bottom: 1px solid #c4cad0; padding: 5px 8px; min-height: 44px; }
+.fsheet .fcell label { display: block; font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; color: #5f6973; }
+.fsheet .fcell input:not([type=radio]):not([type=checkbox]):not([type=file]), .fsheet .fcell select, .fsheet .fcell textarea, .fsheet .t input, .fsheet .t select { width: 100%; font: inherit; font-size: 10.5pt; border: 1px solid #d5dbe1; border-radius: 3px; padding: 3px 6px; background: #fbfcfd; }
+.fsheet .fcell .help { display: block; color: #6f7983; font-size: 8.5pt; margin-top: 2px; }
+.fsheet .fcell.calc .v { font-weight: 700; }
+.fsheet .instr { border-right: 1px solid #c4cad0; border-bottom: 1px solid #c4cad0; padding: 6px 8px; font-size: 9.5pt; color: #3d464f; background: #f6f8fa; }
+.fsheet .v { font-size: 10.5pt; min-height: 1.3em; white-space: pre-wrap; }
+.fsheet .tblock { margin: 10px 0; } .fsheet .tblock-title { font-weight: 700; font-size: 10pt; margin-bottom: 4px; }
+.fsheet table.t { width: 100%; border-collapse: collapse; font-size: 10pt; }
+.fsheet .t th { background: #eef1f3; text-align: left; font-weight: 700; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .03em; color: #3d464f; }
+.fsheet .t th, .fsheet .t td { border: 1px solid #c4cad0; padding: 4px 6px; vertical-align: top; }
+.fsheet .t th.grp { text-align: center; } .fsheet .t td.rowlabel { font-weight: 600; background: #fafbfc; } .fsheet .t td.calc { background: #f6f8fa; font-weight: 600; }
+.fsheet .t tfoot td { background: #f6f8fa; font-weight: 700; } .fsheet .t tfoot small { font-weight: 400; color: #6f7983; text-transform: uppercase; font-size: 7.5pt; }
+.fsheet .pf { display: inline-block; min-width: 40px; text-align: center; font-size: 8.5pt; font-weight: 700; padding: 1px 6px; border: 1px solid #c4cad0; border-radius: 3px; }
+.fsheet .pf.p { color: #2f6b4f; border-color: #8fb9a3; } .fsheet .pf.f { color: #9b2c2c; border-color: #d49b9b; }
+.fsheet .pf-pick { display: inline-flex; gap: 4px; } .fsheet .pf-pick button { border: 1px solid #c4cad0; background: #fff; font-size: 8.5pt; font-weight: 700; padding: 2px 8px; border-radius: 3px; color: #4a545e; }
+.fsheet .pf-pick button.on.pass { background: #e4f1ea; color: #2f6b4f; border-color: #8fb9a3; } .fsheet .pf-pick button.on.fail { background: #f6e6e6; color: #9b2c2c; border-color: #d49b9b; } .fsheet .pf-pick button.on.na { background: #eef1f3; }
+.fsheet .choice-row { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 10pt; } .fsheet .choice-row label { text-transform: none; letter-spacing: 0; font-size: 10pt; color: inherit; display: inline-flex; gap: 4px; align-items: center; }
+.fsheet .linkish { background: none; border: 0; color: #2d6a78; font-size: 9pt; text-decoration: underline; }
+.fsheet .repeat-item { border: 1px dashed #c4cad0; padding: 6px; margin-bottom: 8px; } .fsheet .repeat-head { font-weight: 700; font-size: 9.5pt; margin-bottom: 4px; display: flex; justify-content: space-between; }
+.fsheet .sig { font-family: inherit; font-weight: 400; color: inherit; display: grid; grid-template-columns: repeat(2, 1fr); border: 1px solid #c4cad0; border-right: 0; margin-top: 8px; }
+.fsheet .sig > div { border-right: 1px solid #c4cad0; border-bottom: 1px solid #c4cad0; padding: 8px 10px; }
+.fsheet .sig .role { font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; color: #5f6973; } .fsheet .sig .name { font-size: 11pt; font-weight: 700; margin-top: 4px; } .fsheet .sig .m { font-size: 9pt; color: #4a545e; }
+.fsheet .foot { display: flex; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 6px; border-top: 1px solid #c4cad0; font-size: 8.5pt; color: #5f6973; }
+.fsheet .files-cell { display: grid; gap: 4px; font-size: 10pt; }
 .print-only { display: none; }
 .lookup { position: relative; } .lookup-hits { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid #c4cad0; display: grid; }
 .lookup-hits button { text-align: left; background: none; border: 0; border-bottom: 1px solid #eef1f3; padding: 6px 10px; font-family: var(--mono); }
 .lookup-hits button:hover { background: #eef4f7; } .lookup small.ok { color: #2f6b4f; }
-.sheet .sign-btn { margin: 6px 0 0; }
+.fsheet .sign-btn { margin: 6px 0 0; }
 /* Printing a built form: Letter, the controlled header repeated on every page, Page X of Y at the top right, Arial. */
 @page builtform { size: letter portrait; margin: 16mm 12mm 14mm; @top-right { content: "Page " counter(page) " of " counter(pages); font: 9pt Arial, sans-serif; color: #4a545e; } }
 @page builtform-wide { size: letter landscape; margin: 14mm 12mm 12mm; @top-right { content: "Page " counter(page) " of " counter(pages); font: 9pt Arial, sans-serif; color: #4a545e; } }
 @media print {
-  .print-area:has(.sheet)::before { display: none; }
-  .sheet { page: builtform; border: 0; padding: 0; max-width: none; margin: 0; }
-  .sheet.landscape { page: builtform-wide; }
+  .print-area:has(.fsheet)::before { display: none; }
+  .fsheet { page: builtform; border: 0; padding: 0; max-width: none; margin: 0; }
+  .fsheet.landscape { page: builtform-wide; }
   .sheet-frame > thead { display: table-header-group; }
-  .sheet .sh-section h3, .sheet .t tr, .sheet .sig, .sheet .fcell, .sheet .keep { break-inside: avoid; }
-  .sheet .sh-section h3 { break-after: avoid; }
-  .sheet .fcell input, .sheet .fcell select, .sheet .fcell textarea, .sheet .t input, .sheet .t select { border: 0 !important; background: none !important; padding: 0 !important; appearance: none; }
-  .sheet .fcell .help, .sheet .pf-pick button:not(.on), .sheet input[type=file] { display: none !important; }
+  .fsheet .sh-section h3, .fsheet .t tr, .fsheet .sig, .fsheet .fcell, .fsheet .keep { break-inside: avoid; }
+  .fsheet .sh-section h3 { break-after: avoid; }
+  .fsheet .fcell input, .fsheet .fcell select, .fsheet .fcell textarea, .fsheet .t input, .fsheet .t select { border: 0 !important; background: none !important; padding: 0 !important; appearance: none; }
+  .fsheet .fcell .help, .fsheet .pf-pick button:not(.on), .fsheet input[type=file] { display: none !important; }
 }
 /* Template library */
 .lib-split { display: grid; grid-template-columns: 240px 1fr; gap: 18px; align-items: start; }
