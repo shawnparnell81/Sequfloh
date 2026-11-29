@@ -1,0 +1,73 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Endpoints;
+
+public static class AuthEndpoints
+{
+    public static void MapAuth(this WebApplication app)
+    {
+        app.MapGet("/api/setup", async (TorqdDb db) => new { needed = !await db.Users.AnyAsync() });
+
+        // First run only: creates the first account and a role the person names, carrying every permission.
+        app.MapPost("/api/setup", async (SetupRequest req, TorqdDb db, IPasswordHasher<User> hasher, HttpContext http) =>
+        {
+            if (await db.Users.AnyAsync()) return Validate.Problem("Setup is already done.", 409);
+            var err = Validate.Required(req.DisplayName, "Name", 120) ?? Validate.Email(req.Email)
+                      ?? Validate.Password(req.Password) ?? Validate.Required(req.RoleName, "Role name", 80);
+            if (err is not null) return Validate.Problem(err);
+
+            var role = new Role { Name = req.RoleName.Trim(), Description = "Created during first-run setup." };
+            role.Permissions = Permissions.Keys.Select(k => new RolePermission { RoleId = role.Id, Permission = k }).ToList();
+            var user = new User { DisplayName = req.DisplayName.Trim(), Email = req.Email.Trim().ToLowerInvariant() };
+            user.PasswordHash = hasher.HashPassword(user, req.Password);
+            user.Roles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
+            db.Roles.Add(role);
+            db.Users.Add(user);
+            await db.SaveChangesAsync();
+            await SignInAsync(http, user);
+            return Results.Ok(new { id = user.Id });
+        });
+
+        app.MapPost("/api/auth/login", async (LoginRequest req, TorqdDb db, IPasswordHasher<User> hasher, HttpContext http) =>
+        {
+            var email = (req.Email ?? "").Trim().ToLowerInvariant();
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
+            if (user is null || !user.IsActive ||
+                hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password ?? "") == PasswordVerificationResult.Failed)
+                return Validate.Problem("Email or password is not right.", 401);
+            await SignInAsync(http, user);
+            return Results.Ok(new { id = user.Id });
+        }).RequireRateLimiting("login");
+
+        app.MapPost("/api/auth/logout", async (HttpContext http) =>
+        {
+            await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Results.Ok();
+        });
+
+        app.MapGet("/api/me", async (CurrentUser current) =>
+        {
+            var u = await current.GetAsync();
+            if (u is null) return Results.Unauthorized();
+            var perms = await current.PermissionsAsync();
+            return Results.Ok(new { u.Id, u.DisplayName, u.Email, permissions = perms.OrderBy(p => p) });
+        });
+    }
+
+    private static Task SignInAsync(HttpContext http, User user)
+    {
+        var identity = new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(ClaimTypes.Name, user.DisplayName),
+        }, CookieAuthenticationDefaults.AuthenticationScheme);
+        return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+    }
+}

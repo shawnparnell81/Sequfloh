@@ -1,0 +1,56 @@
+import { useState } from "react";
+
+type Props = {
+  editing: boolean;
+  isNew?: boolean;
+  saving?: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  onEdit: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onDelete: () => Promise<void> | void;
+  recordName: string;
+};
+
+const NO_PERMISSION = "You don't have permission. An Admin can grant it.";
+
+/** Print, Edit, Delete and Cancel: in the same place on every record. */
+export function RecordBar(p: Props) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="recordbar no-print" role="toolbar" aria-label="Record actions">
+      <button className="rb" onClick={() => window.print()} disabled={p.isNew}>Print</button>
+      {p.editing ? (
+        <button className="rb primary" onClick={p.onSave} disabled={p.saving}>{p.saving ? "Saving…" : "Save"}</button>
+      ) : (
+        <button className="rb" onClick={p.onEdit} disabled={!p.canEdit} title={p.canEdit ? undefined : NO_PERMISSION}>Edit</button>
+      )}
+      <button className="rb" onClick={p.onCancel}>Cancel</button>
+      <button className="rb danger" onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew}
+        title={p.canDelete ? undefined : NO_PERMISSION}>Delete</button>
+
+      {confirming && (
+        <div className="modal-back" onClick={() => !busy && setConfirming(false)}>
+          <div className="modal" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
+            <h2>Delete {p.recordName}?</h2>
+            <p>This can't be undone.</p>
+            <div className="modal-actions">
+              <button className="rb" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+              <button className="rb danger solid" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try { await p.onDelete(); } finally { setBusy(false); setConfirming(false); }
+              }}>{busy ? "Deleting…" : "Delete"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Lists get Print too, so any screen can go to paper. */
+export function PrintButton() {
+  return <button className="btn ghost no-print" onClick={() => window.print()}>Print</button>;
+}

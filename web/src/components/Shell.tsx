@@ -1,0 +1,70 @@
+import { useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useAuth } from "../lib/auth";
+import { useTabs } from "../lib/tabsContext";
+import { adminPages, stations } from "../lib/stations";
+import { SearchBar } from "./SearchBar";
+import { AskButton } from "./AskButton";
+
+function isOn(path: string, current: string) {
+  return path === "/" ? current === "/" : current.startsWith(path);
+}
+
+export function Shell({ children }: { children: ReactNode }) {
+  const { state, signOut, can } = useAuth();
+  const tabs = useTabs();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [menu, setMenu] = useState(false);
+  const [more, setMore] = useState(false);
+  const me = state.status === "signedIn" ? state.me : null;
+  const showAdmin = adminPages.some((a) => a.perms.some(can));
+  const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
+
+  return (
+    <div className="app">
+      <div className="rail no-print">
+        <Link to="/" className="logo" aria-label="TORQ'D home"><span className="stamp">T</span><span className="word">TORQ'D</span></Link>
+        <nav className="stations" aria-label="Stations">
+          {stations.map((s) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}</Link>)}
+          {showAdmin && <Link to="/admin" className={location.pathname.startsWith("/admin") ? "on" : ""}>Admin</Link>}
+        </nav>
+        <SearchBar />
+        <div className="me-wrap">
+          <button className="me" onClick={() => setMenu((m) => !m)} aria-label="Account">{initials}</button>
+          {menu && (
+            <div className="me-menu" onMouseLeave={() => setMenu(false)}>
+              <div className="me-name">{me?.displayName}<small>{me?.email}</small></div>
+              <button onClick={async () => { await signOut(); navigate("/"); }}>Sign out</button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="tabbar no-print" role="tablist" aria-label="Open pages">
+        {tabs.state.tabs.map((t) => (
+          <div key={t.path} role="tab" aria-selected={t.path === tabs.state.active} className={`tab ${t.path === tabs.state.active ? "on" : ""}`}>
+            <Link to={t.path}>{t.title}</Link>
+            <button className="x" aria-label={`Close ${t.title}`} onClick={() => tabs.close(t.path)}>×</button>
+          </div>
+        ))}
+      </div>
+
+      <main className="page">{children}</main>
+
+      <nav className="dock no-print" aria-label="Stations">
+        {stations.filter((s) => ["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => (
+          <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}</Link>
+        ))}
+        <button onClick={() => setMore((m) => !m)} className={more ? "on" : ""}>More</button>
+        {more && (
+          <div className="dock-more" onClick={() => setMore(false)}>
+            {stations.filter((s) => !["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
+            {showAdmin && <Link to="/admin">Admin</Link>}
+          </div>
+        )}
+      </nav>
+      <AskButton />
+    </div>
+  );
+}

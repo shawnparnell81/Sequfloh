@@ -1,0 +1,80 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Endpoints;
+
+public static class SystemEndpoints
+{
+    public static void MapSystem(this WebApplication app)
+    {
+        app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+        app.MapGet("/api/config", (IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask) => new
+        {
+            appName = "TORQ'D",
+            documentServer = new { configured = docs.Value.Configured },
+            assistant = new { enabled = ask.Value.Enabled, dailyLimit = ask.Value.DailyLimit },
+        }).RequireAny();
+
+        app.MapPost("/api/assistant/ask", (AskRequest req, IOptions<AssistantOptions> ask) =>
+            ask.Value.Enabled
+                ? Validate.Problem("Ask is set up but answers arrive in a later phase.", 501)
+                : Validate.Problem("Ask is off until an Admin adds an assistant key.", 503))
+            .RequireAny();
+
+        // ---------- Audit trail (Admin only, off by default) ----------
+        app.MapGet("/api/admin/audit/settings", async (AuditTrail audit) => new { enabled = await audit.IsEnabledAsync() })
+            .RequireAny(Permissions.AuditManage);
+
+        app.MapPut("/api/admin/audit/settings", async (AuditSettingsRequest req, TorqdDb db, AuditTrail audit) =>
+        {
+            var was = await audit.IsEnabledAsync();
+            if (was && !req.Enabled) await audit.RecordAsync("setting", "audit", "audit.enabled", "Turned the audit trail off");
+            var s = await db.Settings.FirstOrDefaultAsync(x => x.Key == AuditTrail.SettingKey);
+            if (s is null) db.Settings.Add(new AppSetting { Key = AuditTrail.SettingKey, Value = req.Enabled ? "true" : "false" });
+            else s.Value = req.Enabled ? "true" : "false";
+            await db.SaveChangesAsync();
+            if (!was && req.Enabled) await audit.RecordAsync("setting", "audit", "audit.enabled", "Turned the audit trail on");
+            return Results.Ok(new { enabled = req.Enabled });
+        }).RequireAny(Permissions.AuditManage);
+
+        app.MapGet("/api/admin/audit", async (TorqdDb db, int? take) =>
+            await db.AuditEntries.AsNoTracking().OrderByDescending(a => a.At).ThenByDescending(a => a.Id)
+                .Take(Math.Clamp(take ?? 200, 1, 1000)).ToListAsync())
+            .RequireAny(Permissions.AuditManage);
+
+        // ---------- Global search / scan lookup ----------
+        app.MapGet("/api/search", async (string? q, TorqdDb db, CurrentUser current) =>
+        {
+            var term = (q ?? "").Trim();
+            if (term.Length == 0) return Results.Ok(Array.Empty<object>());
+            var perms = await current.PermissionsAsync();
+            var like = $"%{EscapeLike(term)}%";
+            var results = new List<SearchHit>();
+
+            if (perms.Contains(Permissions.UsersView) || perms.Contains(Permissions.UsersManage))
+            {
+                var found = await db.Users.AsNoTracking()
+                    .Where(u => EF.Functions.ILike(u.DisplayName, like, "\\") || EF.Functions.ILike(u.Email, like, "\\"))
+                    .OrderBy(u => u.DisplayName).Take(20).ToListAsync();
+                results.AddRange(found.Select(u => new SearchHit("user", u.DisplayName, u.Email, $"/admin/users/{u.Id}",
+                    string.Equals(u.Email, term, StringComparison.OrdinalIgnoreCase))));
+            }
+            if (perms.Contains(Permissions.RolesManage) || perms.Contains(Permissions.UsersView))
+            {
+                var found = await db.Roles.AsNoTracking().Where(r => EF.Functions.ILike(r.Name, like, "\\"))
+                    .OrderBy(r => r.Name).Take(20).ToListAsync();
+                results.AddRange(found.Select(r => new SearchHit("role", r.Name, r.Description ?? "", $"/admin/roles/{r.Id}",
+                    string.Equals(r.Name, term, StringComparison.OrdinalIgnoreCase))));
+            }
+            return Results.Ok(results);
+        }).RequireAny();
+    }
+
+    public record SearchHit(string Kind, string Title, string Detail, string Path, bool Exact);
+
+    private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+}

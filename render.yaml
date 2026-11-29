@@ -1,0 +1,20 @@
+# Free staging only. Not deployed yet; nothing here touches the existing QualGuard IQ service or database.
+services:
+  - type: web
+    name: torqd-staging
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: ConnectionStrings__Default
+        sync: false   # free Neon database connection string, set in the dashboard
+      - key: DocumentServer__Url
+        sync: false   # ONLYOFFICE on the Oracle Always Free server, once it exists
+      - key: DocumentServer__JwtSecret
+        sync: false
+      - key: Assistant__ApiKey
+        sync: false   # Ask stays off until this is set
+      - key: Assistant__DailyLimit
+        value: "50"

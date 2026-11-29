@@ -1,0 +1,30 @@
+export type Station = { path: string; label: string; title: string; phase?: number; blurb: string };
+
+// The station rail. Stations that are not built yet say which phase builds them and show no data.
+export const stations: Station[] = [
+  { path: "/", label: "Floor", title: "Shop Floor", phase: 4, blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
+  { path: "/work-orders", label: "Work Orders", title: "Work Orders", phase: 4, blurb: "Every work order type, with optional sign-off, repair parts lists and FAI links." },
+  { path: "/projects", label: "Projects", title: "Projects", phase: 6, blurb: "Projects roll up every work order created under them and feed chargebacks." },
+  { path: "/engineering", label: "Engineering", title: "Engineering", phase: 3, blurb: "Part Master by product line, drawings, revisions and work instructions." },
+  { path: "/files", label: "Files", title: "Files", phase: 2, blurb: "File Explorer-style storage. Names are always exactly what you type." },
+  { path: "/forms", label: "Forms", title: "Forms", phase: 5, blurb: "Blank forms library, filled forms and copy-to-reuse." },
+  { path: "/time", label: "Time", title: "Time", phase: 4, blurb: "Clocks against work orders, projects and general work." },
+  { path: "/reports", label: "Reports", title: "Reports", phase: 6, blurb: "Chargebacks, monthly reports and every export." },
+  { path: "/messages", label: "Messages", title: "Messages", phase: 7, blurb: "Direct messages, channels and work order threads." },
+];
+
+export const adminPages = [
+  { path: "/admin/users", label: "Users", perms: ["users.view", "users.manage"] },
+  { path: "/admin/roles", label: "Roles", perms: ["roles.manage"] },
+  { path: "/admin/audit", label: "Audit trail", perms: ["audit.manage"] },
+];
+
+export function titleFor(path: string): string {
+  const s = stations.find((x) => x.path === path);
+  if (s) return s.title;
+  const a = adminPages.find((x) => x.path === path);
+  if (a) return a.label;
+  if (path === "/admin") return "Admin";
+  if (path.endsWith("/new")) return "New";
+  return "Record";
+}

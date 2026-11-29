@@ -1,0 +1,122 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { api, type PermissionDef, type RoleRec } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { useTabTitle } from "../../lib/tabsContext";
+import { RecordBar } from "../../components/RecordBar";
+import { AdminFrame, fmtDate } from "./AdminFrame";
+
+type Form = { name: string; description: string; permissions: string[] };
+
+export function RoleRecord() {
+  const { id = "new" } = useParams();
+  const isNew = id === "new";
+  const { can, refresh } = useAuth();
+  const navigate = useNavigate();
+  const [role, setRole] = useState<RoleRec | null>(null);
+  const [catalog, setCatalog] = useState<PermissionDef[]>([]);
+  const [editing, setEditing] = useState(isNew);
+  const [form, setForm] = useState<Form>({ name: "", description: "", permissions: [] });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useTabTitle(isNew ? "New role" : role?.name);
+
+  const toForm = (r: RoleRec): Form => ({ name: r.name, description: r.description ?? "", permissions: r.permissions });
+  const groups = useMemo(() => [...new Set(catalog.map((p) => p.group))], [catalog]);
+
+  useEffect(() => {
+    api<PermissionDef[]>("/api/permissions").then(setCatalog).catch(() => undefined);
+    if (!isNew) api<RoleRec>(`/api/roles/${id}`).then((r) => { setRole(r); setForm(toForm(r)); }).catch((e) => setError(e.message));
+  }, [id, isNew]);
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      if (isNew) {
+        const r = await api<{ id: string }>("/api/roles", { method: "POST", body: form });
+        navigate(`/admin/roles/${r.id}`, { replace: true });
+      } else {
+        await api(`/api/roles/${id}`, { method: "PUT", body: form });
+        const r = await api<RoleRec>(`/api/roles/${id}`);
+        setRole(r);
+        setForm(toForm(r));
+        setEditing(false);
+        await refresh();
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const cancel = () => {
+    if (isNew || !editing) return navigate("/admin/roles");
+    if (role) setForm(toForm(role));
+    setError("");
+    setEditing(false);
+  };
+
+  const remove = async () => {
+    try {
+      await api(`/api/roles/${id}`, { method: "DELETE" });
+      navigate("/admin/roles", { replace: true });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const toggle = (key: string) =>
+    setForm((f) => ({ ...f, permissions: f.permissions.includes(key) ? f.permissions.filter((k) => k !== key) : [...f.permissions, key] }));
+
+  if (!isNew && !role && !error) return <AdminFrame title="Role"><></></AdminFrame>;
+
+  return (
+    <AdminFrame title={isNew ? "New role" : "Role"}>
+      <div className="record">
+        <div className="record-head">
+          <div>
+            <div className="record-kind">Role</div>
+            <h2 className="record-title">{isNew ? "New role" : role?.name}</h2>
+          </div>
+          <RecordBar editing={editing} isNew={isNew} saving={saving} canEdit={can("roles.manage")} canDelete={can("roles.manage")}
+            onEdit={() => setEditing(true)} onSave={save} onCancel={cancel} onDelete={remove} recordName={role?.name ?? "this role"} />
+        </div>
+        {error && <div className="error">{error}</div>}
+
+        {editing ? (
+          <div className="fields">
+            <label>Role name<input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+            <label>Description<input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
+          </div>
+        ) : role && (
+          <dl className="props">
+            <dt>Role name</dt><dd>{role.name}</dd>
+            {role.description && <><dt>Description</dt><dd>{role.description}</dd></>}
+            <dt>Users</dt><dd className="mono">{role.userCount}</dd>
+            <dt>Last changed</dt><dd className="mono">{fmtDate(role.updatedAt)}</dd>
+          </dl>
+        )}
+
+        <h3 className="section-label">What this role can do</h3>
+        <div className="perm-groups">
+          {groups.map((g) => (
+            <div key={g} className="perm-group">
+              <div className="perm-group-name">{g}</div>
+              {catalog.filter((p) => p.group === g).map((p) => {
+                const on = form.permissions.includes(p.key);
+                return (
+                  <label key={p.key} className={`perm ${on ? "on" : ""} ${editing ? "" : "readonly"}`}>
+                    <input type="checkbox" checked={on} disabled={!editing} onChange={() => toggle(p.key)} />
+                    <span className="perm-text"><b>{p.label}</b><small>{p.description}</small></span>
+                  </label>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </AdminFrame>
+  );
+}

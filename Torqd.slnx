@@ -1,0 +1,6 @@
+<Solution>
+  <Folder Name="/server/">
+    <Project Path="server/Torqd.Api/Torqd.Api.csproj" />
+    <Project Path="server/Torqd.Tests/Torqd.Tests.csproj" />
+  </Folder>
+</Solution>

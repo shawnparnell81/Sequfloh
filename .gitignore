@@ -1,0 +1,8 @@
+bin/
+obj/
+node_modules/
+server/Torqd.Api/wwwroot/
+*.user
+.vs/
+.idea/
+appsettings.Local.json
