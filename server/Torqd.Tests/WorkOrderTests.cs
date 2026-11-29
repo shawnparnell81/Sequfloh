@@ -39,7 +39,7 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
     static object Wo(Guid typeId, string title, Guid? partId = null, bool signOff = false, Guid? wi = null, Guid? form = null, object[]? parts = null) => new
     {
         typeId, title, partId, customer = (string?)null, quantity = (int?)null, notes = (string?)null, signOffRequired = signOff,
-        workInstructionId = wi, validationFileId = form, parts,
+        workInstructionId = wi, validationFormId = form, parts,
     };
 
     [Fact]
@@ -84,14 +84,24 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         var dwgId = (await Json(await c.GetAsync("/api/eng/drawings")))[0].GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/eng/parts/{linked}/link", new { drawingId = dwgId })).StatusCode);
 
-        // Validation forms come from the folder Admin picks.
-        var folder = (await Json(await c.PostAsJsonAsync("/api/files/folders", new { parentId = (Guid?)null, name = "Test Validation Forms" }))).GetProperty("id").GetGuid();
-        var up = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes("a,b\n1,2\n")), "files", "Test Blank Form.csv" }, { new StringContent(folder.ToString()), "folderId" } };
-        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/files/upload", up)).StatusCode);
-        Assert.False((await Json(await c.GetAsync("/api/wo/validation-forms"))).GetProperty("configured").GetBoolean());
-        await c.PutAsJsonAsync("/api/wo-settings", new { validationFolderId = folder });
-        var forms = await Json(await c.GetAsync("/api/wo/validation-forms"));
-        var blankId = forms.GetProperty("forms")[0].GetProperty("id").GetGuid();
+        // Validation forms come from the Forms library; forms assigned to the part's line come first, nothing is picked for you.
+        async Task<Guid> Blank(string title, string kind, string file)
+        {
+            var up = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes("a,b\n1,2\n")), "file", file }, { new StringContent(title), "title" }, { new StringContent(kind), "kind" } };
+            var r = await c.PostAsync("/api/forms", up);
+            Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+            return (await Json(r)).GetProperty("id").GetGuid();
+        }
+        var blankId = await Blank("Test FAI Report", "fai", "Test Blank Form.csv");
+        var other = await Blank("Test Other Validation", "validation", "Test Other.csv");
+        await Blank("Test General", "general", "Test General.csv");
+        var before = await Json(await c.GetAsync($"/api/wo/validation-forms?partId={linked}"));
+        Assert.Equal(0, before.GetProperty("assigned").GetArrayLength());
+        Assert.Equal(2, before.GetProperty("others").GetArrayLength()); // general forms aren't validation forms
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = blankId })).StatusCode);
+        var forms = await Json(await c.GetAsync($"/api/wo/validation-forms?partId={linked}"));
+        Assert.Equal(blankId, forms.GetProperty("assigned")[0].GetProperty("id").GetGuid());
+        Assert.Equal(other, forms.GetProperty("others")[0].GetProperty("id").GetGuid());
 
         var w1 = (await Create(c, Wo(fai, "Test first article", linked, form: blankId))).GetProperty("id").GetGuid();
         var w2 = (await Create(c, Wo(fai, "Test first article two", unlinked))).GetProperty("id").GetGuid();
@@ -111,7 +121,13 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         // Saving a filled copy adds a version to the copy; the blank stays at version 1.
         var filled = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes("a,b\n9,9\n")), "file", "anything.csv" } };
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/wo-files/{copyId}/version", filled)).StatusCode);
-        Assert.Equal(1, (await Json(await c.GetAsync($"/api/files/{blankId}"))).GetProperty("file").GetProperty("version").GetInt32());
+        Assert.Equal(1, (await Json(await c.GetAsync($"/api/forms/{blankId}"))).GetProperty("template").GetProperty("version").GetInt32());
+        var onOrder = await Json(await c.GetAsync($"/api/wo/{w1}"));
+        Assert.Equal(copyId, onOrder.GetProperty("filledForm").GetProperty("id").GetGuid());
+        // The filled copy is also saved alongside its blank in the Forms library.
+        var alongside = await Json(await c.GetAsync($"/api/forms/filled?templateId={blankId}"));
+        Assert.Equal(1, alongside.GetArrayLength());
+        Assert.Equal("TF-0001", alongside[0].GetProperty("workOrderNumber").GetString());
         Assert.Equal("Test Blank Form.csv", (await Json(await c.GetAsync($"/api/wo-files/{copyId}"))).GetProperty("file").GetProperty("name").GetString());
 
         // Order files live on the order, not in the File Explorer.

@@ -26,6 +26,7 @@ if (string.Equals(builder.Configuration["Storage:Provider"], "S3", StringCompari
 else
     builder.Services.AddSingleton<IFileStore, LocalFileStore>();
 builder.Services.AddScoped<FileService>();
+builder.Services.AddScoped<Torqd.Api.Forms.FormsService>();
 builder.Services.AddHttpClient("onlyoffice", c => c.Timeout = TimeSpan.FromMinutes(2));
 var maxUpload = builder.Configuration.GetValue("Files:MaxUploadMb", 2048L) * 1024 * 1024;
 builder.Services.Configure<FormOptions>(o => { o.MultipartBodyLengthLimit = maxUpload; o.ValueCountLimit = 20000; });
@@ -90,6 +91,7 @@ app.MapWorkInstructions();
 app.MapWorkOrderTypes();
 app.MapWorkOrders();
 app.MapTime();
+Torqd.Api.Forms.FormEndpoints.MapForms(app);
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 

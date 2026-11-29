@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Browse } from "../../lib/api";
+import { Link } from "react-router-dom";
+import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { KIND_LABEL, TYPE_COLORS, type WoType } from "../../lib/wo";
 import { PrintButton } from "../../components/RecordBar";
@@ -11,19 +12,17 @@ const empty: Edit = { id: null, name: "", prefix: "", kind: "standard", color: "
 // The types the plan lists. Admin types each prefix; nothing is made up.
 const PLAN_TYPES = [["Repair", "repair"], ["Rework", "standard"], ["Validation", "standard"], ["Development", "standard"], ["FAI", "fai"], ["Inspection request", "standard"]] as const;
 
-/** Admin: work order types (name, prefix, next number, kind, color, on/off), their order, and where the blank validation forms live. */
+/** Admin: work order types (name, prefix, next number, kind, color, on/off), and their order. */
 export function WoTypes() {
   const { can } = useAuth();
   const manage = can("wo.types");
   const [types, setTypes] = useState<WoType[] | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [plan, setPlan] = useState(false);
-  const [folder, setFolder] = useState<{ validationFolderId: string | null; validationFolderName: string | null } | null>(null);
-  const [picking, setPicking] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(async () => {
-    try { setTypes(await api<WoType[]>("/api/wo-types")); setFolder(await api("/api/wo-settings")); } catch (e) { setError((e as Error).message); }
+    try { setTypes(await api<WoType[]>("/api/wo-types")); } catch (e) { setError((e as Error).message); }
   }, []);
   useEffect(() => { load(); }, [load]);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); return true; } catch (e) { setError((e as Error).message); return false; } };
@@ -64,12 +63,10 @@ export function WoTypes() {
         </table>
       )}
 
-      <div className="section-label">Validation forms folder</div>
       <div className="setting-row">
-        <div><b>{folder?.validationFolderName ?? "Not picked yet"}</b>
-          <small>FAI orders list every file in this Files folder (and its subfolders) as a validation form. Filling one makes a copy on the order; the blank is never changed.</small></div>
-        {manage && <button className="btn" onClick={() => setPicking(true)}>{folder?.validationFolderId ? "Change folder" : "Pick folder"}</button>}
-        {manage && folder?.validationFolderId && <button className="btn ghost" onClick={() => act(() => api("/api/wo-settings", { method: "PUT", body: { validationFolderId: null } }))}>Clear</button>}
+        <div><b>Validation forms</b>
+          <small>FAI orders pick their validation form from the Forms library. Forms assigned to the part's product line are listed first; nothing is picked automatically.</small></div>
+        <Link className="btn" to="/forms/assign">Product-line assignments</Link>
       </div>
 
       {edit && (
@@ -90,7 +87,6 @@ export function WoTypes() {
         </Modal>
       )}
       {plan && <PlanTypes onClose={() => setPlan(false)} onDone={() => { setPlan(false); load(); }} />}
-      {picking && <FolderPicker onClose={() => setPicking(false)} onPick={async (id) => { if (await act(() => api("/api/wo-settings", { method: "PUT", body: { validationFolderId: id } }))) setPicking(false); }} />}
     </AdminFrame>
   );
 }
@@ -120,17 +116,3 @@ function PlanTypes({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   );
 }
 
-function FolderPicker({ onClose, onPick }: { onClose: () => void; onPick: (id: string) => void }) {
-  const [at, setAt] = useState<string | null>(null);
-  const [data, setData] = useState<Browse | null>(null);
-  useEffect(() => { api<Browse>(`/api/files/browse${at ? `?folderId=${at}` : ""}`).then(setData).catch(() => setData(null)); }, [at]);
-  return (
-    <Modal title="Pick the validation forms folder" onClose={onClose} actions={<button className="rb primary" disabled={!at} onClick={() => at && onPick(at)}>Use this folder</button>}>
-      <div className="fpick-crumbs"><button className="linkish" onClick={() => setAt(null)}>Files</button>{data?.breadcrumb.map((c) => <span key={c.id}> / <button className="linkish" onClick={() => setAt(c.id)}>{c.name}</button></span>)}</div>
-      <div className="fpick-list">
-        {data?.folders.length === 0 && <div className="muted">No folders inside.</div>}
-        {data?.folders.map((f) => <button key={f.id} onClick={() => setAt(f.id)}>▸ {f.name}<small>{f.items} items</small></button>)}
-      </div>
-    </Modal>
-  );
-}

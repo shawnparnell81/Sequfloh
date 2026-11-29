@@ -1,0 +1,140 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+
+namespace Torqd.Tests;
+
+[Collection("db")]
+public class FormsTests(TestApp app) : IAsyncLifetime
+{
+    public Task InitializeAsync() => app.ResetAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
+
+    static async Task<HttpResponseMessage> AddBlank(HttpClient c, string title, string kind, string file, string body = "a,b\n1,2\n")
+    {
+        var up = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes(body)), "file", file }, { new StringContent(title), "title" }, { new StringContent(kind), "kind" }, { new StringContent("Test Quality"), "category" } };
+        return await c.PostAsync("/api/forms", up);
+    }
+
+    static async Task<Guid> Blank(HttpClient c, string title, string kind, string file, string body = "a,b\n1,2\n")
+    {
+        var r = await AddBlank(c, title, kind, file, body);
+        Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+        return (await Json(r)).GetProperty("id").GetGuid();
+    }
+
+    static MultipartFormDataContent Upload(string text, string name) => new() { { new ByteArrayContent(Encoding.UTF8.GetBytes(text)), "file", name } };
+
+    [Fact]
+    public async Task Filling_copies_the_blank_saves_it_alongside_and_reuse_submit_and_sign_off_work()
+    {
+        var c = await app.SetupAdminAsync();
+        var t = await Blank(c, "Test Receiving Check", "general", "QF-12 Receiving Check.csv");
+        Assert.Equal(HttpStatusCode.Conflict, (await AddBlank(c, "test receiving check", "general", "Other.csv")).StatusCode);
+
+        var fill = await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { workOrderId = (Guid?)null, reference = "Test Lot 7" });
+        Assert.Equal(HttpStatusCode.Created, fill.StatusCode);
+        var f1 = (await Json(fill)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/filled/{f1}/version", Upload("a,b\n7,7\n", "x.csv"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsync($"/api/forms/filled/{f1}/version", Upload("x", "x.xlsx"))).StatusCode);
+
+        // The blank is untouched and keeps its version; the filled copy keeps the blank's exact name.
+        var detail = await Json(await c.GetAsync($"/api/forms/{t}"));
+        Assert.Equal(1, detail.GetProperty("template").GetProperty("version").GetInt32());
+        Assert.Equal("a,b\n1,2\n", await c.GetStringAsync($"/api/forms/{t}/content"));
+        var filled = detail.GetProperty("filled");
+        Assert.Equal(1, filled.GetArrayLength());
+        Assert.Equal("QF-12 Receiving Check.csv", filled[0].GetProperty("fileName").GetString());
+        Assert.Equal(2, filled[0].GetProperty("version").GetInt32());
+
+        // Copy to reuse starts a new Draft with the filled contents.
+        var copy = await Json(await c.PostAsJsonAsync($"/api/forms/filled/{f1}/copy", new { workOrderId = (Guid?)null, reference = "Test Lot 8" }));
+        var f2 = copy.GetProperty("id").GetGuid();
+        Assert.Equal("a,b\n7,7\n", await c.GetStringAsync($"/api/forms/filled/{f2}/content"));
+        var f2d = await Json(await c.GetAsync($"/api/forms/filled/{f2}"));
+        Assert.Equal(f1, f2d.GetProperty("copiedFrom").GetProperty("id").GetGuid());
+        Assert.Equal("Draft", f2d.GetProperty("filled").GetProperty("status").GetString());
+
+        // Sign-off needs a submitted form; submitted and signed forms are locked until reopened.
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync($"/api/forms/filled/{f1}/signoff", new { note = (string?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/filled/{f1}/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsync($"/api/forms/filled/{f1}/version", Upload("z", "x.csv"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/forms/filled/{f1}/signoff", new { note = "Test ok" })).StatusCode);
+        var signed = await Json(await c.GetAsync($"/api/forms/filled/{f1}"));
+        Assert.Equal("Signed off", signed.GetProperty("filled").GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/filled/{f1}/reopen", null)).StatusCode);
+
+        // A blank with filled copies can be retired, not deleted. Deleting a filled form removes it.
+        Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/api/forms/{t}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/forms/filled/{f2}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/forms/filled/{f2}")).StatusCode);
+
+        // Forms never show in the File Explorer.
+        var root = await Json(await c.GetAsync("/api/files/browse"));
+        Assert.Equal(0, root.GetProperty("files").GetArrayLength());
+
+        // New versions of the blank keep the extension; filled copies remember the version they started from.
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/{t}/version", Upload("a,b,c\n", "anything.csv"))).StatusCode);
+        var f3 = (await Json(await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { workOrderId = (Guid?)null, reference = (string?)null }))).GetProperty("id").GetGuid();
+        Assert.Equal(2, (await Json(await c.GetAsync($"/api/forms/filled/{f3}"))).GetProperty("filled").GetProperty("templateVersion").GetInt32());
+        Assert.Equal(1, (await Json(await c.GetAsync($"/api/forms/filled/{f1}"))).GetProperty("filled").GetProperty("templateVersion").GetInt32());
+    }
+
+    [Fact]
+    public async Task Product_line_assignments_are_made_by_people_and_only_for_validation_and_FAI_forms()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
+        var fai = await Blank(c, "Test FAI Form", "fai", "Test FAI.csv");
+        var gen = await Blank(c, "Test General Form", "general", "Test General.csv");
+
+        // Adding forms assigns nothing on its own.
+        var map = await Json(await c.GetAsync("/api/forms/assignments"));
+        Assert.Equal(0, map[0].GetProperty("forms").GetArrayLength());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = gen })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = fai })).StatusCode);
+        map = await Json(await c.GetAsync("/api/forms/assignments"));
+        Assert.Equal(fai, map[0].GetProperty("forms")[0].GetProperty("id").GetGuid());
+
+        // Can't quietly turn an assigned form into a general one.
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PutAsJsonAsync($"/api/forms/{fai}", new { title = "Test FAI Form", kind = "general", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
+
+        // Only people with the assign permission can change assignments.
+        var role = await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test Viewer", permissions = new[] { "forms.view", "forms.fill" } }));
+        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Viewer", email = "viewer@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        var v = app.Client();
+        await v.PostAsJsonAsync("/api/auth/login", new { email = "viewer@example.test", password = "test-password-2" });
+        Assert.Equal(HttpStatusCode.Forbidden, (await v.DeleteAsync($"/api/forms/assignments/{line}/{fai}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await AddBlank(v, "Test Nope", "general", "Nope.csv")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/forms/assignments/{line}/{fai}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Form_packages_export_and_import_with_names_untouched()
+    {
+        var c = await app.SetupAdminAsync();
+        var a = await Blank(c, "Test Pack A", "validation", "Same Name.csv", "A\n");
+        await Blank(c, "Test Pack B", "general", "Same Name.csv", "B\n"); // two blanks may share a file name
+        var zip = await c.GetByteArrayAsync("/api/forms/export");
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/forms/{a}")).StatusCode);
+
+        MultipartFormDataContent Pack(bool confirm) => new() { { new ByteArrayContent(zip), "file", "forms-package.zip" }, { new StringContent(confirm ? "true" : "false"), "confirm" } };
+        var preview = await Json(await c.PostAsync("/api/forms/import", Pack(false)));
+        var items = preview.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal("new", items.Single(i => i.GetProperty("title").GetString() == "Test Pack A").GetProperty("outcome").GetString());
+        Assert.Equal("skip", items.Single(i => i.GetProperty("title").GetString() == "Test Pack B").GetProperty("outcome").GetString());
+        Assert.Equal(1, (await Json(await c.GetAsync("/api/forms"))).GetArrayLength()); // preview saved nothing
+
+        var done = await Json(await c.PostAsync("/api/forms/import", Pack(true)));
+        Assert.Equal(1, done.GetProperty("created").GetInt32());
+        var list = (await Json(await c.GetAsync("/api/forms"))).EnumerateArray().ToList();
+        var back = list.Single(x => x.GetProperty("title").GetString() == "Test Pack A");
+        Assert.Equal("validation", back.GetProperty("kind").GetString());
+        Assert.Equal("Same Name.csv", back.GetProperty("fileName").GetString());
+        Assert.Equal("A\n", await c.GetStringAsync($"/api/forms/{back.GetProperty("id").GetGuid()}/content"));
+    }
+}

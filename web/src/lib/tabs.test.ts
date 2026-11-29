@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeTab, emptyTabs, loadTabs, MAX_TABS, openTab, retitleTab } from "./tabs";
+import { closeTab, emptyTabs, loadTabs, MAX_TABS, openTab, restoreTabs, retitleTab, saveTabs } from "./tabs";
 
 describe("open-page tabs", () => {
   it("opens each page once and makes it active", () => {
@@ -31,5 +31,21 @@ describe("open-page tabs", () => {
     expect(s.tabs[0].title).toBe("Test Role");
     expect(loadTabs("not json")).toEqual(emptyTabs);
     expect(loadTabs(JSON.stringify({ tabs: [{ path: "javascript:x", title: "x" }], active: "" })).tabs).toEqual([]);
+  });
+});
+
+describe("tabs coming back on sign-in", () => {
+  const s = { tabs: [{ path: "/", title: "Shop Floor" }, { path: "/forms", title: "Forms" }], active: "/forms" };
+  const t0 = Date.UTC(2026, 10, 28, 12, 0, 0);
+  it("restores the same person's tabs within the window", () => {
+    expect(restoreTabs(saveTabs(s, "u1", t0), "u1", t0 + 29 * 60_000, 30)).toEqual(s);
+  });
+  it("clears them after the window, for someone else, or when Admin sets 0", () => {
+    const raw = saveTabs(s, "u1", t0);
+    expect(restoreTabs(raw, "u1", t0 + 31 * 60_000, 30)).toBeNull();
+    expect(restoreTabs(raw, "u2", t0 + 60_000, 30)).toBeNull();
+    expect(restoreTabs(raw, "u1", t0 + 60_000, 0)).toBeNull();
+    expect(restoreTabs(JSON.stringify(s), "u1", t0, 30)).toBeNull(); // no timestamp: start fresh
+    expect(restoreTabs("not json", "u1", t0, 30)).toBeNull();
   });
 });

@@ -10,7 +10,7 @@ const COPY: Record<Ask["kind"], { title: (n: string) => string; label?: string; 
   hold: { title: (n) => `Put ${n} on hold`, label: "Reason", required: true, button: "Put on hold", tone: "primary", note: "Every clock running on it stops." },
   close: { title: (n) => `Close ${n}`, label: "Closing note (optional)", button: "Close order", tone: "approve", note: "You'll be recorded as the closer. Every clock running on it stops." },
   cancel: { title: (n) => `Cancel ${n}`, label: "Reason", required: true, button: "Cancel order", tone: "danger solid", note: "The order stays on record as cancelled. Every clock running on it stops." },
-  delete: { title: (n) => `Delete ${n}?`, button: "Delete", tone: "danger solid", note: "Its parts list, filled forms, attachments and time go with it. This can't be undone." },
+  delete: { title: (n) => `Delete ${n}?`, button: "Delete", tone: "danger solid", note: "Its parts list, filled forms and attachments go with it. This can't be undone. Orders with time logged can only be cancelled." },
   signoff: { title: (n) => `Sign off ${n}`, label: "Note (optional)", button: "Sign off", tone: "approve", note: "Your name and the time are recorded." },
 };
 

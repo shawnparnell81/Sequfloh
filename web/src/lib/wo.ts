@@ -8,7 +8,7 @@ export type WoType = { id: string; name: string; prefix: string; kind: "standard
 export type WoCard = {
   id: string; number: string; title: string; status: string; typeId: string; typeName: string; typeColor: string; kind: string;
   partNumber: string | null; customer: string | null; productLineId: string | null; lineName: string | null;
-  signOffRequired: boolean; signedOff: boolean; holdReason: string | null;
+  signOffRequired: boolean; signedOff: boolean; holdReason: string | null; hasTime: boolean;
   createdAt: string; createdByName: string | null; closedAt: string | null; closedByName: string | null; cancelledAt: string | null;
   crew: Person[]; loggedSeconds: number; running: Running[];
 };
@@ -26,8 +26,8 @@ export type WoDetail = {
   partId: string | null; partNumber: string | null; partDescription: string | null; productLineId: string | null;
   drawing: { id: string | null; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null } | null;
   workInstruction: { id: string; number: string; title: string; status: string; revision: string | null; fileName: string | null } | null;
-  validationForm: { id: string; name: string; version: number } | null;
-  filledForm: { id: string; name: string; version: number; updatedAt: string; updatedByName: string | null } | null;
+  validationForm: { id: string; title: string; name: string; version: number } | null;
+  filledForm: { id: string; filledId: string; status: string; name: string; version: number; updatedAt: string; updatedByName: string | null } | null;
   signOffRequired: boolean; signedOffAt: string | null; signedOffByName: string | null; signOffNote: string | null;
   holdReason: string | null; startedAt: string | null; closedAt: string | null; closedByName: string | null; closeNote: string | null;
   cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null;
@@ -40,7 +40,7 @@ export type PartPick = {
   drawing: { id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null } | null;
 };
 export type WiPick = { id: string; number: string; title: string; status: string; revision: string | null };
-export type FormPick = { id: string; name: string; path: string; version: number };
+export type FormPick = { id: string; title: string; kind: string; category: string | null; fileName: string | null };
 
 export type TimeRow = {
   id: string; userId: string; userName: string; workOrderId: string | null; activity: string | null; startedAt: string; endedAt: string | null;
@@ -118,3 +118,5 @@ export function code128(text: string): number[] {
   const check = values.reduce((sum, v, i) => sum + v * (i + 1), 104) % 103;
   return [104, ...values, check, 106].flatMap((v) => [...C128[v]].map(Number));
 }
+
+export const HAS_TIME = "This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.";

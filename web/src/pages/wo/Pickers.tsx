@@ -54,18 +54,25 @@ export function WiSelect({ value, onChange }: { value: string; onChange: (v: str
   );
 }
 
-export function FormSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [data, setData] = useState<{ configured: boolean; folderName?: string; forms: FormPick[] } | null>(null);
-  useEffect(() => { api<{ configured: boolean; folderName?: string; forms: FormPick[] }>("/api/wo/validation-forms").then(setData).catch(() => undefined); }, []);
-  if (data && !data.configured) return <div className="note-box">Admin hasn't picked the folder that holds the blank validation forms yet (Admin → Work order types).</div>;
-  const groups = new Map<string, FormPick[]>();
-  data?.forms.forEach((f) => groups.set(f.path, [...(groups.get(f.path) ?? []), f]));
+/**
+ * FAI validation forms from the Forms library. Forms someone assigned to the part's product line are listed first.
+ * Nothing is picked for you: the choice stays "None" until a person picks one.
+ */
+export function FormSelect({ value, onChange, partId }: { value: string; onChange: (v: string) => void; partId?: string | null }) {
+  const [data, setData] = useState<{ lineName: string | null; assigned: FormPick[]; others: FormPick[] } | null>(null);
+  useEffect(() => {
+    api<{ lineName: string | null; assigned: FormPick[]; others: FormPick[] }>(`/api/wo/validation-forms${partId ? `?partId=${partId}` : ""}`).then(setData).catch(() => undefined);
+  }, [partId]);
+  if (data && data.assigned.length + data.others.length === 0) return <div className="note-box">No validation or FAI forms in the Forms library yet. Add one in Forms, then pick it here.</div>;
+  const opt = (f: FormPick) => <option key={f.id} value={f.id}>{f.title}{f.fileName && f.fileName !== f.title ? ` — ${f.fileName}` : ""}</option>;
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
-      <option value="">None</option>
-      {[...groups].map(([path, fs]) => path
-        ? <optgroup key={path} label={path}>{fs.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</optgroup>
-        : fs.map((f) => <option key={f.id} value={f.id}>{f.name}</option>))}
-    </select>
+    <>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">None</option>
+        {data && data.assigned.length > 0 && <optgroup label={`Assigned to ${data.lineName}`}>{data.assigned.map(opt)}</optgroup>}
+        {data && data.others.length > 0 && <optgroup label={data.assigned.length > 0 ? "Other forms" : "Forms library"}>{data.others.map(opt)}</optgroup>}
+      </select>
+      {data?.lineName && <small className="hint">{data.assigned.length > 0 ? `${data.assigned.length} form${data.assigned.length === 1 ? "" : "s"} assigned to ${data.lineName} listed first.` : `No forms are assigned to ${data.lineName} yet.`}</small>}
+    </>
   );
 }

@@ -11,6 +11,7 @@ public static class Permissions
     public const string UsersDelete = "users.delete";
     public const string RolesManage = "roles.manage";
     public const string AuditManage = "audit.manage";
+    public const string SignInSettings = "admin.signin";
     public const string SettingsManage = "settings.manage";
     public const string FilesView = "files.view";
     public const string FilesUpload = "files.upload";
@@ -40,6 +41,12 @@ public static class Permissions
     public const string WoTypes = "wo.types";
     public const string TimeLog = "time.log";
     public const string TimeManage = "time.manage";
+    public const string FormsView = "forms.view";
+    public const string FormsManage = "forms.manage";
+    public const string FormsAssign = "forms.assign";
+    public const string FormsFill = "forms.fill";
+    public const string FormsSignOff = "forms.signoff";
+    public const string FormsDelete = "forms.delete";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -50,6 +57,7 @@ public static class Permissions
         new(UsersDelete, "People", "Delete users", "Remove a user record."),
         new(RolesManage, "People", "Manage roles and permissions", "Create, edit and delete roles and choose what each role can do."),
         new(AuditManage, "Admin", "Audit trail", "Turn the audit trail on or off and read it."),
+        new(SignInSettings, "Admin", "Sign-in settings", "Set how long after leaving people's open tabs come back when they sign in again."),
         new(SettingsManage, "Admin", "System settings", "Change system-wide settings."),
         new(FilesView, "Files", "See and download files", "Browse folders, preview and download files, and export folders."),
         new(FilesUpload, "Files", "Upload and check out", "Upload files and folders, import zips, add versions, check files out and in, and create folders."),
@@ -79,6 +87,12 @@ public static class Permissions
         new(WoTypes, "Work orders", "Manage work order types", "Add work order types, set prefixes and numbers, turn types on and off, and pick the validation forms folder."),
         new(TimeLog, "Time", "Track my time", "Clock on and off, add past time for yourself and ask for corrections."),
         new(TimeManage, "Time", "Manage everyone's time", "See everyone's time, edit and delete entries, and approve or reject corrections."),
+        new(FormsView, "Forms", "See forms", "Open the forms library, blank and filled forms, and download them."),
+        new(FormsManage, "Forms", "Manage blank forms", "Add blank forms, edit their details, add new versions, reorder, retire and delete them, and import or export form packages."),
+        new(FormsAssign, "Forms", "Assign forms to product lines", "Choose which validation and FAI forms belong to each product line."),
+        new(FormsFill, "Forms", "Fill forms", "Start filled copies, save them, copy one to reuse, and submit them."),
+        new(FormsSignOff, "Forms", "Sign off forms", "Sign off submitted forms, and reopen submitted or signed forms."),
+        new(FormsDelete, "Forms", "Delete filled forms", "Delete a filled form and its file."),
     };
 
     public static readonly HashSet<string> Keys = Catalog.Select(p => p.Key).ToHashSet();

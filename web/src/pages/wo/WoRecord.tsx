@@ -4,7 +4,7 @@ import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize, typeBadge } from "../../lib/files";
-import { clock, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoPartLine } from "../../lib/wo";
+import { clock, HAS_TIME, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoPartLine } from "../../lib/wo";
 import { RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { useWoActions } from "./actions";
@@ -54,7 +54,7 @@ export function WoRecord() {
     setSaving(true);
     try {
       const partId = part ? part.id : partCleared ? null : w.partId;
-      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFileId: f.form || null } });
+      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null } });
       setEditing(false); setError(""); await load();
     } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   };
@@ -86,6 +86,7 @@ export function WoRecord() {
             <span>{w.card.running.length ? `${w.card.running.length} clocked on now` : `${w.time.length} entries`}</span>
           </div>
           <RecordBar editing={editing} saving={saving} canEdit={can("wo.edit") && open} canDelete={can("wo.delete")} recordName={`work order ${w.number}`}
+            deleteReason={w.card.hasTime ? HAS_TIME : undefined}
             onEdit={() => startEdit(w)} onSave={save} onCancel={() => (editing ? setEditing(false) : navigate(-1))}
             onDelete={async () => { try { await api(`/api/wo/${w.id}`, { method: "DELETE" }); navigate("/work-orders"); } catch (e) { setError((e as Error).message); } }} />
         </div>
@@ -119,7 +120,7 @@ export function WoRecord() {
             <label>Customer<input value={f.customer} onChange={(e) => setF({ ...f, customer: e.target.value })} /></label>
             <label>Quantity<input type="number" min="0" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
             {w.kind === "repair" && <label>Work instruction<WiSelect value={f.wi} onChange={(v) => setF({ ...f, wi: v })} /></label>}
-            {w.kind === "fai" && <label>Validation form<FormSelect value={f.form} onChange={(v) => setF({ ...f, form: v })} /></label>}
+            {w.kind === "fai" && <label>Validation form<FormSelect value={f.form} onChange={(v) => setF({ ...f, form: v })} partId={part ? part.id : partCleared ? null : w.partId} /></label>}
             <label className="span2">Notes<textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
             <label className="switch-row span2"><input type="checkbox" checked={f.signOff} onChange={(e) => setF({ ...f, signOff: e.target.checked })} /><span className="switch" aria-hidden /><span><b>Include sign-off on this order</b><small>Off unless turned on.</small></span></label>
           </div>
@@ -150,8 +151,8 @@ export function WoRecord() {
             {w.kind === "fai" && (
               w.validationForm
                 ? <button className="doc-tile form" onClick={() => full(`/view/wo/${w.id}/form`, `form-${w.id}`)}>
-                    <span className="dt-kind">Validation form</span><b>{w.validationForm.name}</b>
-                    <span>{w.filledForm ? `Filled copy · version ${w.filledForm.version}` : "Blank — opening starts this order's copy"}</span>
+                    <span className="dt-kind">Validation form</span><b>{w.validationForm.title}</b>
+                    <span>{w.filledForm ? `Filled copy · ${w.filledForm.status} · version ${w.filledForm.version}` : `Blank ${w.validationForm.name} — opening starts this order's copy`}</span>
                     <small>{w.filledForm?.updatedByName ? `Last saved by ${w.filledForm.updatedByName} · ${fmtDate(w.filledForm.updatedAt)}` : "The blank is never written to."}</small>
                     <em>{w.filledForm ? "Open filled copy ↗" : "Fill in full screen ↗"}</em></button>
                 : <div className="doc-tile empty"><span className="dt-kind">Validation form</span><b>None linked</b><small>{can("wo.edit") ? "Edit the order to pick one." : "None was picked."}</small></div>

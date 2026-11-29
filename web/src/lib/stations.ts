@@ -7,7 +7,7 @@ export const stations: Station[] = [
   { path: "/projects", label: "Projects", title: "Projects", phase: 6, blurb: "Projects roll up every work order created under them and feed chargebacks." },
   { path: "/engineering", label: "Engineering", title: "Engineering", blurb: "Part Master by product line, drawings, revisions and work instructions." },
   { path: "/files", label: "Files", title: "Files", blurb: "File Explorer-style storage. Names are always exactly what you type." },
-  { path: "/forms", label: "Forms", title: "Forms", phase: 5, blurb: "Blank forms library, filled forms and copy-to-reuse." },
+  { path: "/forms", label: "Forms", title: "Forms", blurb: "Blank forms library, filled forms saved alongside, copy-to-reuse and product-line assignments." },
   { path: "/time", label: "Time", title: "Time", blurb: "Clocks against work orders, projects and general work." },
   { path: "/reports", label: "Reports", title: "Reports", phase: 6, blurb: "Chargebacks, monthly reports and every export." },
   { path: "/messages", label: "Messages", title: "Messages", phase: 7, blurb: "Direct messages, channels and work order threads." },
@@ -19,6 +19,8 @@ export const adminPages = [
   { path: "/admin/audit", label: "Audit trail", perms: ["audit.manage"] },
   { path: "/engineering/lines", label: "Product lines", perms: ["lines.manage"] },
   { path: "/admin/wo-types", label: "Work order types", perms: ["wo.types"] },
+  { path: "/forms/assign", label: "Form assignments", perms: ["forms.assign"] },
+  { path: "/admin/sign-in", label: "Sign-in", perms: ["admin.signin"] },
 ];
 
 export function titleFor(path: string): string {
@@ -32,6 +34,10 @@ export function titleFor(path: string): string {
     const sub: Record<string, string> = { drawings: "Drawings", history: "Revision history", wi: "Work instructions", lines: "Product lines", parts: "Part" };
     return sub[path.split("/")[2]] ?? "Engineering";
   }
+  if (path === "/forms/filled") return "Filled forms";
+  if (path === "/forms/assign") return "Form assignments";
+  if (path.startsWith("/forms/filled/")) return "Filled form";
+  if (path.startsWith("/forms/")) return "Blank form";
   if (path === "/work-orders/new") return "New work order";
   if (path.startsWith("/work-orders/")) return "Work order";
   if (path.startsWith("/files/")) return path.endsWith("/edit") ? "Editor" : "Files";

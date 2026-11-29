@@ -29,7 +29,13 @@ import { NewWorkOrder } from "./pages/wo/NewWorkOrder";
 import { WoRecord } from "./pages/wo/WoRecord";
 import { Time } from "./pages/time/Time";
 import { WoTypes } from "./pages/admin/WoTypes";
-import { FullDrawing, FullFormStart, FullWi, FullWoFile } from "./pages/view/FullView";
+import { FullBlank, FullDrawing, FullFilled, FullFormStart, FullWi, FullWoFile } from "./pages/view/FullView";
+import { FormsLibrary } from "./pages/forms/FormsLibrary";
+import { FormRecord } from "./pages/forms/FormRecord";
+import { FilledForms } from "./pages/forms/FilledForms";
+import { FilledRecord } from "./pages/forms/FilledRecord";
+import { Assignments } from "./pages/forms/Assignments";
+import { SignInSettings } from "./pages/admin/SignInSettings";
 import { Traveler } from "./pages/view/Traveler";
 
 export function App() {
@@ -48,13 +54,15 @@ export function App() {
         {can("wo.view") && <Route path="/view/wo/:id/form" element={<FullFormStart />} />}
         {can("wo.view") && <Route path="/view/wo/:id/traveler" element={<Traveler />} />}
         {can("wo.view") && <Route path="/view/wo-file/:fid" element={<FullWoFile />} />}
+        {can("forms.view") && <Route path="/view/form/:id" element={<FullBlank />} />}
+        {can("forms.view") && <Route path="/view/filled/:id" element={<FullFilled />} />}
         <Route path="*" element={<div className="fv-msg">You don't have access to this, or it doesn't exist.</div>} />
       </Routes>
     );
   }
 
   return (
-    <TabsProvider>
+    <TabsProvider key={state.me.id} userId={state.me.id}>
       <Shell>
         <Routes>
           {stations.filter((s) => s.phase).map((s) => <Route key={s.path} path={s.path} element={<Station station={s} />} />)}
@@ -64,6 +72,12 @@ export function App() {
           {can("wo.view") && <Route path="/work-orders/:id" element={<WoRecord />} />}
           {(can("time.log") || can("time.manage")) && <Route path="/time" element={<Time />} />}
           {(can("wo.types") || can("wo.view")) && <Route path="/admin/wo-types" element={<WoTypes />} />}
+          {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
+          {can("forms.view") && <Route path="/forms" element={<FormsLibrary />} />}
+          {can("forms.view") && <Route path="/forms/filled" element={<FilledForms />} />}
+          {can("forms.view") && <Route path="/forms/filled/:id" element={<FilledRecord />} />}
+          {(can("forms.view") || can("forms.assign")) && <Route path="/forms/assign" element={<Assignments />} />}
+          {can("forms.view") && <Route path="/forms/:id" element={<FormRecord />} />}
           {can("files.view") && <Route path="/files" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/folder/:id" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/file/:id" element={<FileRecord />} />}

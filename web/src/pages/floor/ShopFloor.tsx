@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { clock, hours, initials, totalSeconds, type Board, type WoCard, type WoType } from "../../lib/wo";
+import { clock, HAS_TIME, hours, initials, totalSeconds, type Board, type WoCard, type WoType } from "../../lib/wo";
 import { useWoActions } from "../wo/actions";
 
 const POLL_MS = 10_000;
@@ -129,7 +129,7 @@ export function ShopFloor() {
                             <button onClick={() => window.open(`/view/wo/${o.id}/traveler`, `trav-${o.id}`)}>Print</button>
                             <button disabled={!can("wo.edit")} onClick={() => navigate(`/work-orders/${o.id}?edit=1`)}>Edit</button>
                             <button disabled={!can("wo.cancel") || o.status === "Closed"} onClick={() => ask("cancel", o)}>Cancel</button>
-                            <button className="del" disabled={!can("wo.delete")} onClick={() => ask("delete", o)}>Delete</button>
+                            <button className="del" disabled={!can("wo.delete") || o.hasTime} title={o.hasTime ? HAS_TIME : undefined} onClick={() => ask("delete", o)}>Delete</button>
                           </div>
                         </div>
                       )}

@@ -61,8 +61,8 @@ public class WorkOrder
     public Guid? DrawingRevisionId { get; set; }
     public string? DrawingNumber { get; set; }
     public string? DrawingRevision { get; set; }
-    /// <summary>FAI: the blank validation form picked from the list. The blank is never written to; filling makes a copy on this order.</summary>
-    public Guid? ValidationFileId { get; set; }
+    /// <summary>FAI: the blank validation form picked from the Forms library. The blank is never written to; filling makes a copy on this order.</summary>
+    public Guid? ValidationFormId { get; set; }
     /// <summary>Repair: the work instruction picked from the list, or none.</summary>
     public Guid? WorkInstructionId { get; set; }
 

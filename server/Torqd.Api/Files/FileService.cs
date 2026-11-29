@@ -20,7 +20,7 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
         var key = FileNames.Key(name);
         if (await db.Folders.AnyAsync(f => f.ParentId == parentId && f.NameKey == key && f.Id != exceptFolder))
             return "A folder with that name is already here.";
-        if (await db.Files.AnyAsync(f => f.FolderId == parentId && f.WorkOrderId == null && f.NameKey == key && f.Id != exceptFile))
+        if (await db.Files.AnyAsync(f => f.FolderId == parentId && f.Scope == FileScope.Files && f.NameKey == key && f.Id != exceptFile))
             return "A file with that name is already here.";
         return null;
     }
@@ -60,7 +60,7 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
         var problem = FileNames.Problem(name);
         if (problem is not null) return new("invalid", Message: problem);
         var key = FileNames.Key(name);
-        var existing = await db.Files.FirstOrDefaultAsync(f => f.FolderId == folderId && f.WorkOrderId == null && f.NameKey == key, ct);
+        var existing = await db.Files.FirstOrDefaultAsync(f => f.FolderId == folderId && f.Scope == FileScope.Files && f.NameKey == key, ct);
         if (existing is not null)
             return mode == AddMode.Version
                 ? await AddVersionAsync(existing, content, actor, note, ct)
@@ -88,17 +88,21 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
     }
 
     /// <summary>Adds a file to a work order (a filled form or an attachment), under the name it came with.</summary>
-    public async Task<AddResult> AddToWorkOrderAsync(Guid workOrderId, string name, Stream content, Actor actor, Guid? copiedFrom, string? note, CancellationToken ct)
+    public Task<AddResult> AddToWorkOrderAsync(Guid workOrderId, string name, Stream content, Actor actor, string? note, CancellationToken ct) =>
+        AddOwnedAsync(FileScope.WorkOrder, workOrderId, workOrderId, name, content, actor, note, ct);
+
+    /// <summary>Adds a file that belongs to something (a work order, a blank form, a filled form) rather than an Explorer folder. Same exact-name rules.</summary>
+    public async Task<AddResult> AddOwnedAsync(string scope, Guid ownerId, Guid? workOrderId, string name, Stream content, Actor actor, string? note, CancellationToken ct)
     {
         var problem = FileNames.Problem(name);
         if (problem is not null) return new("invalid", Message: problem);
         var key = FileNames.Key(name);
-        var existing = await db.Files.FirstOrDefaultAsync(f => f.WorkOrderId == workOrderId && f.NameKey == key, ct);
-        if (existing is not null) return new("conflict", existing, "This order already has a file with that name.");
+        var existing = await db.Files.FirstOrDefaultAsync(f => f.Scope == scope && f.OwnerId == ownerId && f.NameKey == key, ct);
+        if (existing is not null) return new("conflict", existing, scope == FileScope.WorkOrder ? "This order already has a file with that name." : "A file with that name is already here.");
         var stored = await StoreAsync(content, FileNames.ContentType(name), ct);
         var file = new StoredFile
         {
-            WorkOrderId = workOrderId, CopiedFromFileId = copiedFrom, Name = name, NameKey = key, ContentType = FileNames.ContentType(name), Size = stored.Size,
+            Scope = scope, OwnerId = ownerId, WorkOrderId = workOrderId, Name = name, NameKey = key, ContentType = FileNames.ContentType(name), Size = stored.Size,
             CurrentVersion = 1, CreatedByName = actor.Name, UpdatedByName = actor.Name,
         };
         file.Versions.Add(NewVersion(file.Id, 1, stored, actor, note));

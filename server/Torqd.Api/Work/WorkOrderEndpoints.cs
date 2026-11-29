@@ -4,15 +4,16 @@ using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
 using Torqd.Api.Files;
+using Torqd.Api.Forms;
 using Torqd.Api.Services;
 
 namespace Torqd.Api.Work;
 
 public record WoPartLine(string PartNumber, string? Description, decimal Quantity, string? Notes);
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFileId, List<WoPartLine>? Parts, bool StartNow = false);
+    Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFileId);
+    Guid? WorkInstructionId, Guid? ValidationFormId);
 public record WoReason(string? Reason);
 public record WoCrewAdd(Guid UserId);
 
@@ -96,25 +97,16 @@ public static class WorkOrderEndpoints
             .Select(w => new { w.Id, w.Number, w.Title, w.Status, revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == w.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault() })
             .ToListAsync())).RequireAny(Permissions.WoView);
 
-        g.MapGet("/validation-forms", async (TorqdDb db, FileService files) =>
+        // FAI validation forms come from the Forms library. Forms a person assigned to the part's product line are listed first; nothing is picked for you.
+        g.MapGet("/validation-forms", async (Guid? partId, TorqdDb db) =>
         {
-            var root = await WorkOrderTypeEndpoints.ValidationFolderAsync(db);
-            if (root is null || !await db.Folders.AnyAsync(f => f.Id == root)) return Results.Ok(new { configured = false, forms = Array.Empty<object>() });
-            var ids = await files.DescendantFolderIdsAsync(root.Value);
-            var folders = await db.Folders.AsNoTracking().Where(f => ids.Contains(f.Id)).ToDictionaryAsync(f => f.Id);
-            var list = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == null && f.FolderId != null && ids.Contains(f.FolderId.Value)).ToListAsync();
-            string PathOf(Guid id)
-            {
-                var parts = new List<string>();
-                for (Guid? c = id; c is { } x && x != root && folders.TryGetValue(x, out var f); c = f.ParentId) parts.Insert(0, f.Name);
-                return string.Join(" / ", parts);
-            }
-            return Results.Ok(new
-            {
-                configured = true,
-                folderName = folders[root.Value].Name,
-                forms = list.Select(f => new { f.Id, f.Name, path = PathOf(f.FolderId!.Value), version = f.CurrentVersion }).OrderBy(f => f.path).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase),
-            });
+            var lineId = partId is { } p ? await db.Parts.Where(x => x.Id == p).Select(x => (Guid?)x.ProductLineId).FirstOrDefaultAsync() : null;
+            var lineName = lineId is { } l ? await db.ProductLines.Where(x => x.Id == l).Select(x => x.Name).FirstOrDefaultAsync() : null;
+            var assigned = lineId is { } l2 ? await db.FormAssignments.Where(a => a.ProductLineId == l2).Select(a => a.TemplateId).ToListAsync() : [];
+            var forms = await db.FormTemplates.AsNoTracking().Where(t => !t.IsRetired && (t.Kind == FormKind.Validation || t.Kind == FormKind.Fai))
+                .OrderBy(t => t.SortOrder).ThenBy(t => t.TitleKey)
+                .Select(t => new { t.Id, t.Title, t.Kind, t.Category, fileName = db.Files.Where(f => f.Id == t.FileId).Select(f => f.Name).FirstOrDefault() }).ToListAsync();
+            return Results.Ok(new { lineName, assigned = forms.Where(f => assigned.Contains(f.Id)), others = forms.Where(f => !assigned.Contains(f.Id)) });
         }).RequireAny(Permissions.WoView);
 
         g.MapGet("/people", async (TorqdDb db) => Results.Ok(await db.Users.AsNoTracking().Where(u => u.IsActive).OrderBy(u => u.DisplayName)
@@ -180,7 +172,7 @@ public static class WorkOrderEndpoints
             if (CheckLines(req.Parts) is { } perr) return Validate.Problem(perr);
             var me = (await current.GetAsync())!;
             var w = new WorkOrder { TypeId = type.Id, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFileId), true) is { } aerr)
+            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId), true) is { } aerr)
                 return Validate.Problem(aerr);
 
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -236,6 +228,9 @@ public static class WorkOrderEndpoints
         {
             var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (w is null) return Results.NotFound();
+            // Logged time has to stay counted, so an order with any time on it can be cancelled but not deleted.
+            if (await db.TimeEntries.AnyAsync(t => t.WorkOrderId == id, ct))
+                return Validate.Problem("This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.", 409);
             var keys = await db.FileVersions.Where(v => db.Files.Any(f => f.Id == v.FileId && f.WorkOrderId == id)).Select(v => v.StorageKey).ToListAsync(ct);
             db.WorkOrders.Remove(w);
             await db.SaveChangesAsync(ct);
@@ -407,26 +402,20 @@ public static class WorkOrderEndpoints
             return r is null ? Results.NotFound() : await FileServing.PreviewAsync(r.FileName, r.StorageKey, r.Size, store, ct);
         }).RequireAny(Permissions.WoView);
 
-        // Fill the validation form: copies the blank onto this order (once) and returns the copy. The blank is never written to.
-        g.MapPost("/{id:guid}/validation/fill", async (Guid id, TorqdDb db, FileService files, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        // Fill the validation form: makes this order's filled copy of the blank from the Forms library (once) and returns it. The blank is never written to.
+        g.MapPost("/{id:guid}/validation/fill", async (Guid id, TorqdDb db, FormsService forms, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
-            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id, ct);
+            var w = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
             if (w is null) return Results.NotFound();
-            if (w.ValidationFileId is not { } blankId) return Validate.Problem("No validation form is linked to this order.", 409);
-            var existing = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == id && f.CopiedFromFileId == blankId).OrderBy(f => f.CreatedAt).FirstOrDefaultAsync(ct);
-            if (existing is not null) return Results.Ok(new { fileId = existing.Id, created = false });
-            if (!WoStatus.Open.Contains(w.Status)) return Validate.Problem("The order isn't open, so the form can't be started.", 409);
-            var blank = await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == blankId, ct);
-            if (blank is null) return Validate.Problem("The blank form is gone.", 404);
-            var v = await db.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == blank.Id && x.Number == blank.CurrentVersion, ct);
-            var me = await FileEndpoints.ActorAsync(current);
-            await using var src = await store.OpenReadAsync(v.StorageKey, ct);
-            var ms = new MemoryStream(); await src.CopyToAsync(ms, ct); ms.Position = 0;
-            var r = await files.AddToWorkOrderAsync(id, blank.Name, ms, me, blank.Id, $"Copied from the blank, version {blank.CurrentVersion}", ct);
-            if (r.File is null) return Validate.Problem(r.Message ?? "Couldn't copy the form.", 409);
-            if (r.Outcome == "conflict") return Results.Ok(new { fileId = r.File.Id, created = false });
-            await audit.RecordAsync("create", "work-order", id.ToString(), $"Started {blank.Name} on {w.Number}");
-            return Results.Ok(new { fileId = r.File.Id, created = true });
+            if (w.ValidationFormId is not { } tid) return Validate.Problem("No validation form is linked to this order.", 409);
+            var existing = await db.FilledForms.AsNoTracking().Where(f => f.WorkOrderId == id && f.TemplateId == tid).OrderBy(f => f.CreatedAt).FirstOrDefaultAsync(ct);
+            if (existing is not null) return Results.Ok(new { fileId = existing.FileId, filledId = existing.Id, created = false });
+            var t = await db.FormTemplates.AsNoTracking().FirstOrDefaultAsync(x => x.Id == tid, ct);
+            if (t is null) return Validate.Problem("The blank form is gone.", 404);
+            var (f, err) = await forms.FillAsync(t, id, null, await FileEndpoints.ActorAsync(current), ct);
+            if (f is null) return Validate.Problem(err!, 409);
+            await audit.RecordAsync("create", "work-order", id.ToString(), $"Started {t.Title} on {w.Number}");
+            return Results.Ok(new { fileId = f.FileId, filledId = f.Id, created = true });
         }).RequireAny(Permissions.WoWork);
 
         // ---------- Files on the order: filled forms and attachments ----------
@@ -442,7 +431,7 @@ public static class WorkOrderEndpoints
             {
                 var name = Path.GetFileName(f.FileName);
                 await using var s = f.OpenReadStream();
-                var r = await files.AddToWorkOrderAsync(id, name, s, me, null, null, ct);
+                var r = await files.AddToWorkOrderAsync(id, name, s, me, null, ct);
                 results.Add(new { name, outcome = r.Outcome, message = r.Message, fileId = r.File?.Id });
             }
             await audit.RecordAsync("create", "work-order", id.ToString(), $"Added {form.Files.Count} file(s) to {w.Number}");
@@ -455,7 +444,9 @@ public static class WorkOrderEndpoints
             var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid && x.WorkOrderId != null);
             if (f is null) return Results.NotFound();
             var wo = await db.WorkOrders.AsNoTracking().Where(w => w.Id == f.WorkOrderId).Select(w => new { w.Id, w.Number, w.Status }).FirstAsync();
-            return Results.Ok(new { file = FileEndpoints.FileDto(f), workOrder = wo, copiedFromFileId = f.CopiedFromFileId });
+            var filled = await db.FilledForms.AsNoTracking().Where(x => x.FileId == fid)
+                .Select(x => new { x.Id, x.Status, templateTitle = db.FormTemplates.Where(t => t.Id == x.TemplateId).Select(t => t.Title).FirstOrDefault() }).FirstOrDefaultAsync();
+            return Results.Ok(new { file = FileEndpoints.FileDto(f), workOrder = wo, filled });
         }).RequireAny(Permissions.WoView);
 
         wf.MapGet("/{fid:guid}/content", async (Guid fid, bool? inline, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
@@ -473,10 +464,11 @@ public static class WorkOrderEndpoints
         }).RequireAny(Permissions.WoView);
 
         // Upload a filled copy made outside the app (e.g. before the document server is set up). Keeps the same name as a new version.
-        wf.MapPost("/{fid:guid}/version", async (Guid fid, HttpRequest request, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        wf.MapPost("/{fid:guid}/version", async (Guid fid, HttpRequest request, TorqdDb db, FileService files, FormsService forms, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
             var f = await db.Files.FirstOrDefaultAsync(x => x.Id == fid && x.WorkOrderId != null, ct);
             if (f is null) return Results.NotFound();
+            if (await forms.LockedAsync(fid) is { } locked) return Validate.Problem(locked, 409);
             if (!await db.WorkOrders.AnyAsync(w => w.Id == f.WorkOrderId && WoStatus.Open.Contains(w.Status), ct)) return Validate.Problem("The order isn't open.", 409);
             if (!request.HasFormContentType || (await request.ReadFormAsync(ct)).Files.GetFile("file") is not { } up) return Validate.Problem("Choose the filled file.");
             if (!string.Equals(FileNames.Extension(up.FileName), FileNames.Extension(f.Name), StringComparison.OrdinalIgnoreCase))
@@ -548,10 +540,11 @@ public static class WorkOrderEndpoints
             if (r.WorkInstructionId is { } wi && !await db.WorkInstructions.AnyAsync(x => x.Id == wi && x.Status != WiStatus.Archived)) return "That work instruction isn't available.";
             w.WorkInstructionId = r.WorkInstructionId;
         }
-        if (type.Kind == WoKind.Fai && r.ValidationFileId != w.ValidationFileId)
+        if (type.Kind == WoKind.Fai && r.ValidationFormId != w.ValidationFormId)
         {
-            if (r.ValidationFileId is { } vf && !await db.Files.AnyAsync(x => x.Id == vf && x.WorkOrderId == null)) return "That validation form isn't available.";
-            w.ValidationFileId = r.ValidationFileId;
+            if (r.ValidationFormId is { } vf && !await db.FormTemplates.AnyAsync(x => x.Id == vf && !x.IsRetired && (x.Kind == FormKind.Validation || x.Kind == FormKind.Fai)))
+                return "That validation form isn't available.";
+            w.ValidationFormId = r.ValidationFormId;
         }
         w.Title = r.Title.Trim();
         w.Customer = Clean(r.Customer) ?? (partChanged && w.PartId is { } p2 ? await db.Parts.Where(x => x.Id == p2).Select(x => x.Customer).FirstOrDefaultAsync() : null);
@@ -603,7 +596,7 @@ public static class WorkOrderEndpoints
     {
         var me = (await current.GetAsync())!;
         var w = new WorkOrder { TypeId = type.Id, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-        var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFileId);
+        var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFormId);
         if (await ApplyAsync(db, w, type, save, true) is { } err) return Validate.Problem(err);
         await using var tx = await db.Database.BeginTransactionAsync();
         for (var attempt = 0; ; attempt++)
@@ -640,6 +633,7 @@ public static class WorkOrderEndpoints
                 crew = crew[w.Id].Select(c => new { c.UserId, c.UserName }),
                 loggedSeconds = (long)entries.Where(e => e.EndedAt != null).Sum(e => (e.EndedAt!.Value - e.StartedAt).TotalSeconds),
                 running = entries.Where(e => e.EndedAt == null).Select(e => new { e.UserId, e.UserName, e.StartedAt }),
+                hasTime = entries.Count > 0,
             };
         }).ToList();
     }
@@ -659,8 +653,11 @@ public static class WorkOrderEndpoints
                 fileName = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault() }).FirstOrDefaultAsync() : null;
         var drawingFile = w.DrawingRevisionId is { } drid ? await db.DrawingRevisions.AsNoTracking().Where(r => r.Id == drid).Select(r => new { r.FileName, r.Status }).FirstOrDefaultAsync() : null;
         var drawingTitle = w.DrawingId is { } did ? await db.Drawings.Where(d => d.Id == did).Select(d => d.Title).FirstOrDefaultAsync() : null;
-        var blank = w.ValidationFileId is { } vid ? await db.Files.AsNoTracking().Where(f => f.Id == vid).Select(f => new { f.Id, f.Name, version = f.CurrentVersion }).FirstOrDefaultAsync() : null;
-        var filled = blank is null ? null : files.Where(f => f.CopiedFromFileId == blank.Id).Select(f => new { f.Id, f.Name, version = f.CurrentVersion, f.UpdatedAt, f.UpdatedByName }).FirstOrDefault();
+        var blank = w.ValidationFormId is { } vid ? await db.FormTemplates.AsNoTracking().Where(t => t.Id == vid)
+            .Select(t => new { t.Id, t.Title, name = db.Files.Where(f => f.Id == t.FileId).Select(f => f.Name).FirstOrDefault(), version = db.Files.Where(f => f.Id == t.FileId).Select(f => f.CurrentVersion).FirstOrDefault() }).FirstOrDefaultAsync() : null;
+        var filledRec = blank is null ? null : await db.FilledForms.AsNoTracking().Where(f => f.WorkOrderId == w.Id && f.TemplateId == blank.Id).OrderBy(f => f.CreatedAt).FirstOrDefaultAsync();
+        var filled = filledRec is null ? null : files.Where(f => f.Id == filledRec.FileId)
+            .Select(f => new { f.Id, filledId = filledRec.Id, filledRec.Status, f.Name, version = f.CurrentVersion, f.UpdatedAt, f.UpdatedByName }).FirstOrDefault();
         return new
         {
             card, typeName = type.Name, kind = type.Kind, typeColor = type.Color,

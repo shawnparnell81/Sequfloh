@@ -37,12 +37,26 @@ public static class OnlyOfficeEndpoints
             var me = (await current.GetAsync())!;
             var free = f.CheckedOutById is null || f.CheckedOutById == me.Id;
             bool canEdit;
+            // A filled form can only change while it's a Draft.
+            var filledStatus = await db.FilledForms.Where(x => x.FileId == f.Id).Select(x => x.Status).FirstOrDefaultAsync();
+            var draft = filledStatus is null || filledStatus == FilledStatus.Draft;
             if (f.WorkOrderId is { } woId)
             {
-                // A filled form on a work order: edited by people who work orders, while the order is open.
+                // Files on a work order (attachments and forms filled on it): edited by people who work orders, while the order is open.
                 if (!await current.HasAsync(Permissions.WoView)) return Validate.Problem("You don't have access to this file.", 403);
                 var open = await db.WorkOrders.AnyAsync(w => w.Id == woId && WoStatus.Open.Contains(w.Status));
-                canEdit = open && free && await current.HasAsync(Permissions.WoWork);
+                canEdit = open && free && draft && (await current.HasAsync(Permissions.WoWork) || await current.HasAsync(Permissions.FormsFill));
+            }
+            else if (f.Scope == FileScope.Form)
+            {
+                // A blank form: editing it saves a new version of the blank, so only people who manage blanks can.
+                if (!await current.HasAsync(Permissions.FormsView)) return Validate.Problem("You don't have access to this file.", 403);
+                canEdit = free && await current.HasAsync(Permissions.FormsManage);
+            }
+            else if (f.Scope == FileScope.Filled)
+            {
+                if (!await current.HasAsync(Permissions.FormsView)) return Validate.Problem("You don't have access to this file.", 403);
+                canEdit = free && draft && await current.HasAsync(Permissions.FormsFill);
             }
             else
             {
@@ -78,7 +92,7 @@ public static class OnlyOfficeEndpoints
             };
             config["token"] = Jwt.Sign(config, o.JwtSecret);
             return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config });
-        }).RequireAny(Permissions.FilesView, Permissions.WoView);
+        }).RequireAny(Permissions.FilesView, Permissions.WoView, Permissions.FormsView);
 
         // The document server fetches the file here. No cookie: the signed token is the permission.
         app.MapGet("/api/onlyoffice/content/{id:guid}", async (Guid id, string? t, TorqdDb db, IFileStore store, IOptions<DocumentServerOptions> opt, CancellationToken ct) =>

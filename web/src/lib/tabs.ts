@@ -45,3 +45,29 @@ export function loadTabs(raw: string | null): TabsState {
     return emptyTabs;
   }
 }
+
+/** What's kept in the browser between sign-ins: the tabs, who had them, and when they were last open. */
+export type SavedTabs = TabsState & { savedAt: number; userId: string };
+
+export function saveTabs(s: TabsState, userId: string, now: number): string {
+  return JSON.stringify({ tabs: s.tabs, active: s.active, savedAt: now, userId } satisfies SavedTabs);
+}
+
+/**
+ * On sign-in: the same person coming back within the Admin-set window (minutes) gets their tabs back where they left off.
+ * After the window, for anyone else, or when the window is 0, the tabs are cleared (returns null).
+ */
+export function restoreTabs(raw: string | null, userId: string, now: number, minutes: number): TabsState | null {
+  if (!raw || minutes <= 0) return null;
+  try {
+    const v = JSON.parse(raw) as Partial<SavedTabs>;
+    if (v.userId !== userId || typeof v.savedAt !== "number") return null;
+    if (now - v.savedAt > minutes * 60_000 || now < v.savedAt - 60_000) return null;
+    const s = loadTabs(raw);
+    return s.tabs.length ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+export const REMEMBER_EMAIL_KEY = "torqd.rememberEmail";

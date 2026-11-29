@@ -6,6 +6,7 @@ import type { MarkupRec } from "../../lib/eng";
 import type { WoDetail } from "../../lib/wo";
 import { DrawingViewer } from "../../components/DrawingViewer";
 import { Preview } from "../files/Preview";
+import { SaveCompleted } from "../forms/SaveCompleted";
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 
@@ -129,56 +130,132 @@ export function FullFormStart() {
 }
 
 type EditorCfg = { documentServerUrl: string; config: Record<string, unknown> };
-type WoFileInfo = { file: FileRec; workOrder: { id: string; number: string; status: string }; copiedFromFileId: string | null };
+type WoFileInfo = { file: FileRec; workOrder: { id: string; number: string; status: string }; filled: { id: string; status: string; templateTitle: string | null } | null };
 const EDITABLE = ["xlsx", "xlsm", "xls", "ods", "csv", "docx", "docm", "doc", "odt", "rtf", "txt", "pptx", "pdf"];
 
+type FullSpec = {
+  kind: string; title: string; sub: string; editorSub: string;
+  file: { id: string; name: string; extension: string; version: number };
+  previewUrl: string; inlineUrl: string; downloadUrl: string;
+  uploadUrl: string | null; uploadTo: string; strip: ReactNode; onSaved: () => Promise<unknown>;
+  /** A filled form: offer Save to Files and Save to my computer. */
+  filled?: { id: string; workOrderNumber: string | null } | null;
+};
+
 /**
- * A file on a work order, full window. With the document server set up, Excel and Word open in its full desktop layout,
- * ribbon across the top, and saves go back to this order as new versions. Until then it shows the full-screen preview.
+ * A document full window. With the document server set up, Excel and Word open in its full desktop layout, ribbon across the top,
+ * and saves go back where the file belongs as new versions. Until then it shows the full-screen preview with Download and Upload.
  */
-export function FullWoFile() {
-  const { fid } = useParams();
-  const { can } = useAuth();
-  const [info, setInfo] = useState<WoFileInfo | null>(null);
+function FullFile({ spec }: { spec: FullSpec }) {
   const [cfg, setCfg] = useState<AppConfig | null>(null);
-  const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const load = () => api<WoFileInfo>(`/api/wo-files/${fid}`).then(setInfo).catch((e) => setError(e.message));
-  useEffect(() => { load(); api<AppConfig>("/api/config").then(setCfg).catch(() => setCfg(null)); }, [fid]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (error) return <div className="fv"><TopBar kind="Form" title="Couldn't open" /><div className="fv-msg error">{error}</div></div>;
-  if (!info || !cfg) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
-  const f = info.file;
-  const open = ["New", "In work", "On hold"].includes(info.workOrder.status);
-  const kind = info.copiedFromFileId ? "Validation form" : "Order file";
+  useEffect(() => { api<AppConfig>("/api/config").then(setCfg).catch(() => setCfg({ documentServer: { configured: false } } as AppConfig)); }, []);
+  if (!cfg) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
+  const f = spec.file;
   if (cfg.documentServer.configured && EDITABLE.includes(f.extension.toLowerCase()))
-    return <div className="fv editor-mode"><TopBar kind={kind} title={f.name} sub={`${info.workOrder.number} · saves back to this order`} /><OfficeEditor fileId={f.id} /></div>;
-
+    return <div className="fv editor-mode"><TopBar kind={spec.kind} title={spec.title} sub={spec.editorSub}>
+      {spec.filled && <SaveCompleted filledId={spec.filled.id} fileName={f.name} workOrderNumber={spec.filled.workOrderNumber} className="fvb" />}
+    </TopBar><OfficeEditor fileId={f.id} /></div>;
   const replace = async (file: File) => {
     try {
       const fd = new FormData(); fd.append("file", file);
-      await upload(`/api/wo-files/${f.id}/version`, fd);
-      setNote(`Saved as version ${f.version + 1} on ${info.workOrder.number}.`); setError(""); await load();
+      await upload(spec.uploadUrl!, fd);
+      setNote(`Saved as version ${f.version + 1} ${spec.uploadTo}.`); await spec.onSaved();
     } catch (e) { setNote((e as Error).message); }
   };
   return (
     <div className="fv">
-      <TopBar kind={kind} title={f.name} sub={`${info.workOrder.number} · version ${f.version}${f.updatedByName ? ` · ${f.updatedByName}` : ""}`}>
+      <TopBar kind={spec.kind} title={spec.title} sub={spec.sub}>
         <button className="fvb" onClick={() => window.print()}>Print</button>
-        <a className="fvb" href={`/api/wo-files/${f.id}/content`}>Download</a>
-        {can("wo.work") && open && <label className="fvb hot">Upload filled copy<input type="file" hidden accept={`.${f.extension}`} onChange={(e) => e.target.files?.[0] && replace(e.target.files[0])} /></label>}
+        {spec.filled ? <SaveCompleted filledId={spec.filled.id} fileName={f.name} workOrderNumber={spec.filled.workOrderNumber} className="fvb" />
+          : <a className="fvb" href={spec.downloadUrl}>Download</a>}
+        {spec.uploadUrl && <label className="fvb hot">Upload filled copy<input type="file" hidden accept={`.${f.extension}`} onChange={(e) => e.target.files?.[0] && replace(e.target.files[0])} /></label>}
       </TopBar>
-      <div className="fv-strip no-print">
-        <b>Preview.</b> In-app editing with the full Excel and Word toolbar turns on once the document server is set up. Until then: Download, fill it in Excel or Word, then Upload filled copy — it saves back to {info.workOrder.number} under the same name. {info.copiedFromFileId && "The blank form is never changed."}
-        {note && <span className="fv-note">{note}</span>}
-      </div>
+      <div className="fv-strip no-print">{spec.strip}{note && <span className="fv-note">{note}</span>}</div>
       <main className="fv-scroll">
         <div className="fv-doc wide">
-          <Preview key={f.version} file={f} version={f.version} previewUrl={`/api/wo-files/${f.id}/preview?v=${f.version}`} inlineUrl={`/api/wo-files/${f.id}/content?inline=true&v=${f.version}`} />
+          <Preview key={f.version} file={f} version={f.version} previewUrl={spec.previewUrl} inlineUrl={spec.inlineUrl} />
         </div>
       </main>
     </div>
   );
+}
+
+const PREVIEW_NOTE = "In-app editing with the full Excel and Word toolbar turns on once the document server is set up. Until then: Download, fill it in Excel or Word, then Upload filled copy";
+
+/** A file on a work order (the order's filled validation form or an attachment), full window. */
+export function FullWoFile() {
+  const { fid } = useParams();
+  const { can } = useAuth();
+  const [info, setInfo] = useState<WoFileInfo | null>(null);
+  const [error, setError] = useState("");
+  const load = () => api<WoFileInfo>(`/api/wo-files/${fid}`).then(setInfo).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, [fid]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (error) return <div className="fv"><TopBar kind="Form" title="Couldn't open" /><div className="fv-msg error">{error}</div></div>;
+  if (!info) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
+  const f = info.file;
+  const open = ["New", "In work", "On hold"].includes(info.workOrder.status);
+  const locked = info.filled && info.filled.status !== "Draft";
+  const kind = info.filled ? "Validation form" : "Order file";
+  return <FullFile spec={{
+    kind, title: info.filled?.templateTitle ?? f.name, file: f,
+    sub: `${info.workOrder.number} · ${f.name} · version ${f.version}${info.filled ? ` · ${info.filled.status}` : ""}`,
+    editorSub: `${info.workOrder.number} · ${locked ? `${info.filled!.status.toLowerCase()}, view only` : "saves back to this order"}`,
+    previewUrl: `/api/wo-files/${f.id}/preview?v=${f.version}`, inlineUrl: `/api/wo-files/${f.id}/content?inline=true&v=${f.version}`, downloadUrl: `/api/wo-files/${f.id}/content`,
+    uploadUrl: can("wo.work") && open && !locked ? `/api/wo-files/${f.id}/version` : null, uploadTo: `on ${info.workOrder.number}`,
+    strip: locked ? <><b>{info.filled!.status}.</b> This form is locked. Reopen it from Forms to change it.</>
+      : <><b>Preview.</b> {PREVIEW_NOTE} — it saves back to {info.workOrder.number} under the same name. {info.filled && "The blank form is never changed."}</>,
+    onSaved: load, filled: info.filled ? { id: info.filled.id, workOrderNumber: info.workOrder.number } : null,
+  }} />;
+}
+
+type BlankInfo = { template: { id: string; title: string; fileId: string; fileName: string; extension: string; version: number } };
+/** A blank form from the library, full window. Editing it (with permission) saves a new version of the blank. */
+export function FullBlank() {
+  const { id } = useParams();
+  const { can } = useAuth();
+  const [d, setD] = useState<BlankInfo | null>(null);
+  const [error, setError] = useState("");
+  const load = () => api<BlankInfo>(`/api/forms/${id}`).then(setD).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (error) return <div className="fv"><TopBar kind="Blank form" title="Couldn't open" /><div className="fv-msg error">{error}</div></div>;
+  if (!d) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
+  const t = d.template;
+  return <FullFile spec={{
+    kind: "Blank form", title: t.title, file: { id: t.fileId, name: t.fileName, extension: t.extension, version: t.version },
+    sub: `${t.fileName} · version ${t.version}`,
+    editorSub: can("forms.manage") ? "editing saves a new version of the blank" : "view only",
+    previewUrl: `/api/forms/${t.id}/preview?v=${t.version}`, inlineUrl: `/api/forms/${t.id}/content?inline=true&v=${t.version}`, downloadUrl: `/api/forms/${t.id}/content`,
+    uploadUrl: null, uploadTo: "",
+    strip: <><b>Blank form.</b> To fill it, use Fill a new copy on the form's page — that makes a copy and leaves this blank alone.</>,
+    onSaved: load,
+  }} />;
+}
+
+type FilledInfo = { filled: { id: string; templateTitle: string; fileId: string; fileName: string; version: number; status: string; reference: string | null; workOrderNumber: string | null } };
+/** A filled form, full window. Saves go to this filled copy as new versions while it's a Draft. */
+export function FullFilled() {
+  const { id } = useParams();
+  const { can } = useAuth();
+  const [d, setD] = useState<FilledInfo | null>(null);
+  const [error, setError] = useState("");
+  const load = () => api<FilledInfo>(`/api/forms/filled/${id}`).then(setD).catch((e) => setError(e.message));
+  useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (error) return <div className="fv"><TopBar kind="Filled form" title="Couldn't open" /><div className="fv-msg error">{error}</div></div>;
+  if (!d) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
+  const f = d.filled;
+  const draft = f.status === "Draft";
+  const where = [f.reference, f.workOrderNumber].filter(Boolean).join(" · ");
+  return <FullFile spec={{
+    kind: "Filled form", title: f.templateTitle, file: { id: f.fileId, name: f.fileName, extension: f.fileName.split(".").pop() ?? "", version: f.version },
+    sub: `${where ? `${where} · ` : ""}${f.fileName} · version ${f.version} · ${f.status}`,
+    editorSub: draft ? "saves to this filled copy" : `${f.status.toLowerCase()}, view only`,
+    previewUrl: `/api/forms/filled/${f.id}/preview?v=${f.version}`, inlineUrl: `/api/forms/filled/${f.id}/content?inline=true&v=${f.version}`, downloadUrl: `/api/forms/filled/${f.id}/content`,
+    uploadUrl: draft && can("forms.fill") ? `/api/forms/filled/${f.id}/version` : null, uploadTo: "on this filled copy",
+    strip: draft ? <><b>Preview.</b> {PREVIEW_NOTE} — it saves to this filled copy under the same name. The blank is never changed.</>
+      : <><b>{f.status}.</b> This copy is locked. Reopen it to change it.</>,
+    onSaved: load, filled: { id: f.id, workOrderNumber: f.workOrderNumber },
+  }} />;
 }
 
 declare global { interface Window { DocsAPI?: { DocEditor: new (id: string, cfg: unknown) => { destroyEditor: () => void } } } }

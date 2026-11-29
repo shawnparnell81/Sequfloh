@@ -35,7 +35,7 @@ export function NewWorkOrder() {
       const r = await api<{ id: string }>("/api/wo", {
         method: "POST", body: {
           typeId, title, partId: part?.id ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
-          signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFileId: type?.kind === "fai" ? form || null : null,
+          signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
           parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow,
         },
       });
@@ -91,7 +91,7 @@ export function NewWorkOrder() {
                     {part && part.drawing && <div className="picked"><b className="mono">{part.drawing.drawingNumber}</b><span>{part.drawing.revision ? `Rev ${part.drawing.revision}` : "No revision file yet"}</span><small>{part.drawing.revisionStatus ?? ""}</small></div>}
                     {part && !part.drawing && <div className="note-box">No drawing is linked to {part.partNumber}. The field stays blank; nothing is guessed. Link one in Engineering if it should have one.</div>}
                   </div>
-                  <label>Validation form<FormSelect value={form} onChange={setForm} /></label>
+                  <label>Validation form <small>from the Forms library</small><FormSelect value={form} onChange={setForm} partId={part?.id} /></label>
                 </div>
               </>
             )}

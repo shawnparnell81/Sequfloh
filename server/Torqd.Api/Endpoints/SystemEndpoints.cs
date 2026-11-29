@@ -8,16 +8,36 @@ namespace Torqd.Api.Endpoints;
 
 public static class SystemEndpoints
 {
+    public const string TabRestoreKey = "signin.tabRestoreMinutes";
+    public const int TabRestoreDefault = 30;
+
+    public static async Task<int> TabRestoreMinutesAsync(TorqdDb db) =>
+        int.TryParse(await db.Settings.Where(x => x.Key == TabRestoreKey).Select(x => x.Value).FirstOrDefaultAsync(), out var m) ? m : TabRestoreDefault;
+
     public static void MapSystem(this WebApplication app)
     {
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
-        app.MapGet("/api/config", (IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask) => new
+        app.MapGet("/api/config", async (IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask, TorqdDb db) => new
         {
             appName = "TORQ'D",
             documentServer = new { configured = docs.Value.Configured },
             assistant = new { enabled = ask.Value.Enabled, dailyLimit = ask.Value.DailyLimit },
+            tabRestoreMinutes = await TabRestoreMinutesAsync(db),
         }).RequireAny();
+
+        // ---------- Sign-in: how long open tabs are kept for the next sign-in (Admin sets; default 30 minutes) ----------
+        app.MapGet("/api/admin/signin-settings", async (TorqdDb db) => new { tabRestoreMinutes = await TabRestoreMinutesAsync(db) })
+            .RequireAny(Permissions.SignInSettings);
+        app.MapPut("/api/admin/signin-settings", async (SignInSettingsRequest req, TorqdDb db, AuditTrail audit) =>
+        {
+            if (req.TabRestoreMinutes is < 0 or > 1440) return Validate.Problem("Pick between 0 and 1440 minutes (24 hours). 0 means tabs never come back.");
+            var s = await db.Settings.FirstOrDefaultAsync(x => x.Key == TabRestoreKey);
+            if (s is null) db.Settings.Add(new AppSetting { Key = TabRestoreKey, Value = req.TabRestoreMinutes.ToString() }); else s.Value = req.TabRestoreMinutes.ToString();
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("setting", "signin", TabRestoreKey, $"Set tab restore to {req.TabRestoreMinutes} minutes");
+            return Results.Ok(new { tabRestoreMinutes = req.TabRestoreMinutes });
+        }).RequireAny(Permissions.SignInSettings);
 
         app.MapPost("/api/assistant/ask", (AskRequest req, IOptions<AssistantOptions> ask) =>
             ask.Value.Enabled
@@ -76,7 +96,7 @@ public static class SystemEndpoints
                     .OrderBy(f => f.NameKey).Take(20).ToListAsync();
                 results.AddRange(folders.Select(f => new SearchHit("folder", f.Name, "Folder", $"/files/folder/{f.Id}",
                     string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
-                var found = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == null && EF.Functions.ILike(f.Name, like, "\\"))
+                var found = await db.Files.AsNoTracking().Where(f => f.Scope == FileScope.Files && EF.Functions.ILike(f.Name, like, "\\"))
                     .OrderBy(f => f.NameKey).Take(30).ToListAsync();
                 results.AddRange(found.Select(f => new SearchHit("file", f.Name, $"Version {f.CurrentVersion}", $"/files/file/{f.Id}",
                     string.Equals(f.Name, term, StringComparison.OrdinalIgnoreCase))));
@@ -103,6 +123,17 @@ public static class SystemEndpoints
                 results.AddRange(wos.Select(w => new SearchHit("wo", w.Number, $"{w.Status} · {w.Title}", $"/work-orders/{w.Id}",
                     string.Equals(w.Number, term, StringComparison.OrdinalIgnoreCase))));
             }
+            if (perms.Contains(Permissions.FormsView))
+            {
+                var forms = await db.FormTemplates.AsNoTracking().Where(t => EF.Functions.ILike(t.Title, like, "\\") || EF.Functions.ILike(t.Category ?? "", like, "\\"))
+                    .OrderBy(t => t.TitleKey).Take(20).ToListAsync();
+                results.AddRange(forms.Select(t => new SearchHit("form", t.Title, t.IsRetired ? "Blank form · retired" : "Blank form", $"/forms/{t.Id}",
+                    string.Equals(t.Title, term, StringComparison.OrdinalIgnoreCase))));
+                var filled = await db.FilledForms.AsNoTracking().Where(f => f.Reference != null && EF.Functions.ILike(f.Reference, like, "\\"))
+                    .Join(db.FormTemplates, f => f.TemplateId, t => t.Id, (f, t) => new { f.Id, f.Reference, f.Status, t.Title }).Take(20).ToListAsync();
+                results.AddRange(filled.Select(f => new SearchHit("filled", f.Reference!, $"{f.Title} · {f.Status}", $"/forms/filled/{f.Id}",
+                    string.Equals(f.Reference, term, StringComparison.OrdinalIgnoreCase))));
+            }
             // Exact matches first so a scan lands on the record it names.
             results = results.OrderByDescending(r => r.Exact).ToList();
             return Results.Ok(results);
@@ -113,3 +144,5 @@ public static class SystemEndpoints
 
     public static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 }
+
+public record SignInSettingsRequest(int TabRestoreMinutes);

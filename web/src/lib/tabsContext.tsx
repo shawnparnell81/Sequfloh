@@ -1,19 +1,50 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { closeTab, loadTabs, openTab, retitleTab, STORAGE_KEY, type TabsState } from "./tabs";
+import { closeTab, emptyTabs, openTab, restoreTabs, retitleTab, saveTabs, STORAGE_KEY, type TabsState } from "./tabs";
 import { titleFor } from "./stations";
+import { api } from "./api";
 
 type TabsCtx = { state: TabsState; close: (path: string) => void; setTitle: (title: string) => void };
 const Ctx = createContext<TabsCtx | null>(null);
 
-export function TabsProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<TabsState>(() => loadTabs(localStorage.getItem(STORAGE_KEY)));
+/**
+ * Open-page tabs. On sign-in, the same person's tabs come back where they left off if they were open within the window Admin sets
+ * (default 30 minutes); otherwise every tab is cleared and they start fresh.
+ */
+export function TabsProvider({ userId, children }: { userId: string; children: ReactNode }) {
+  const [state, setState] = useState<TabsState>(emptyTabs);
+  const [ready, setReady] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const path = location.pathname;
+  const started = useRef(false);
 
-  useEffect(() => setState((s) => openTab(s, path, titleFor(path))), [path]);
-  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify(state)), [state]);
+  useEffect(() => {
+    if (started.current) return; started.current = true;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    api<{ tabRestoreMinutes: number }>("/api/config").catch(() => ({ tabRestoreMinutes: 30 })).then((c) => {
+      const back = restoreTabs(raw, userId, Date.now(), c.tabRestoreMinutes ?? 30);
+      if (!back) localStorage.removeItem(STORAGE_KEY);
+      const landing = window.location.pathname;
+      if (back && landing === "/" && back.active && back.active !== "/") {
+        setState(back); navigate(back.active, { replace: true });
+      } else {
+        setState(openTab(back ?? emptyTabs, landing, titleFor(landing)));
+      }
+      setReady(true);
+    });
+  }, [userId, navigate]);
+
+  useEffect(() => { if (ready) setState((s) => openTab(s, path, titleFor(path))); }, [path, ready]);
+  useEffect(() => { if (ready) localStorage.setItem(STORAGE_KEY, saveTabs(state, userId, Date.now())); }, [state, ready, userId]);
+  // Keep "last open" fresh while the app is open, and stamp it when the window goes away.
+  useEffect(() => {
+    if (!ready) return;
+    const stamp = () => localStorage.setItem(STORAGE_KEY, saveTabs(state, userId, Date.now()));
+    const t = setInterval(stamp, 60_000);
+    window.addEventListener("pagehide", stamp);
+    return () => { clearInterval(t); window.removeEventListener("pagehide", stamp); };
+  }, [state, ready, userId]);
 
   const value = useMemo<TabsCtx>(() => ({
     state,

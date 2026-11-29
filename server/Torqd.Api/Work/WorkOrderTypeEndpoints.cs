@@ -7,12 +7,10 @@ using Torqd.Api.Services;
 namespace Torqd.Api.Work;
 
 public record WoTypeSave(string Name, string Prefix, string Kind, string Color, bool IsActive, int NextNumber);
-public record WoSettingsSave(Guid? ValidationFolderId);
 
 /// <summary>Admin: work order types (names, prefixes, numbers, on/off) and where validation forms are kept.</summary>
 public static class WorkOrderTypeEndpoints
 {
-    public const string ValidationFolderKey = "wo.validationFolderId";
     public static readonly string[] Colors = ["orange", "yellow", "green", "blue", "red", "violet", "ink"];
 
     public static void MapWorkOrderTypes(this WebApplication app)
@@ -68,28 +66,7 @@ public static class WorkOrderTypeEndpoints
             return Results.NoContent();
         }).RequireAny(Permissions.WoTypes);
 
-        // ---------- Settings: the Files folder that holds the blank validation forms ----------
-        app.MapGet("/api/wo-settings", async (TorqdDb db) =>
-        {
-            var id = await ValidationFolderAsync(db);
-            var name = id is { } f ? await db.Folders.Where(x => x.Id == f).Select(x => x.Name).FirstOrDefaultAsync() : null;
-            return Results.Ok(new { validationFolderId = name is null ? null : id, validationFolderName = name });
-        }).RequireAny(Permissions.WoView, Permissions.WoTypes);
-
-        app.MapPut("/api/wo-settings", async (WoSettingsSave req, TorqdDb db, AuditTrail audit) =>
-        {
-            if (req.ValidationFolderId is { } f && !await db.Folders.AnyAsync(x => x.Id == f)) return Validate.Problem("That folder doesn't exist.");
-            var s = await db.Settings.FirstOrDefaultAsync(x => x.Key == ValidationFolderKey);
-            var value = req.ValidationFolderId?.ToString() ?? "";
-            if (s is null) db.Settings.Add(new AppSetting { Key = ValidationFolderKey, Value = value }); else s.Value = value;
-            await db.SaveChangesAsync();
-            await audit.RecordAsync("setting", "wo", ValidationFolderKey, "Changed the validation forms folder");
-            return Results.Ok(new { validationFolderId = req.ValidationFolderId });
-        }).RequireAny(Permissions.WoTypes);
     }
-
-    public static async Task<Guid?> ValidationFolderAsync(TorqdDb db) =>
-        Guid.TryParse(await db.Settings.Where(x => x.Key == ValidationFolderKey).Select(x => x.Value).FirstOrDefaultAsync(), out var g) ? g : null;
 
     private static string? Check(WoTypeSave r) =>
         Validate.Required(r.Name, "Name", 80) ?? Validate.Required(r.Prefix, "Prefix", 20)

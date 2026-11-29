@@ -11,6 +11,8 @@ type Props = {
   onCancel: () => void;
   onDelete: () => Promise<void> | void;
   recordName: string;
+  /** Why Delete is off, when it's off for a reason other than permission. */
+  deleteReason?: string;
 };
 
 const NO_PERMISSION = "You don't have permission. An Admin can grant it.";
@@ -28,8 +30,8 @@ export function RecordBar(p: Props) {
         <button className="rb" onClick={p.onEdit} disabled={!p.canEdit} title={p.canEdit ? undefined : NO_PERMISSION}>Edit</button>
       )}
       <button className="rb" onClick={p.onCancel}>Cancel</button>
-      <button className="rb danger" onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew}
-        title={p.canDelete ? undefined : NO_PERMISSION}>Delete</button>
+      <button className="rb danger" onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew || !!p.deleteReason}
+        title={p.deleteReason ?? (p.canDelete ? undefined : NO_PERMISSION)}>Delete</button>
 
       {confirming && (
         <div className="modal-back" onClick={() => !busy && setConfirming(false)}>

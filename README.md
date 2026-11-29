@@ -63,7 +63,7 @@ Quality, engineering and shop-floor system. ASP.NET Core API (.NET 10), React + 
 - **Work order types** (Admin → Work order types): name, prefix, next number, color, on/off and what the type brings (standard, repair or FAI). Numbers are `PREFIX-0001`, handed out per type; the next number can be set so numbering carries on from an older system. A type with orders can be turned off but not deleted. "Start with the plan's types" pre-fills the names from the plan; Admin types every prefix.
 - **New work order**: pick the type, description, part (type or scan), customer, quantity, notes. **Include sign-off** is off unless turned on for that order; when on, the order can't close until someone with sign-off permission signs it.
 - **Repair orders**: a parts list (part number, description, quantity, notes; drag to reorder; no inventory link) and a work instruction dropdown of the saved work instructions, with "Don't include" as the default.
-- **FAI orders**: the drawing comes only from the part's existing manual link, with the newest released revision (or the newest revision if none is released) captured on the order. No link means no drawing; nothing is guessed. A dropdown lists every file in the validation forms folder Admin picks.
+- **FAI orders**: the drawing comes only from the part's existing manual link, with the newest released revision (or the newest revision if none is released) captured on the order. No link means no drawing; nothing is guessed. The validation form dropdown lists the Forms library (see Phase 5).
 - **Full-window documents**: on an order, the drawing, work instruction and validation form each open in their own full-screen window (no rail, no tabs). Drawings get zoom, fit width, markups on/off, print and download. Opening the validation form makes the order's own copy of the blank (once) under the blank's exact name; the blank is never written to. With the document server configured, Excel and Word copies open in ONLYOFFICE's full desktop layout with the ribbon across the top, and saves go back to the order as new versions. Until then the window shows the full-screen preview with Download and **Upload filled copy** (saves back to the order as a new version).
 - **Shop Floor** (home): every open order is listed the moment it is made, in New / In work / On hold lanes plus Closed today, with live counters, type filters, Mine, crew avatars and running clocks. Claim, join, clock on and off, hold, resume, close, print traveler, edit, cancel and delete from the card. "On the floor" shows who is clocked in and on what. The board refreshes every 10 seconds (live push arrives with Messages in Phase 7).
 - **Crew and closer**: claiming, joining, being assigned or logging time puts a person on the crew. Closing records the closer and stops every clock on the order. Hold and cancel stop clocks too.
@@ -72,6 +72,18 @@ Quality, engineering and shop-floor system. ASP.NET Core API (.NET 10), React + 
 - **Part Master**: "Drag drawings onto parts" opens a drawing tray; drop a drawing on a part row to link it. Replacing an existing link asks first. Drawings are never changed.
 - **Permissions** (Admin assigns): see work orders, create, edit, work on the floor, close/reopen, cancel, delete, sign off, manage types; track my time, manage everyone's time.
 - Work order files live on the order and never show in the File Explorer or its search. Work orders are in global search; an exact number (a scan) comes first.
+
+## Phase 5: Forms
+- **Blank forms library** (Forms station): upload Excel, Word or PDF blanks under their exact file names, give each a title, kind (general, validation, FAI), category and description, and drag the cards to reorder them. Blanks have versions (a new version must keep the same file type). A blank with filled copies can be retired but not deleted. **Export package** zips the library (`torqd-forms.json` plus the files under their exact names). **Import package** shows a preview first and skips titles that already exist. Assignments are never imported.
+- **Filled forms**: Fill makes a copy of the blank's current version under the same exact name, linked to the blank and to the order when there is one. The status goes Draft → Submitted → Signed off. Only a Draft can be edited (ONLYOFFICE or Upload filled copy); Reopen sends it back to Draft. The same person can submit and sign off.
+- **Copy to reuse**: start a new Draft from any filled copy. The data comes along and the record shows "Copy of …".
+- **Product-line assignments** (Forms → Product-line assignments, or Admin → Form assignments): people pick the validation and FAI forms for each line. Nothing is assigned automatically. On an FAI order, the dropdown lists that line's assigned forms first, then the other validation and FAI forms, and never preselects one.
+- **Saving a completed form**: after Submit, a prompt asks where to save it. **Save to Files…** lets you pick any folder. If a file with that name is already there, you can save it as a new version of that file or pick another folder. The order keeps its link. **Save to my computer** opens the browser's Save dialog (`showSaveFilePicker`) where it's supported and downloads otherwise, always under the exact name.
+- **Work orders with time can't be deleted**: Delete is greyed out with the reason; Cancel still works and the time stays counted (the API returns 409 too).
+- **Sign-in**: the sign-in cookie lasts only for the browser session, so closing the browser signs you out. **Remember me** stores only the email.
+- **Tab restore** (Admin → Sign-in): sign back in within the set window (default 30 minutes, 0–1440) and your tabs come back where you left them. After that they're cleared.
+- **Permissions**: see forms, manage blanks, assign to product lines, fill, sign off, delete filled forms; sign-in settings.
+- Later: the phone fill-in view, and the form builder. The builder enforces the company format rules in `docs/format-policy.md` / `docs/format-policy.rules.json`.
 
 ## Run locally
 Requirements: .NET 10 SDK, Node 24, PostgreSQL 17.
@@ -95,8 +107,8 @@ For live frontend editing run `npm run dev` in `web` (http://localhost:5173, pro
 
 ## Tests
 ```bash
-dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs
-cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers
+dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in
+cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore
 ```
 API tests use `TORQD_TEST_DB` if set, otherwise `Host=localhost;Port=5544;Database=torqd_test;Username=torqd`.
 The test database is wiped before each test.

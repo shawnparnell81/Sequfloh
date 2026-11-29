@@ -250,6 +250,79 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("file_versions", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.FilledForm", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("CopiedFromId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByName")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("SavedFileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SignOffNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime?>("SignedOffAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SignedOffByName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SubmittedByName")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("TemplateVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedByName")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("WorkOrderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileId")
+                        .IsUnique();
+
+                    b.HasIndex("TemplateId");
+
+                    b.HasIndex("WorkOrderId");
+
+                    b.ToTable("filled_forms", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.Folder", b =>
                 {
                     b.Property<Guid>("Id")
@@ -286,6 +359,87 @@ namespace Torqd.Api.Data.Migrations
                     NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ParentId", "NameKey"), false);
 
                     b.ToTable("folders", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.FormAssignment", b =>
+                {
+                    b.Property<Guid>("ProductLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AssignedByName")
+                        .HasColumnType("text");
+
+                    b.HasKey("ProductLineId", "TemplateId");
+
+                    b.HasIndex("TemplateId");
+
+                    b.ToTable("form_assignments", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.FormTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Category")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsRetired")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("TitleKey")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedByName")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileId");
+
+                    b.HasIndex("TitleKey")
+                        .IsUnique();
+
+                    b.ToTable("form_templates", (string)null);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.Markup", b =>
@@ -520,9 +674,6 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
-                    b.Property<Guid?>("CopiedFromFileId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -545,6 +696,16 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
 
+                    b.Property<Guid?>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("files");
+
                     b.Property<long>("Size")
                         .HasColumnType("bigint");
 
@@ -559,12 +720,14 @@ namespace Torqd.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FolderId");
+
                     b.HasIndex("WorkOrderId");
 
-                    b.HasIndex("FolderId", "WorkOrderId", "NameKey")
+                    b.HasIndex("Scope", "FolderId", "OwnerId", "NameKey")
                         .IsUnique();
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("FolderId", "WorkOrderId", "NameKey"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("Scope", "FolderId", "OwnerId", "NameKey"), false);
 
                     b.ToTable("files", (string)null);
                 });
@@ -991,7 +1154,7 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<string>("UpdatedByName")
                         .HasColumnType("text");
 
-                    b.Property<Guid?>("ValidationFileId")
+                    b.Property<Guid?>("ValidationFormId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("WorkInstructionId")
@@ -1016,7 +1179,7 @@ namespace Torqd.Api.Data.Migrations
 
                     b.HasIndex("TypeId");
 
-                    b.HasIndex("ValidationFileId");
+                    b.HasIndex("ValidationFormId");
 
                     b.HasIndex("WorkInstructionId");
 
@@ -1170,12 +1333,56 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.FilledForm", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.StoredFile", null)
+                        .WithMany()
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torqd.Api.Domain.FormTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Torqd.Api.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkOrderId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.Folder", b =>
                 {
                     b.HasOne("Torqd.Api.Domain.Folder", null)
                         .WithMany()
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.FormAssignment", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.ProductLine", null)
+                        .WithMany()
+                        .HasForeignKey("ProductLineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torqd.Api.Domain.FormTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.FormTemplate", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.StoredFile", null)
+                        .WithMany()
+                        .HasForeignKey("FileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.Markup", b =>
@@ -1314,9 +1521,9 @@ namespace Torqd.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Torqd.Api.Domain.StoredFile", null)
+                    b.HasOne("Torqd.Api.Domain.FormTemplate", null)
                         .WithMany()
-                        .HasForeignKey("ValidationFileId")
+                        .HasForeignKey("ValidationFormId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Torqd.Api.Domain.WorkInstruction", null)

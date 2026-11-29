@@ -1,0 +1,146 @@
+{
+  "source": "QualGuard IQ Folders: ISO Compliance Documents/02_Procedures (37 files) + POL-GEN-001 Rev E (7/17/2026). Read-only, backup of 2026-11-26.",
+  "documentId": {
+    "pattern": "^(?<type>[A-Z]{2,4})-(?<subject>[A-Z]{3})-(?<number>\\d{3})$",
+    "example": "PRO-GEN-001",
+    "types": {
+      "BOM": "Bill of Materials",
+      "ECR": "Engineering Change Request",
+      "FRM": "Blank Forms (Fillable Excel)",
+      "LST": "Lists / Registers",
+      "POL": "Policy",
+      "PRO": "Procedure",
+      "QM": "Quality Manual",
+      "RSK": "Risk Analysis",
+      "SPEC": "Standard / Specification",
+      "SUP": "Supplier Documentation",
+      "TMP": "Template (Word Documents)",
+      "TRP": "Test Report",
+      "TST": "Test Method",
+      "WIN": "Work Instruction"
+    },
+    "subjects": [
+      "CAR",
+      "CSA",
+      "DEV",
+      "DIM",
+      "ECR",
+      "ENG",
+      "EQP",
+      "FUL",
+      "GEN",
+      "INJ",
+      "NCR",
+      "NCW",
+      "PRO",
+      "RPN",
+      "SNS",
+      "SPR",
+      "TRN",
+      "TRP",
+      "TST",
+      "VAL",
+      "VIS",
+      "WIN"
+    ]
+  },
+  "completedRecord": {
+    "format": "Prefix-[Year]-[Sequence] - [Part number and application/position if relevant] - [Type of work done / part if relevant]",
+    "prefixes": [
+      "TRP",
+      "NCR",
+      "CAR",
+      "VAL",
+      "ECR"
+    ],
+    "example": "TRP-2026-001 - 12345 Front Left – CSA Development Document"
+  },
+  "fileName": {
+    "format": "{id} - {title} - Rev {rev}.{ext}",
+    "revision": "^[A-Z]$"
+  },
+  "header": {
+    "everyPage": true,
+    "pageNumber": "Page X of Y, top right",
+    "titleLine": "{id}: {title} (bold)",
+    "metaLine": [
+      "Document ID",
+      "Rev",
+      "Title",
+      "Date",
+      "Approved By"
+    ],
+    "separator": " | ",
+    "labelsBold": true,
+    "dateFormats": [
+      "M/D/YYYY",
+      "M/D/YY"
+    ],
+    "logo": null
+  },
+  "titleLine": {
+    "PRO": "STANDARD OPERATING PROCEDURE: {TITLE}",
+    "WIN": "WORK INSTRUCTION: {TITLE}",
+    "TST": "TEST METHOD: {TITLE}",
+    "POL": "POLICY: {TITLE}",
+    "style": "Arial 20 pt bold, capitals"
+  },
+  "sections": {
+    "headingStyle": "bold, numbered N.0, capitals",
+    "PRO.required": [
+      "1.0 Purpose",
+      "2.0 Scope",
+      "3.0 Responsibilities",
+      "4.0 Procedure",
+      "5.0 Related Documents",
+      "6.0 Revision History"
+    ],
+    "PRO.commonInUse": [
+      "1.0 Purpose",
+      "2.0 Scope",
+      "3.0 Responsibilities",
+      "4.0 Definitions",
+      "5.0 Procedure",
+      "6.0 Records",
+      "7.0 References",
+      "8.0 Revision History"
+    ],
+    "WIN.commonInUse": [
+      "1.0 Purpose",
+      "2.0 Scope",
+      "3.0 Safety & PPE",
+      "4.0 Tools & Materials",
+      "5.0 Procedure",
+      "7.0 Troubleshooting / References",
+      "8.0 Revision History"
+    ],
+    "revisionHistoryColumns": [
+      "Rev",
+      "Date",
+      "Description of Change",
+      "Authorized By"
+    ]
+  },
+  "fonts": {
+    "allowed": [
+      "Arial",
+      "Calibri"
+    ],
+    "sizesPt": [
+      11,
+      12
+    ],
+    "inUse": "Arial 11 body"
+  },
+  "page": {
+    "size": "US Letter 8.5x11 in",
+    "marginsIn": 1
+  },
+  "footer": null,
+  "openQuestions": [
+    "M/D/YYYY vs M/D/YY",
+    "'Document ID:' vs 'ID:'",
+    "PRO six-section list (PRO-GEN-001 4.2) vs eight-section layout in use",
+    "rename the 12 non-matching file names?"
+  ]
+}

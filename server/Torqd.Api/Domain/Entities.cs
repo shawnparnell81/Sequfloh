@@ -74,8 +74,10 @@ public class StoredFile
     public Guid? FolderId { get; set; }
     /// <summary>Set when the file belongs to a work order (a filled form or attachment). Such files live on the order, not in the File Explorer.</summary>
     public Guid? WorkOrderId { get; set; }
-    /// <summary>For a filled form: the blank it was copied from. The blank itself is never written to.</summary>
-    public Guid? CopiedFromFileId { get; set; }
+    /// <summary>Where the file lives: the File Explorer, a work order, the Forms library or a filled form. See <see cref="FileScope"/>.</summary>
+    public string Scope { get; set; } = FileScope.Files;
+    /// <summary>The work order, blank form or filled form the file belongs to (empty for Explorer files).</summary>
+    public Guid? OwnerId { get; set; }
     /// <summary>Exactly as given by the company. The system never renames a file.</summary>
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";

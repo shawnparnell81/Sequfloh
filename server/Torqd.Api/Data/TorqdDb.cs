@@ -19,6 +19,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
     public DbSet<TimeCorrection> TimeCorrections => Set<TimeCorrection>();
+    public DbSet<FormTemplate> FormTemplates => Set<FormTemplate>();
+    public DbSet<FormAssignment> FormAssignments => Set<FormAssignment>();
+    public DbSet<FilledForm> FilledForms => Set<FilledForm>();
     public DbSet<FileVersion> FileVersions => Set<FileVersion>();
     public DbSet<ProductLine> ProductLines => Set<ProductLine>();
     public DbSet<Part> Parts => Set<Part>();
@@ -88,7 +91,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.Name).HasMaxLength(255);
             e.Property(x => x.NameKey).HasMaxLength(255);
             e.Property(x => x.ContentType).HasMaxLength(160);
-            e.HasIndex(x => new { x.FolderId, x.WorkOrderId, x.NameKey }).IsUnique().AreNullsDistinct(false);
+            e.Property(x => x.Scope).HasMaxLength(10).HasDefaultValue(FileScope.Files);
+            e.HasIndex(x => new { x.Scope, x.FolderId, x.OwnerId, x.NameKey }).IsUnique().AreNullsDistinct(false);
             e.HasOne<Folder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(x => x.Versions).WithOne().HasForeignKey(v => v.FileId).OnDelete(DeleteBehavior.Cascade);
@@ -141,7 +145,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<DrawingRevision>().WithMany().HasForeignKey(x => x.DrawingRevisionId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<WorkInstruction>().WithMany().HasForeignKey(x => x.WorkInstructionId).OnDelete(DeleteBehavior.SetNull);
-            e.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.ValidationFileId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.ValidationFormId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<WorkOrderCrew>(e =>
         {
@@ -183,6 +187,38 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.DecisionNote).HasMaxLength(1000);
             e.HasIndex(x => x.Status);
             e.HasOne<TimeEntry>().WithMany().HasForeignKey(x => x.TimeEntryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<FormTemplate>(e =>
+        {
+            e.ToTable("form_templates");
+            e.Property(x => x.Title).HasMaxLength(255);
+            e.Property(x => x.TitleKey).HasMaxLength(255);
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Category).HasMaxLength(120);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.HasIndex(x => x.TitleKey).IsUnique();
+            e.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<FormAssignment>(e =>
+        {
+            e.ToTable("form_assignments");
+            e.HasKey(x => new { x.ProductLineId, x.TemplateId });
+            e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<FilledForm>(e =>
+        {
+            e.ToTable("filled_forms");
+            e.Property(x => x.Reference).HasMaxLength(200);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.SignOffNote).HasMaxLength(1000);
+            e.HasIndex(x => x.TemplateId);
+            e.HasIndex(x => x.WorkOrderId);
+            e.HasIndex(x => x.FileId).IsUnique();
+            e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ProductLine>(e =>

@@ -68,6 +68,9 @@ public static class AuthEndpoints
             new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new Claim(ClaimTypes.Name, user.DisplayName),
         }, CookieAuthenticationDefaults.AuthenticationScheme);
-        return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+        // Never persistent: the sign-in cookie is a browser-session cookie, so closing the browser always signs the person out.
+        // "Remember me" on the sign-in page only remembers the email, in the browser.
+        return http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
+            new Microsoft.AspNetCore.Authentication.AuthenticationProperties { IsPersistent = false, AllowRefresh = true });
     }
 }
