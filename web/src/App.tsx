@@ -38,6 +38,7 @@ import { FilledRecord } from "./pages/forms/FilledRecord";
 import { Assignments } from "./pages/forms/Assignments";
 import { BuiltForms } from "./pages/forms/BuiltForms";
 import { BuiltDesign } from "./pages/forms/BuiltDesign";
+import { BuiltLibrary } from "./pages/forms/BuiltLibrary";
 import { BuiltEntry } from "./pages/forms/BuiltEntry";
 import { BuiltRecords } from "./pages/forms/BuiltRecords";
 import { SignInSettings } from "./pages/admin/SignInSettings";
@@ -115,6 +116,7 @@ export function App() {
           {can("forms.view") && <Route path="/forms/filled/:id" element={<FilledRecord />} />}
           {(can("forms.view") || can("forms.assign")) && <Route path="/forms/assign" element={<Assignments />} />}
           {can("forms.view") && <Route path="/forms/built" element={<BuiltForms />} />}
+          {can("forms.manage") && <Route path="/forms/built/library" element={<BuiltLibrary />} />}
           {can("forms.view") && <Route path="/forms/built/:id" element={<BuiltDesign />} />}
           {can("forms.view") && <Route path="/forms/records" element={<BuiltRecords />} />}
           {can("forms.view") && <Route path="/forms/records/:id" element={<BuiltEntry />} />}

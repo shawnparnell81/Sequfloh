@@ -21,6 +21,7 @@ public static class BuiltFormEndpoints
     {
         var g = app.MapGroup("/api/forms/built");
         g.MapBuiltFormExport();
+        g.MapBuiltFormLibrary();
 
         // ---------- Designs ----------
         g.MapGet("", async (string? q, bool? retired, TorqdDb db) =>
@@ -60,24 +61,13 @@ public static class BuiltFormEndpoints
 
         g.MapPost("", async (DesignSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
-            if (Check(req) is { } err) return Validate.Problem(err);
-            var key = req.Title.Trim().ToLowerInvariant();
-            if (await db.FormDesigns.AnyAsync(x => x.TitleKey == key)) return Validate.Problem("A built form with that title already exists.", 409);
-            var docId = Clean(req.DocumentId)?.ToUpperInvariant();
-            if (docId is not null && await db.FormDesigns.AnyAsync(x => x.DocumentId == docId)) return Validate.Problem("Another form already has that Document ID.", 409);
-            FormDefinition def;
-            def = Blank();
-            var me = (await current.GetAsync())?.DisplayName;
-            var d = new FormDesign
+            FormDefinition def = Blank();
+            if (Clean(req.LibraryKey) is { } lk)
             {
-                Title = req.Title.Trim(), TitleKey = key, DocumentId = docId, Category = Clean(req.Category), Description = Clean(req.Description),
-                RecordPrefix = Clean(req.RecordPrefix)?.ToUpperInvariant(), LibraryKey = Clean(req.LibraryKey), DraftJson = FormDefinitions.Serialize(def),
-                SortOrder = (await db.FormDesigns.MaxAsync(x => (int?)x.SortOrder) ?? 0) + 1, CreatedByName = me, UpdatedByName = me,
-            };
-            db.FormDesigns.Add(d);
-            await db.SaveChangesAsync();
-            await audit.RecordAsync("create", "form-design", d.Id.ToString(), $"Started built form {d.Title}");
-            return Results.Created($"/api/forms/built/{d.Id}", new { id = d.Id });
+                if (TemplateLibrary.Find(lk) is not { } lt) return Validate.Problem("That built-in template doesn't exist.");
+                def = FormDefinitions.Parse(FormDefinitions.Serialize(lt.Definition));
+            }
+            return await CreateDesign(req, def, db, current, audit);
         }).RequireAny(Permissions.FormsManage);
 
         g.MapPut("/{id:guid}", async (Guid id, DesignSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
@@ -350,6 +340,27 @@ public static class BuiltFormEndpoints
             await audit.RecordAsync("delete", "form-entry", id.ToString(), $"Deleted record {e.RecordNo}");
             return Results.NoContent();
         }).RequireAny(Permissions.FormsDelete);
+    }
+
+    /// <summary>Starts a draft design from a definition (blank, a library template copy or a converted Excel form).</summary>
+    internal static async Task<IResult> CreateDesign(DesignSave req, FormDefinition def, TorqdDb db, CurrentUser current, AuditTrail audit)
+    {
+        if (Check(req) is { } err) return Validate.Problem(err);
+        var key = req.Title.Trim().ToLowerInvariant();
+        if (await db.FormDesigns.AnyAsync(x => x.TitleKey == key)) return Validate.Problem("A built form with that title already exists.", 409);
+        var docId = Clean(req.DocumentId)?.ToUpperInvariant();
+        if (docId is not null && await db.FormDesigns.AnyAsync(x => x.DocumentId == docId)) return Validate.Problem("Another form already has that Document ID.", 409);
+        var me = (await current.GetAsync())?.DisplayName;
+        var d = new FormDesign
+        {
+            Title = req.Title.Trim(), TitleKey = key, DocumentId = docId, Category = Clean(req.Category), Description = Clean(req.Description),
+            RecordPrefix = Clean(req.RecordPrefix)?.ToUpperInvariant(), LibraryKey = Clean(req.LibraryKey), DraftJson = FormDefinitions.Serialize(def),
+            SortOrder = (await db.FormDesigns.MaxAsync(x => (int?)x.SortOrder) ?? 0) + 1, CreatedByName = me, UpdatedByName = me,
+        };
+        db.FormDesigns.Add(d);
+        await db.SaveChangesAsync();
+        await audit.RecordAsync("create", "form-design", d.Id.ToString(), $"Started built form {d.Title}");
+        return Results.Created($"/api/forms/built/{d.Id}", new { id = d.Id });
     }
 
     static FormDefinition Blank() => FormDefinitions.Parse("""{"schemaVersion":2,"sections":[{"key":"sec_1","title":"Details","columns":2}],"fields":[{"key":"field_1","label":"New field","type":"text","section":"sec_1"}]}""");

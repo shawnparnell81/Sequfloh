@@ -16,4 +16,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Forms/Built/Library/*.qgt" LogicalName="template-library/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

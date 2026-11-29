@@ -92,3 +92,13 @@
   .sheet .fcell input, .sheet .fcell select, .sheet .fcell textarea, .sheet .t input, .sheet .t select { border: 0 !important; background: none !important; padding: 0 !important; appearance: none; }
   .sheet .fcell .help, .sheet .pf-pick button:not(.on), .sheet input[type=file] { display: none !important; }
 }
+/* Template library */
+.lib-split { display: grid; grid-template-columns: 240px 1fr; gap: 18px; align-items: start; }
+.lib-cats { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 12px; }
+.lib-cats button { display: flex; justify-content: space-between; gap: 8px; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; font: inherit; cursor: pointer; color: inherit; }
+.lib-cats button span { opacity: .6; font-variant-numeric: tabular-nums; }
+.lib-cats button:hover { background: rgba(31, 78, 90, .06); }
+.lib-cats button.on { background: rgba(31, 78, 90, .1); font-weight: 600; }
+.lib-about { margin: 6px 0 14px; max-width: 880px; }
+.lib-about p { margin: 6px 0; }
+@media (max-width: 900px) { .lib-split { grid-template-columns: 1fr; } .lib-cats { position: static; flex-direction: row; flex-wrap: wrap; } }

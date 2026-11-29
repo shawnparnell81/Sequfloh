@@ -108,3 +108,8 @@ export function showValue(f: FieldDef, v: string | null | undefined): string {
   if (f.type === "attachment" || f.type === "photo") { try { const n = (JSON.parse(v) as string[]).length; return `${n} file${n === 1 ? "" : "s"}`; } catch { return v; } }
   return v;
 }
+
+export type LibraryCategory = { code: string; name: string; description: string; count: number };
+export type LibraryRow = { key: string; title: string; category: string; purpose: string; fieldCount: number; tags: string[] };
+export type LibraryIndex = { version: string; categories: LibraryCategory[]; templates: LibraryRow[] };
+export type LibraryDetail = { key: string; title: string; category: string; categoryName: string; purpose: string; scope: string; instructions: string; fieldCount: number; definition: FormDef };

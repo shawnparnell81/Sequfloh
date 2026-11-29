@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../../lib/api";
+import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { fmtDay } from "../../lib/dates";
 import { statusTone, type DesignRow } from "../../lib/builtForms";
@@ -15,13 +15,18 @@ export function BuiltForms() {
   const [q, setQ] = useState("");
   const [retired, setRetired] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(() => api<DesignRow[]>(`/api/forms/built?q=${encodeURIComponent(q)}&retired=${retired}`).then(setRows).catch((e) => setError(e.message)), [q, retired]);
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
 
   return (
     <FormsFrame title="Built forms" kicker={`${rows?.length ?? 0} form${rows?.length === 1 ? "" : "s"} built in TORQ'D`}
-      actions={can("forms.manage") && <button className="btn primary" onClick={() => setAdding(true)}>+ New form</button>}>
+      actions={can("forms.manage") && <>
+        <Link className="btn" to="/forms/built/library">Template library</Link>
+        <button className="btn" onClick={() => setConverting(true)}>Convert an Excel form</button>
+        <button className="btn primary" onClick={() => setAdding(true)}>+ New form</button>
+      </>}>
       {error && <div className="error" onClick={() => setError("")}>{error}</div>}
       <div className="pm-tools no-print">
         <input type="search" className="pm-search narrow" placeholder="Search title, Document ID or category" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -45,6 +50,7 @@ export function BuiltForms() {
         </table>
       )}
       {adding && <NewDesign onClose={() => setAdding(false)} onMade={(id) => navigate(`/forms/built/${id}`)} />}
+      {converting && <ConvertExcel onClose={() => setConverting(false)} onMade={(id) => navigate(`/forms/built/${id}`)} />}
     </FormsFrame>
   );
 }
@@ -70,6 +76,33 @@ export function NewDesign({ libraryKey, title: start, onClose, onMade }: { libra
         <label>Record number prefix <small>optional, e.g. TRP gives TRP-2026-001; blank uses the Document ID</small><input className="mono" value={f.recordPrefix} onChange={(e) => setF({ ...f, recordPrefix: e.target.value })} /></label>
       </div>
       {libraryKey && <p className="muted">The new form starts as a draft copy of the template. The template itself never changes.</p>}
+    </Modal>
+  );
+}
+
+/** Turns the layout of an Excel form into a new draft: labels become fields and headed blocks become tables. Typed-in values are not copied. */
+function ConvertExcel({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [f, setF] = useState({ title: "", documentId: "" });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Modal title="Convert an Excel form" onClose={onClose}
+      actions={<button className="rb primary" disabled={busy || !file} onClick={async () => {
+        if (!file) return;
+        setBusy(true);
+        const form = new FormData();
+        form.append("file", file); form.append("title", f.title); form.append("documentId", f.documentId);
+        try { const r = await upload<{ id: string }>("/api/forms/built/import-excel", form); onMade(r.id); }
+        catch (e) { setError((e as Error).message); setBusy(false); }
+      }}>{busy ? "Converting…" : "Convert and open the designer"}</button>}>
+      {error && <div className="error">{error}</div>}
+      <div className="fields">
+        <label>Excel workbook (.xlsx)<input type="file" accept=".xlsx,.xlsm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+        <label>Title <small>blank uses the file name</small><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+        <label>Document ID <small>optional, can be added before release</small><input className="mono" value={f.documentId} onChange={(e) => setF({ ...f, documentId: e.target.value })} /></label>
+      </div>
+      <p className="muted">Each sheet becomes a section, labels become fields and headed blocks become tables. Values typed into the sheet are not copied, so the new form starts blank. Check it in the designer before release.</p>
     </Modal>
   );
 }
