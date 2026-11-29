@@ -12,23 +12,67 @@ namespace Torqd.Api.Engineering;
 /// </summary>
 public static class PartNumbers
 {
-    public static readonly (string Key, string Label, string[] Words)[] All =
+    /// <summary>One number or detail of a part. Max is QualGuard IQ's length; Types and NotTypes are the product lines it is shown for (by QualGuard's
+    /// family codes, matched to the line name); MatchKey false means it is never taken as the part's number on an order (the LINYI supplier number).</summary>
+    public sealed record Def(string Key, string Label, string[] Words, int Max = 100, string[]? Types = null, string[]? NotTypes = null, bool MatchKey = true);
+
+    static readonly string[] FuelPump = ["FUEL_PUMP"];
+    static readonly string[] FuelPumpAndInjector = ["FUEL_PUMP", "FUEL_INJECTOR"];
+
+    public static readonly Def[] All =
     [
-        ("orNumber", "OR #", ["or pn", "or #", "or#", "or no", "or number", "or part number", "or part #", "oreilly", "oreillys", "oreilly #", "oreilly pn", "oreilly part number", "oreillys #", "oreillys pn", "oreillys part number", "o'reilly pn", "o'reilly #", "o'reilly part number"]),
-        ("nissanVa", "Nissan VA #", ["nissan va", "nissan va #", "nissan va no", "nissan va number", "nissan va part number"]),
-        ("napaUs", "NAPA US #", ["napa us", "napa us #", "napa us no", "napa us number", "napa usa"]),
-        ("napaCa", "NAPA CA #", ["napa ca", "napa ca #", "napa ca no", "napa ca number", "napa canada"]),
-        ("linyiPn", "LINYI PN", ["linyi pn", "linyi", "linyi #", "linyi part number", "linyi part #"]),
-        ("keyApplication", "Key Application", ["key application", "key applications", "key app", "application", "applications"]),
-        ("position", "Position", ["position", "pos", "location on vehicle", "mounting position"]),
-        ("napaPn", "NAPA PN", ["napa pn"]),
-        ("dmaPn", "DMA PN", ["dma pn"]),
-        ("cross", "Cross", ["cross"]),
-        ("jhPn", "JH PN", ["jh pn"]),
-        ("boxSize", "Individual Box Size", ["individual box size"]),
+        new("orNumber", "OR #", ["or pn", "or #", "or#", "or no", "or number", "or part number", "or part #", "oreilly", "oreillys", "oreilly #", "oreilly pn", "oreilly part number", "oreillys #", "oreillys pn", "oreillys part number", "o'reilly pn", "o'reilly #", "o'reilly part number"]),
+        new("nissanVa", "Nissan VA #", ["nissan va", "nissan va #", "nissan va no", "nissan va number", "nissan va part number"], NotTypes: FuelPump),
+        new("napaUs", "NAPA US #", ["napa us", "napa us #", "napa us no", "napa us number", "napa usa"], NotTypes: FuelPump),
+        new("napaCa", "NAPA CA #", ["napa ca", "napa ca #", "napa ca no", "napa ca number", "napa canada"], NotTypes: FuelPump),
+        new("linyiPn", "LINYI PN", ["linyi pn", "linyi", "linyi #", "linyi part number", "linyi part #"], MatchKey: false),
+        new("keyApplication", "Key Application", ["key application", "key applications", "key app", "application", "applications"], 1000, NotTypes: FuelPump, MatchKey: false),
+        new("position", "Position", ["position", "pos", "location on vehicle", "mounting position"], NotTypes: FuelPump, MatchKey: false),
+        new("napaPn", "NAPA PN", ["napa pn"], Types: FuelPump),
+        new("dmaPn", "DMA PN", ["dma pn"], Types: FuelPump),
+        new("cross", "Cross", ["cross"], Types: FuelPump),
+        new("jhPn", "JH PN", ["jh pn"], Types: FuelPumpAndInjector),
+        new("boxSize", "Individual Box Size", ["individual box size"], Types: FuelPump, MatchKey: false),
     ];
 
-    public const int MaxLength = 1000;
+    /// <summary>QualGuard's family code for a line name: upper case, spaces as underscores (Fuel Pump → FUEL_PUMP).</summary>
+    static string Code(string? lineName) => PartsImport.LineKey(lineName).Replace(' ', '_');
+
+    /// <summary>True when the field is shown for parts of this line, as QualGuard IQ decides it from the product family.</summary>
+    public static bool AppliesTo(Def d, string? lineName)
+    {
+        var code = Code(lineName);
+        return (d.Types is not { Length: > 0 } || d.Types.Contains(code)) && !(d.NotTypes is { } n && n.Contains(code));
+    }
+
+    /// <summary>Checks and trims edited values: an unknown key or a value over its length is refused; a blank value is removed.</summary>
+    public static (Dictionary<string, string> Values, string? Error) Clean(IDictionary<string, string?> values)
+    {
+        var kept = new Dictionary<string, string>();
+        foreach (var (k, v) in values)
+        {
+            var d = All.FirstOrDefault(a => a.Key == k);
+            if (d is null) return ([], $"\"{k}\" is not a part number field.");
+            var t = v?.Trim() ?? "";
+            if (t.Length == 0) continue;
+            if (t.Length > d.Max) return ([], $"{d.Label} can be at most {d.Max} characters.");
+            kept[k] = t;
+        }
+        return (kept, null);
+    }
+
+    /// <summary>
+    /// The part's own spelling of the requested number when it is one of the part's numbers (part number, drawing number, UPC, or OR #, NAPA, Nissan VA,
+    /// DMA, Cross or JH PN), compared trimmed and without regard to case; otherwise null. A "/" placeholder never matches. As QualGuard IQ does it.
+    /// </summary>
+    public static string? NumberOnPart(Domain.Part p, string? requested)
+    {
+        var want = requested?.Trim();
+        if (string.IsNullOrEmpty(want) || want == "/") return null;
+        var a = Read(p.Attributes);
+        var all = new[] { p.PartNumber, p.DrawingNumber, p.Upc }.Concat(All.Where(d => d.MatchKey).Select(d => a.GetValueOrDefault(d.Key)));
+        return all.Select(v => v?.Trim()).FirstOrDefault(v => !string.IsNullOrEmpty(v) && string.Equals(v, want, StringComparison.OrdinalIgnoreCase));
+    }
 
     public static Dictionary<string, string> Read(string? json)
     {

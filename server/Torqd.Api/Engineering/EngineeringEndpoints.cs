@@ -12,7 +12,9 @@ namespace Torqd.Api.Engineering;
 public record LineSave(string Name, string? Description, bool IsHidden);
 public record LineOrder(List<Guid> Ids);
 /// <summary>Upc left out (null) keeps the part's UPC as it is; an empty string clears it.</summary>
-public record PartSave(Guid ProductLineId, string PartNumber, string? Description, string? DrawingNumber, string? Customer, string? Notes, string? Upc = null);
+/// <summary>Numbers: the part's other numbers (OR #, NAPA, LINYI PN ...) when edited on the part record; left out, they stay as they are.</summary>
+public record PartSave(Guid ProductLineId, string PartNumber, string? Description, string? DrawingNumber, string? Customer, string? Notes, string? Upc = null,
+    Dictionary<string, string?>? Numbers = null);
 public record LinkSet(Guid DrawingId);
 public record LinkScope(Guid? ProductLineId, Guid? DrawingId);
 public record LinkPair(Guid PartId, Guid DrawingId);
@@ -196,7 +198,10 @@ public static class EngineeringEndpoints
             return Results.Ok(new
             {
                 p.Id, p.ProductLineId, lineName = line.Name, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Upc, p.Notes,
-                numbers = PartNumbers.View(p.Attributes), p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName, drawing = drawings.FirstOrDefault(), drawings,
+                numbers = PartNumbers.View(p.Attributes),
+                // the fields shown when editing: those that apply to the part's line, and any the part already has
+                numberFields = PartNumbers.All.Where(d => PartNumbers.AppliesTo(d, line.Name) || PartNumbers.Read(p.Attributes).ContainsKey(d.Key)).Select(d => new { d.Key, d.Label, d.Max }),
+                p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName, drawing = drawings.FirstOrDefault(), drawings,
                 assembly = await AssemblyEndpoints.ForPart(db, p.Id, line.Name),
             });
         }).RequireAny(Permissions.EngView);
@@ -318,7 +323,7 @@ public static class EngineeringEndpoints
                     var key = pn.ToLowerInvariant();
                     if (PartsImport.IsBlank(pn)) { outcome = "invalid"; message = pn.Length == 0 ? "No part number." : $"\"{pn}\" is not a part number."; }
                     else if (pn.Length > 100 || row.description.Length > 500 || row.drawingNumber.Length > 100 || row.customer.Length > 200 || row.notes.Length > 2000 || upc.Length > 14
-                        || numbers.Values.Any(v => v.Length > PartNumbers.MaxLength)) { outcome = "invalid"; message = upc.Length > 14 ? $"UPC \"{upc}\" is longer than 14 characters, so the row isn't imported. Correct or clear the UPC cell and import again." : "A value is too long."; }
+                        || PartNumbers.All.Any(d => numbers[d.Key].Length > d.Max)) { outcome = "invalid"; message = upc.Length > 14 ? $"UPC \"{upc}\" is longer than 14 characters, so the row isn't imported. Correct or clear the UPC cell and import again." : "A value is too long."; }
                     else if (existing.TryGetValue(key, out var inLine)) { outcome = "skip"; message = $"Already in the Part Master ({lines.GetValueOrDefault(inLine)}). Left as it is."; }
                     else if (!seen.Add(key)) { outcome = "skip"; message = "Listed more than once in this file. The first row is used."; }
                     if (outcome == "add") add++; else if (outcome == "skip") skip++; else bad++;
@@ -490,6 +495,7 @@ public static class EngineeringEndpoints
         if (Validate.Required(req.PartNumber, "Part number", 100) is { } e1) return Validate.Problem(e1);
         if ((req.Description?.Length ?? 0) > 500 || (req.DrawingNumber?.Length ?? 0) > 100 || (req.Customer?.Length ?? 0) > 200 || (req.Notes?.Length ?? 0) > 2000 || (req.Upc?.Trim().Length ?? 0) > 14)
             return Validate.Problem("A value is too long.");
+        if (req.Numbers is { } nums && PartNumbers.Clean(nums).Error is { } nerr) return Validate.Problem(nerr);
         if (!await db.ProductLines.AnyAsync(l => l.Id == req.ProductLineId)) return Validate.Problem("Pick a product line.");
         var key = req.PartNumber.Trim().ToLowerInvariant();
         if (await db.Parts.AnyAsync(p => p.PartKey == key && p.Id != id)) return Validate.Problem("That part number is already in the Part Master.", 409);
@@ -506,6 +512,13 @@ public static class EngineeringEndpoints
         p.Customer = Clean(req.Customer);
         p.Notes = Clean(req.Notes);
         if (req.Upc is not null) p.Upc = Clean(req.Upc);
+        if (req.Numbers is { } nums)
+        {
+            // only the fields sent change; a field sent blank is cleared, any other number the part has stays as it is
+            var cur = PartNumbers.Read(p.Attributes); var kept = PartNumbers.Clean(nums).Values;
+            foreach (var k in nums.Keys) { cur.Remove(k); if (kept.TryGetValue(k, out var v)) cur[k] = v; }
+            p.Attributes = PartNumbers.Write(cur);
+        }
         p.UpdatedAt = DateTime.UtcNow;
         p.UpdatedByName = by;
     }

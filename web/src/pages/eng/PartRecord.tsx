@@ -10,7 +10,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { PickDrawing } from "./LinkDialogs";
 
-type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customer: string; upc: string; notes: string };
+type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customer: string; upc: string; notes: string; numbers: Record<string, string> };
 
 export function PartRecord() {
   const { id } = useParams();
@@ -37,7 +37,7 @@ export function PartRecord() {
   const all: LinkedDrawing[] = p.drawings ?? (p.drawing ? [p.drawing] : []);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
   const startEdit = () => {
-    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customer: p.customer ?? "", upc: p.upc ?? "", notes: p.notes ?? "" });
+    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customer: p.customer ?? "", upc: p.upc ?? "", notes: p.notes ?? "", numbers: Object.fromEntries((p.numberFields ?? []).map((d) => [d.key, p.numbers?.find((n) => n.key === d.key)?.value ?? ""])) });
     setEditing(true);
   };
   const save = async () => {
@@ -45,7 +45,7 @@ export function PartRecord() {
     await act(async () => { await api(`/api/eng/parts/${p.id}`, { method: "PUT", body: form }); setEditing(false); });
     setSaving(false);
   };
-  const field = (k: keyof Form, label: string, area = false) => (
+  const field = (k: Exclude<keyof Form, "numbers">, label: string, area = false) => (
     <label>{label}{area
       ? <textarea value={form![k]} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} rows={3} />
       : <input value={form![k]} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} />}</label>
@@ -71,6 +71,9 @@ export function PartRecord() {
             <label>Customer <small>pick from the list or type</small><input list="customer-list" value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} />
               <datalist id="customer-list">{customers.filter((c) => !c.isHidden).map((c) => <option key={c.id} value={c.name} />)}</datalist></label>
             <label>UPC <small>as the company has it</small><input className="mono" value={form.upc} maxLength={14} onChange={(e) => setForm({ ...form, upc: e.target.value })} /></label>
+            {p.numberFields?.map((d) => (
+              <label key={d.key}>{d.label}<input className="mono" value={form.numbers[d.key] ?? ""} maxLength={d.max} onChange={(e) => setForm({ ...form, numbers: { ...form.numbers, [d.key]: e.target.value } })} /></label>
+            ))}
             {field("notes", "Notes", true)}
           </div>
         ) : (
