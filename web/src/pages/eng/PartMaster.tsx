@@ -10,6 +10,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { LinkByNumber, PickDrawing } from "./LinkDialogs";
 import { PartsImport } from "./PartsImport";
+import { AssemblyImport } from "./AssemblyImport";
 
 type Draft = { partNumber: string; description: string; drawingNumber: string; customer: string; upc: string };
 const blank: Draft = { partNumber: "", description: "", drawingNumber: "", customer: "", upc: "" };
@@ -31,6 +32,8 @@ export function PartMaster() {
   const [picking, setPicking] = useState<PartRow | null>(null);
   const [linking, setLinking] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
+  const [asmFile, setAsmFile] = useState<File | null>(null);
+  const asmInput = useRef<HTMLInputElement>(null);
   const [deleteAll, setDeleteAll] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const [tray, setTray] = useState(false);
@@ -136,12 +139,14 @@ export function PartMaster() {
             <div className="pm-tools no-print">
               {can("parts.edit") && <button className="btn" onClick={() => startEdit(null)} disabled={editId !== null}>+ Add part</button>}
               {can("parts.edit") && <button className="btn" onClick={() => fileInput.current?.click()}>Import parts</button>}
+              {can("parts.edit") && line && <button className="btn" onClick={() => asmInput.current?.click()}>Import assembly components</button>}
               {can("parts.link") && <button className={`btn${tray ? " dark" : ""}`} onClick={() => setTray(!tray)}>{tray ? "Close drawing tray" : "Drag drawings onto parts"}</button>}
               <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}`}>Export CSV</a>
               <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}&format=xlsx`}>Export Excel</a>
               <span className="spacer" />
               {can("parts.delete") && line && line.parts > 0 && <button className="btn ghost danger-text" onClick={() => setDeleteAll("")}>Delete all in line</button>}
               <PrintButton />
+              <input ref={asmInput} type="file" accept=".xlsx,.xlsm,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setAsmFile(f); e.target.value = ""; }} />
               <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setImportFile(f); e.target.value = ""; }} />
             </div>
 
@@ -239,6 +244,7 @@ export function PartMaster() {
           onPick={async (d) => { await act(() => api(`/api/eng/parts/${picking.id}/link`, { method: "PUT", body: { drawingId: d.id } })); setPicking(null); }} />
       )}
       {linking && line && <LinkByNumber title={`Link drawings · ${line.name}`} scope={{ productLineId: line.id }} onClose={() => setLinking(false)} onSaved={refresh} />}
+      {asmFile && line && <AssemblyImport file={asmFile} lineId={line.id} lineName={line.name} onClose={() => setAsmFile(null)} onSaved={refresh} />}
       {importFile && line && <PartsImport file={importFile} lineId={line.id} lineName={line.name} onClose={() => setImportFile(null)} onSaved={refresh} />}
       {deleteAll !== null && line && (
         <Modal title={`Delete all ${line.parts} parts in ${line.name}?`} onClose={() => setDeleteAll(null)}

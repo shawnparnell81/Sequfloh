@@ -992,3 +992,5 @@ label.pick-row.person { cursor: pointer; }
 .share-card .file-name { font-size: 16px; word-break: break-all; }
 .share-card .props { margin: 0; }
 .share-bar .btn.ghost { color: #fff; border-color: #fff; background: transparent; box-shadow: none; }
+.props.asm .contents { display: contents; }
+.asm-edit .panel-acts { grid-column: 1 / -1; }

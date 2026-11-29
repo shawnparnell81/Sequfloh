@@ -187,3 +187,26 @@ public class WorkInstructionRevision
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string? CreatedByName { get; set; }
 }
+
+/// <summary>
+/// The part numbers that make up a CSA assembly, and its cross numbers, as Shawn's CSA workbook has them.
+/// One row per part. Values are kept exactly as written; blanks stay blank. Nothing here creates parts or drawing links.
+/// </summary>
+public class PartAssembly
+{
+    public Guid PartId { get; set; }
+    public string? OreillyPn { get; set; }
+    public string? NapaPn { get; set; }
+    public string? NapaCaPn { get; set; }
+    public string? NissanPn { get; set; }
+    public string? NapaUsPn { get; set; }
+    /// <summary>For CSA the SENSEN # is the drawing number.</summary>
+    public string? SensenNumber { get; set; }
+    public string? TopNutPn { get; set; }
+    public string? SpringPn { get; set; }
+    public string? SpringSeatPn { get; set; }
+    public string? SpringRestPn { get; set; }
+    public string? TopMountPn { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    public string? UpdatedByName { get; set; }
+}

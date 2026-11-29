@@ -1,3 +1,4 @@
+using Torqd.Api.Engineering;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Domain;
 
@@ -42,6 +43,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<DrawingRevision> DrawingRevisions => Set<DrawingRevision>();
     public DbSet<PartDrawingLink> PartDrawingLinks => Set<PartDrawingLink>();
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<PartAssembly> PartAssemblies => Set<PartAssembly>();
     public DbSet<Markup> Markups => Set<Markup>();
     public DbSet<WorkInstruction> WorkInstructions => Set<WorkInstruction>();
     public DbSet<WorkInstructionRevision> WorkInstructionRevisions => Set<WorkInstructionRevision>();
@@ -483,6 +485,13 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.NameKey).HasMaxLength(200);
             e.HasIndex(x => x.NameKey).IsUnique();
+        });
+        b.Entity<PartAssembly>(e =>
+        {
+            e.ToTable("part_assemblies");
+            e.HasKey(x => x.PartId);
+            foreach (var n in PartAssemblyFields.Names) e.Property(n).HasMaxLength(100);
+            e.HasOne<Part>().WithOne().HasForeignKey<PartAssembly>(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Markup>(e =>
         {

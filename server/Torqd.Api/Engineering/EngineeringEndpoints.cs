@@ -27,6 +27,7 @@ public static class EngineeringEndpoints
     public static void MapEngineering(this WebApplication app)
     {
         var g = app.MapGroup("/api/eng");
+        g.MapAssemblies();
 
         // ---------- Customers and retailers: Admin keeps the list; parts and orders pick from it ----------
         g.MapGet("/customers", async (TorqdDb db) => Results.Ok(await db.Customers.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.NameKey)
@@ -196,6 +197,7 @@ public static class EngineeringEndpoints
             {
                 p.Id, p.ProductLineId, lineName = line.Name, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Upc, p.Notes,
                 p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName, drawing = drawings.FirstOrDefault(), drawings,
+                assembly = await AssemblyEndpoints.ForPart(db, p.Id, line.Name),
             });
         }).RequireAny(Permissions.EngView);
 

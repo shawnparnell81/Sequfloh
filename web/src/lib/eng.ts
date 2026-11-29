@@ -11,7 +11,15 @@ export type PartDetail = Omit<PartRow, "drawing" | "drawings"> & {
   lineName: string; createdAt: string; createdByName: string | null;
   drawing: LinkedDrawing | null;
   drawings?: LinkedDrawing[];
+  assembly?: PartAssembly | null;
 };
+/** Component and cross part numbers of a CSA assembly, exactly as written. */
+export type AssemblyValues = Record<(typeof assemblyFields)[number][0], string | null>;
+export type PartAssembly = { values: AssemblyValues; updatedAt: string; updatedByName: string | null; sensenDrawing: { id: string; drawingNumber: string } | null };
+export const assemblyFields = [
+  ["topNutPn", "Top nut PN"], ["springPn", "Spring PN"], ["springSeatPn", "Spring seat PN"], ["springRestPn", "Spring rest PN"], ["topMountPn", "Top mount PN"],
+  ["sensenNumber", "Drawing number (SENSEN #)"], ["oreillyPn", "O'Reilly PN"], ["napaPn", "NAPA PN"], ["napaUsPn", "NAPA US PN"], ["napaCaPn", "NAPA CA PN"], ["nissanPn", "Nissan PN"],
+] as const;
 export type DrawingRow = {
   folderId?: string | null; folderName?: string | null;
   id: string; drawingNumber: string; title: string | null; productLineId: string | null; lineName: string | null; checkedOutByName: string | null;

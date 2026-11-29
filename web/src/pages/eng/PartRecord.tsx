@@ -3,8 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import type { CustomerRec, Line, LinkedDrawing, PartDetail } from "../../lib/eng";
-import { statusTone } from "../../lib/eng";
+import type { AssemblyValues, CustomerRec, Line, LinkedDrawing, PartDetail } from "../../lib/eng";
+import { assemblyFields, statusTone } from "../../lib/eng";
 import { RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
@@ -24,6 +24,7 @@ export function PartRecord() {
   const [saving, setSaving] = useState(false);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
+  const [asm, setAsm] = useState<AssemblyValues | null>(null);
   useTabTitle(p?.partNumber);
 
   const load = useCallback(() => api<PartDetail>(`/api/eng/parts/${id}`).then(setP).catch((e) => setError(e.message)), [id]);
@@ -98,6 +99,32 @@ export function PartRecord() {
           <div className="linked-box">
             <span className="nodwg">No drawing linked</span>
             {can("parts.link") && <button className="btn no-print" onClick={() => setPicking(true)}>Link a drawing</button>}
+          </div>
+        )}
+        <div className="section-label inset">Assembly components</div>
+        {asm ? (
+          <div className="fields two asm-edit">
+            {assemblyFields.map(([k, label]) => <label key={k}>{label}<input className="mono" maxLength={100} value={asm[k] ?? ""} onChange={(e) => setAsm({ ...asm, [k]: e.target.value })} /></label>)}
+            <div className="panel-acts no-print">
+              <button className="btn primary" onClick={() => act(async () => { await api(`/api/eng/parts/${p.id}/assembly`, { method: "PUT", body: { values: asm } }); setAsm(null); })}>Save components</button>
+              <button className="btn ghost" onClick={() => setAsm(null)}>Cancel</button>
+            </div>
+          </div>
+        ) : p.assembly ? (
+          <>
+            <dl className="props asm">
+              {assemblyFields.map(([k, label]) => (
+                <span key={k} className="contents"><dt>{label}</dt><dd className="mono">{p.assembly!.values[k] ?? "—"}
+                  {k === "sensenNumber" && p.assembly!.sensenDrawing && <> <Link to={`/engineering/drawings/${p.assembly!.sensenDrawing.id}`} className="dchip">{p.assembly!.sensenDrawing.drawingNumber}</Link></>}</dd></span>
+              ))}
+              <dt>Last change</dt><dd>{fmtDate(p.assembly.updatedAt)}{p.assembly.updatedByName && ` · ${p.assembly.updatedByName}`}</dd>
+            </dl>
+            {can("parts.edit") && <div className="panel-acts no-print inset"><button className="btn" onClick={() => setAsm({ ...p.assembly!.values })}>Edit components</button></div>}
+          </>
+        ) : (
+          <div className="linked-box">
+            <span className="nodwg">No assembly components</span>
+            {can("parts.edit") && <button className="btn no-print" onClick={() => setAsm(Object.fromEntries(assemblyFields.map(([k]) => [k, null])) as AssemblyValues)}>Add components</button>}
           </div>
         )}
       </article>

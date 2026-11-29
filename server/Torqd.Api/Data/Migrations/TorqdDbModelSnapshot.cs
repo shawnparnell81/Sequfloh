@@ -1129,6 +1129,66 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("parts", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.PartAssembly", b =>
+                {
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NapaCaPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NapaPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NapaUsPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("NissanPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("OreillyPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SensenNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SpringPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SpringRestPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("SpringSeatPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TopMountPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("TopNutPn")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("UpdatedByName")
+                        .HasColumnType("text");
+
+                    b.HasKey("PartId");
+
+                    b.ToTable("part_assemblies", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.PartDrawingLink", b =>
                 {
                     b.Property<Guid>("PartId")
@@ -2552,6 +2612,15 @@ namespace Torqd.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ProductLineId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.PartAssembly", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.Part", null)
+                        .WithOne()
+                        .HasForeignKey("Torqd.Api.Domain.PartAssembly", "PartId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 
