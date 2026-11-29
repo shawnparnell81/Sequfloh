@@ -20,6 +20,7 @@ public static class BuiltFormEndpoints
     public static void MapBuiltForms(this WebApplication app)
     {
         var g = app.MapGroup("/api/forms/built");
+        g.MapBuiltFormExport();
 
         // ---------- Designs ----------
         g.MapGet("", async (string? q, bool? retired, TorqdDb db) =>

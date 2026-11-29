@@ -111,7 +111,8 @@ export function BuiltDesign() {
       {tab === "design" && <BuiltDesigner def={def} readOnly={!manage || retired} onChange={(n) => { setDef(n); setDirty(true); }} />}
       {tab === "preview" && <><p className="muted small no-print">How the form reads with what's in the designer now{dirty ? " (including unsaved changes)" : ""}. Try it out here; nothing typed in the preview is kept.</p>
         <Preview def={def} header={{ documentId: x.documentId ?? "", rev: x.rev ?? "", title: x.title, date: x.releasedAt, approvedBy: x.approvedByName ?? "" }} /></>}
-      {tab === "records" && (d.entries.length === 0 ? <div className="muted">No records yet.</div> : (
+      {tab === "records" && (d.entries.length === 0 ? <div className="muted">No records yet.</div> : (<>
+        <div className="pm-tools no-print"><span className="spacer" /><a className="btn" href={`/api/forms/built/${x.id}/xlsx`}>Export all records to Excel</a></div>
         <table className="grid-table">
           <thead><tr><th>Record</th><th>Reference</th><th>Rev</th><th>Status</th><th>Work order</th><th>Part</th><th>Last saved</th></tr></thead>
           <tbody>{d.entries.map((e) => (
@@ -120,7 +121,7 @@ export function BuiltDesign() {
               <td><span className={`tag t-${statusTone(e.status)}`}>{e.status}</span></td><td className="mono">{e.workOrder ?? "—"}</td><td className="mono">{e.part ?? "—"}</td>
               <td>{fmtDateTime(e.updatedAt)}{e.updatedByName && ` · ${e.updatedByName}`}</td>
             </tr>))}</tbody>
-        </table>))}
+        </table></>))}
       {tab === "revisions" && (d.versions.length === 0 ? <div className="muted">Not released yet.</div> : (
         <table className="grid-table">
           <thead><tr><th>Rev</th><th>Date</th><th>Description of Change</th><th>Authorized By</th></tr></thead>

@@ -90,7 +90,8 @@ export function BuiltEntry() {
         {editable && <button className="btn" disabled={!dirty} onClick={save}>Save draft</button>}
         {editable && can("forms.fill") && <button className="btn primary" onClick={submit}>Submit</button>}
         {!draft && can("forms.signoff") && <button className="btn" onClick={() => confirm("Reopen this record? Its signatures are cleared and it goes back to Draft.") && run("/reopen")}>Reopen</button>}
-        <button className="btn" onClick={() => window.print()}>Print / PDF</button>
+        <button className="btn" onClick={() => window.print()} title="Prints with the controlled header and Page X of Y; choose Save as PDF to keep a PDF">Print / PDF</button>
+        <a className="btn" href={`/api/forms/built/entries/${e.id}/xlsx`}>Excel</a>
         {draft && can("forms.delete") && <button className="btn danger" onClick={async () => { if (!confirm(`Delete ${e.recordNo}?`)) return; try { await api(`/api/forms/built/entries/${e.id}`, { method: "DELETE" }); navigate("/forms/records"); } catch (x) { setError((x as Error).message); } }}>Delete</button>}
       </div>
       {problem && editable && <div className="warn-line no-print">{problem}</div>}

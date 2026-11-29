@@ -94,7 +94,8 @@ export const OPERATORS: [string, string][] = [["equals", "is"], ["notEquals", "i
 export type Row = Record<string, string | null>;
 export function rowsOf(json: string | null | undefined): Row[] {
   if (!json) return [];
-  try { const r = JSON.parse(json); return Array.isArray(r) ? r : []; } catch { return []; }
+  // The server saves tables as {"rows":[...]} with totals beside them; a bare array is accepted too.
+  try { const r = JSON.parse(json); const a = Array.isArray(r) ? r : r && Array.isArray(r.rows) ? r.rows : []; return a; } catch { return []; }
 }
 
 /** Shows a stored value the way people read it: dates as MM/DD/YYYY, yes/no, pass/fail. */

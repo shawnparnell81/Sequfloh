@@ -79,3 +79,16 @@
 .lookup-hits button { text-align: left; background: none; border: 0; border-bottom: 1px solid #eef1f3; padding: 6px 10px; font-family: var(--mono); }
 .lookup-hits button:hover { background: #eef4f7; } .lookup small.ok { color: #2f6b4f; }
 .sheet .sign-btn { margin: 6px 0 0; }
+/* Printing a built form: Letter, the controlled header repeated on every page, Page X of Y at the top right, Arial. */
+@page builtform { size: letter portrait; margin: 16mm 12mm 14mm; @top-right { content: "Page " counter(page) " of " counter(pages); font: 9pt Arial, sans-serif; color: #4a545e; } }
+@page builtform-wide { size: letter landscape; margin: 14mm 12mm 12mm; @top-right { content: "Page " counter(page) " of " counter(pages); font: 9pt Arial, sans-serif; color: #4a545e; } }
+@media print {
+  .print-area:has(.sheet)::before { display: none; }
+  .sheet { page: builtform; border: 0; padding: 0; max-width: none; margin: 0; }
+  .sheet.landscape { page: builtform-wide; }
+  .sheet-frame > thead { display: table-header-group; }
+  .sheet .sh-section h3, .sheet .t tr, .sheet .sig, .sheet .fcell, .sheet .keep { break-inside: avoid; }
+  .sheet .sh-section h3 { break-after: avoid; }
+  .sheet .fcell input, .sheet .fcell select, .sheet .fcell textarea, .sheet .t input, .sheet .t select { border: 0 !important; background: none !important; padding: 0 !important; appearance: none; }
+  .sheet .fcell .help, .sheet .pf-pick button:not(.on), .sheet input[type=file] { display: none !important; }
+}

@@ -167,4 +167,28 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         var re = await Json(await c.PostAsync($"/api/forms/built/entries/{eid}/reopen", null));
         Assert.Equal(0, re.GetProperty("signatures").GetArrayLength());
     }
+
+    [Fact]
+    public async Task A_record_and_a_forms_records_download_as_Excel()
+    {
+        var c = await app.SetupAdminAsync();
+        var id = await Released(c);
+        var eid = (await Json(await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { }))).GetProperty("id").GetGuid();
+        var rows = JsonSerializer.Serialize(new[] { new { feature = "A", measured = "1.5" } });
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L1", ["length"] = "2", ["width"] = "3", ["dims"] = rows } })).StatusCode);
+        var one = await c.GetAsync($"/api/forms/built/entries/{eid}/xlsx");
+        Assert.Equal(HttpStatusCode.OK, one.StatusCode);
+        using (var wb = new ClosedXML.Excel.XLWorkbook(await one.Content.ReadAsStreamAsync()))
+        {
+            var ws = wb.Worksheet("Record");
+            Assert.Equal("Document ID:", ws.Cell(1, 1).GetString());
+            Assert.Equal("FRM-TST-901", ws.Cell(1, 2).GetString());
+            Assert.Equal("mm/dd/yyyy", ws.Cell(4, 2).Style.DateFormat.Format);
+            Assert.Equal(1.5, wb.Worksheet("Dimensions").Cell(2, 2).GetDouble());
+        }
+        var all = await c.GetAsync($"/api/forms/built/{id}/xlsx");
+        using var wb2 = new ClosedXML.Excel.XLWorkbook(await all.Content.ReadAsStreamAsync());
+        Assert.Equal("Area", wb2.Worksheet("Records").Cell(1, 11).GetString());
+        Assert.Equal(6, wb2.Worksheet("Records").Cell(2, 11).GetDouble());
+    }
 }

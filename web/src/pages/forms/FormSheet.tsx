@@ -21,7 +21,6 @@ export function FormSheet(p: Props) {
         <div className="hdr">
           <div className="row1">
             <div className="title">{header.documentId} – {header.title}</div>
-            <div className="pg"><span className="screen-only">Page 1 of 1</span><span className="print-only pg-count" /></div>
           </div>
           <div className="meta">
             <div><span>Document ID:</span> {header.documentId}</div>
