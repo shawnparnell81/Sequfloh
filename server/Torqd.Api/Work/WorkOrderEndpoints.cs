@@ -20,6 +20,9 @@ public record WoCrewAdd(Guid UserId);
 /// <summary>Work orders: every type, opt-in sign-off, repair parts lists and work instructions, FAI drawings and validation forms, crew, closer and clocks.</summary>
 public static class WorkOrderEndpoints
 {
+    /// <summary>The sign-off note recorded when the person closing an order without a separate sign-off signs it off as completed.</summary>
+    public const string CompletedNote = "Completed";
+
     public static void MapWorkOrders(this WebApplication app)
     {
         var g = app.MapGroup("/api/wo");
@@ -135,7 +138,7 @@ public static class WorkOrderEndpoints
             var data = list.Select(x => new object?[]
             {
                 x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity,
-                x.SignOffRequired ? (x.SignedOffAt is null ? "Needed" : $"Signed by {x.SignedOffByName}") : "",
+                x.SignedOffAt is not null ? (x.SignOffRequired ? $"Signed by {x.SignedOffByName}" : $"Completed by {x.SignedOffByName}") : x.SignOffRequired ? "Needed" : "",
                 string.Join("; ", crew[x.Id].Select(c => c.UserName)), Math.Round((mins.TryGetValue(x.Id, out var m) ? m : 0) / 60, 2),
                 x.CreatedAt, x.CreatedByName, x.ClosedAt, x.ClosedByName,
             }).ToList();
@@ -305,6 +308,8 @@ public static class WorkOrderEndpoints
                 await WorkClock.StopAllOnAsync(db, id);
                 w.Status = WoStatus.Closed; w.ClosedAt = DateTime.UtcNow; w.ClosedById = me.Id; w.ClosedByName = me.DisplayName;
                 w.CloseNote = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim(); w.HoldReason = null;
+                // An order without a separate sign-off is signed off by the person who completes it, so a closed order always shows signed off.
+                if (!w.SignOffRequired) { w.SignedOffAt = w.ClosedAt; w.SignedOffById = me.Id; w.SignedOffByName = me.DisplayName; w.SignOffNote = CompletedNote; }
             });
         }).RequireAny(Permissions.WoClose);
 
@@ -313,6 +318,7 @@ public static class WorkOrderEndpoints
             {
                 w.Status = await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == id) ? WoStatus.InWork : WoStatus.New;
                 w.ClosedAt = null; w.ClosedById = null; w.ClosedByName = null; w.CloseNote = null;
+                if (!w.SignOffRequired) { w.SignedOffAt = null; w.SignedOffById = null; w.SignedOffByName = null; w.SignOffNote = null; }
                 w.CancelledAt = null; w.CancelledByName = null; w.CancelReason = null;
             })).RequireAny(Permissions.WoClose);
 

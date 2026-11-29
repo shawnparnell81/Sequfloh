@@ -109,7 +109,7 @@ export function ShopFloor() {
                         {o.status === "In work" && <span className={`timer${o.running.length ? " on" : ""}`}><i />{clock(totalSeconds(o, at))}</span>}
                         {o.status === "On hold" && <span className="held">Hold: {o.holdReason}</span>}
                         {o.status === "Closed" && <span className="closed-by">✓ Closed by {o.closedByName ? initials(o.closedByName) : "—"} · {hours(o.loggedSeconds)}</span>}
-                        {o.signOffRequired && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed off" : "Sign-off"}</span>}
+                        {(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed off" : "Sign-off"}</span>}
                       </div>
                       <div className="t-foot">
                         <div><small>Line</small>{o.lineName ?? "—"}</div>

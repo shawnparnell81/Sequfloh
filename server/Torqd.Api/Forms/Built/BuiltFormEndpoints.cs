@@ -264,7 +264,9 @@ public static class BuiltFormEndpoints
             if (e.Status == FilledStatus.Draft) return Validate.Problem("Submit the record before signing it.", 409);
             if (e.Status == FilledStatus.SignedOff) return Validate.Problem("This record is already signed off.", 409);
             var def = await DefinitionOf(db, e);
-            var block = def.Signatures.FirstOrDefault(b => b.Key == req.BlockKey);
+            // A form with no required signature lines is signed off by the person who did the work with one "Completed by" sign-off.
+            var completion = req.BlockKey == CompletedBlock.Key && !def.Signatures.Any(b => b.Required);
+            var block = completion ? CompletedBlock : def.Signatures.FirstOrDefault(b => b.Key == req.BlockKey);
             if (block is null) return Validate.Problem("That signature line isn't on this form.");
             var me = (await current.GetAsync())!;
             if (block.Role is "reviewed" or "approved" or "verified" && !await current.HasAsync(Permissions.FormsSignOff))
@@ -280,10 +282,10 @@ public static class BuiltFormEndpoints
             db.FormEntrySignatures.Add(new FormEntrySignature { EntryId = id, BlockKey = block.Key, Label = block.Label, Meaning = block.Meaning, SignedByUserId = me.Id, SignedByName = me.DisplayName });
             db.FormEntryEvents.Add(new FormEntryEvent { EntryId = id, UserName = me.DisplayName, Action = "Signed", Detail = $"{block.Label}: {block.Meaning}" });
             var done = signed.Select(x => x.BlockKey).Append(block.Key).ToHashSet();
-            if (def.Signatures.Where(b => b.Required).All(b => done.Contains(b.Key)))
+            if (completion || (def.Signatures.Any(b => b.Required) && def.Signatures.Where(b => b.Required).All(b => done.Contains(b.Key))))
             {
                 e.Status = FilledStatus.SignedOff; e.SignedOffAt = DateTime.UtcNow;
-                db.FormEntryEvents.Add(new FormEntryEvent { EntryId = id, UserName = me.DisplayName, Action = "Signed off", Detail = "Every required signature is in" });
+                db.FormEntryEvents.Add(new FormEntryEvent { EntryId = id, UserName = me.DisplayName, Action = "Signed off", Detail = completion ? $"Completed by {me.DisplayName}" : "Every required signature is in" });
             }
             e.UpdatedAt = DateTime.UtcNow; e.UpdatedByName = me.DisplayName;
             await db.SaveChangesAsync();
@@ -341,6 +343,9 @@ public static class BuiltFormEndpoints
             return Results.NoContent();
         }).RequireAny(Permissions.FormsDelete);
     }
+
+    /// <summary>The single sign-off used when a form has no required signature lines: the person who did the work signs it as completed.</summary>
+    internal static readonly SignatureBlock CompletedBlock = new() { Key = "__completed", Label = "Completed by", Meaning = "Completed", Role = "performed", Required = true };
 
     /// <summary>Starts a draft design from a definition (blank, a library template copy or a converted Excel form).</summary>
     internal static async Task<IResult> CreateDesign(DesignSave req, FormDefinition def, TorqdDb db, CurrentUser current, AuditTrail audit)

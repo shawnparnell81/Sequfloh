@@ -113,3 +113,7 @@ export type LibraryCategory = { code: string; name: string; description: string;
 export type LibraryRow = { key: string; title: string; category: string; purpose: string; fieldCount: number; tags: string[] };
 export type LibraryIndex = { version: string; categories: LibraryCategory[]; templates: LibraryRow[] };
 export type LibraryDetail = { key: string; title: string; category: string; categoryName: string; purpose: string; scope: string; instructions: string; fieldCount: number; definition: FormDef };
+
+/** The single sign-off used when a form has no required signature lines (matches the server's CompletedBlock). */
+export const COMPLETED_KEY = "__completed";
+export const COMPLETED_BLOCK = { key: COMPLETED_KEY, label: "Completed by", meaning: "Completed" };

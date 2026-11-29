@@ -54,7 +54,7 @@ export function WorkOrders() {
                 <td>{o.title}</td>
                 <td className="mono">{o.partNumber ?? "—"}</td>
                 <td>{o.lineName ?? "—"}</td>
-                <td><span className={`wstat s-${o.status.replace(" ", "-").toLowerCase()}`}>{o.status}</span>{o.signOffRequired && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
+                <td><span className={`wstat s-${o.status.replace(" ", "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
                 <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}>{initials(c.userName)}</i>)}</span></td>
                 <td className="num mono">{hours(totalSeconds(o, Date.now()))}</td>
                 <td>{fmtDate(o.createdAt)}</td>

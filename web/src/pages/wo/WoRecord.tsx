@@ -77,7 +77,7 @@ export function WoRecord() {
         <div className="record-head">
           <div>
             <div className="record-kind"><span className={`typetag c-${w.typeColor}`}>{w.typeName}</span> <span className={`wstat s-${w.status.replace(" ", "-").toLowerCase()}`}>{w.status}</span>
-              {w.signOffRequired && <span className={`so${w.signedOffAt ? " ok" : ""}`}>{w.signedOffAt ? "Signed off" : "Sign-off needed"}</span>}</div>
+              {(w.signOffRequired || w.signedOffAt) && <span className={`so${w.signedOffAt ? " ok" : ""}`}>{w.signedOffAt ? "Signed off" : "Sign-off needed"}</span>}</div>
             <h1 className="record-title mono">{w.number}</h1>
             <div className="record-sub">{w.title}</div>
           </div>
@@ -133,7 +133,7 @@ export function WoRecord() {
             <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
             <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
             {w.startedAt && <><dt>Started</dt><dd>{fmtDate(w.startedAt)}</dd></>}
-            <dt>Sign-off</dt><dd>{!w.signOffRequired ? "Not included" : w.signedOffAt ? <span className="sig">Signed by {w.signedOffByName} · {fmtDate(w.signedOffAt)}{w.signOffNote && ` · ${w.signOffNote}`}</span> : "Needed before closing"}</dd>
+            <dt>Sign-off</dt><dd>{!w.signOffRequired && w.signedOffAt ? <span className="sig">Completed and signed off by {w.signedOffByName} · {fmtDate(w.signedOffAt)}</span> : !w.signOffRequired && w.status === "Closed" && w.closedByName ? <span className="sig">Completed by {w.closedByName}{w.closedAt ? ` · ${fmtDate(w.closedAt)}` : ""}</span> : !w.signOffRequired ? "Signed off by the person who closes the order" : w.signedOffAt ? <span className="sig">Signed by {w.signedOffByName} · {fmtDate(w.signedOffAt)}{w.signOffNote && ` · ${w.signOffNote}`}</span> : "Needed before closing"}</dd>
             {w.notes && <><dt>Notes</dt><dd className="pre">{w.notes}</dd></>}
           </dl>
         )}

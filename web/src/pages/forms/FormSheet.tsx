@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { fmtDateTime, fmtDay } from "../../lib/dates";
-import { matches, rowsOf, showValue, type FieldDef, type FormDef, type Row, type SectionDef, type Signature, type TableDef } from "../../lib/builtForms";
+import { COMPLETED_KEY, matches, rowsOf, showValue, type FieldDef, type FormDef, type Row, type SectionDef, type Signature, type TableDef } from "../../lib/builtForms";
 
 export type SheetHeader = { documentId: string; rev: string; title: string; date: string | null; approvedBy: string };
 type Values = Record<string, string | null>;
@@ -34,6 +34,7 @@ export function FormSheet(p: Props) {
       </td></tr></thead>
       <tbody><tr><td>
         {visibleSections.map((s, i) => <SectionBlock key={s.key} s={s} n={`${i + 1}.0`} {...p} />)}
+        {p.recordNo && !def.signatures.some((g) => g.required !== false) && <CompletedBy {...p} />}
         {p.revisionHistory && p.revisionHistory.length > 0 && (
           <section className="sh-section keep">
             <h3>Revision History</h3>
@@ -72,6 +73,23 @@ function SectionBlock(p: Props & { s: SectionDef; n: string }) {
         })}</div>
       )}
       {children.map((c, i) => <SectionBlock key={c.key} {...p} s={c} n={`${p.n.replace(/\.0$/, "")}.${i + 1}`} />)}
+    </section>
+  );
+}
+
+/** A form with no required signature lines is signed off once, by the person who did the work, as completed. */
+function CompletedBy(p: Props) {
+  const done = p.signatures?.find((x) => x.blockKey === COMPLETED_KEY);
+  return (
+    <section className="sh-section keep completed-by">
+      <h3>Completion</h3>
+      <div className="sig">
+        <div>
+          <div className="role">Completed by{done ? "" : " *"}</div>
+          {done ? <><div className="name">{done.signedByName}</div><div className="m">Meaning: {done.meaning} · {fmtDateTime(done.signedAt)}</div></>
+            : <><div className="name">&nbsp;</div><div className="m">Meaning: Completed</div>{p.signSlot?.(COMPLETED_KEY)}</>}
+        </div>
+      </div>
     </section>
   );
 }

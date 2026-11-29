@@ -31,7 +31,7 @@ export function Traveler() {
           {w.drawing && <><dt>Drawing</dt><dd className="mono">{w.drawing.number} rev {w.drawing.revision ?? "—"}</dd></>}
           {w.workInstruction && <><dt>Work instruction</dt><dd className="mono">{w.workInstruction.number} rev {w.workInstruction.revision}</dd></>}
           {w.validationForm && <><dt>Validation form</dt><dd>{w.validationForm.name}</dd></>}
-          <dt>Sign-off</dt><dd>{w.signOffRequired ? (w.signedOffByName ? `Signed by ${w.signedOffByName}` : "Required") : "Not included"}</dd>
+          <dt>Sign-off</dt><dd>{w.signedOffByName ? (w.signOffRequired ? `Signed by ${w.signedOffByName}` : `Completed by ${w.signedOffByName}`) : w.signOffRequired ? "Required" : "By the person who closes the order"}</dd>
         </dl>
         {w.notes && <section><h2>Notes</h2><p className="pre">{w.notes}</p></section>}
         {w.kind === "repair" && w.parts.length > 0 && (

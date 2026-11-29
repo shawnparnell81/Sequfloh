@@ -197,4 +197,28 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         var running = await Json(await tech.GetAsync("/api/time/running"));
         Assert.Equal("Test B", running.GetProperty("running").GetProperty("activity").GetString());
     }
+
+    [Fact]
+    public async Task An_order_without_a_separate_sign_off_is_signed_off_by_whoever_closes_it()
+    {
+        var admin = await app.SetupAdminAsync();
+        var t = await Type(admin, "Test Plain", "TP", "standard");
+        var tech = await UserWith(admin, "closer@example.test", "wo.view", "wo.work", "wo.close", "time.log");
+        var id = (await Create(admin, Wo(t, "Test plain order"))).GetProperty("id").GetGuid();
+        var d = await Json(await admin.GetAsync($"/api/wo/{id}"));
+        Assert.Equal(JsonValueKind.Null, d.GetProperty("signedOffAt").ValueKind);
+
+        Assert.Equal(HttpStatusCode.OK, (await tech.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = (string?)null })).StatusCode);
+        d = await Json(await admin.GetAsync($"/api/wo/{id}"));
+        Assert.Equal("Closed", d.GetProperty("status").GetString());
+        Assert.False(d.GetProperty("signOffRequired").GetBoolean());
+        Assert.Equal("Test closer@example.test", d.GetProperty("signedOffByName").GetString());
+        Assert.Equal("Completed", d.GetProperty("signOffNote").GetString());
+        Assert.Equal(JsonValueKind.String, d.GetProperty("signedOffAt").ValueKind);
+
+        // Reopening clears that completion sign-off so it is given again at the next close.
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/wo/{id}/reopen", null)).StatusCode);
+        d = await Json(await admin.GetAsync($"/api/wo/{id}"));
+        Assert.Equal(JsonValueKind.Null, d.GetProperty("signedOffAt").ValueKind);
+    }
 }

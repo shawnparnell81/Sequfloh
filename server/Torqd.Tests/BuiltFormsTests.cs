@@ -191,4 +191,44 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Area", wb2.Worksheet("Records").Cell(1, 11).GetString());
         Assert.Equal(6, wb2.Worksheet("Records").Cell(2, 11).GetDouble());
     }
+
+    [Fact]
+    public async Task A_form_without_required_signature_lines_is_signed_off_once_by_the_person_who_did_the_work()
+    {
+        var c = await app.SetupAdminAsync();
+        // A form with required lines keeps them: the completion sign-off isn't offered there.
+        var withLines = await Released(c);
+        var e1 = (await Json(await c.PostAsJsonAsync($"/api/forms/built/{withLines}/entries", new { }))).GetProperty("id").GetGuid();
+        await c.PutAsJsonAsync($"/api/forms/built/entries/{e1}", new { values = new Dictionary<string, string?> { ["lot"] = "L8" } });
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/built/entries/{e1}/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/forms/built/entries/{e1}/sign", new { blockKey = "__completed", password = "test-password-1", signature = "Test Admin" })).StatusCode);
+
+        // A form with no signature lines: a person with the fill permission signs it off as completed.
+        var r = await c.PostAsJsonAsync("/api/forms/built", new { title = "Test No Lines", documentId = "FRM-TST-903" });
+        var id = (await Json(r)).GetProperty("id").GetGuid();
+        var def = new { schemaVersion = 2, sections = new[] { new { key = "s", title = "Work", columns = 2 } }, fields = new[] { new { key = "lot", label = "Lot", type = "text", section = "s" } } };
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/{id}/definition", new { definition = def })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "A", changeDescription = "Initial release", password = "test-password-1" })).StatusCode);
+
+        var role = await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test fill only", permissions = new[] { "forms.view", "forms.fill" } }));
+        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Tech", email = "tech.fill@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        var tech = app.Client();
+        await tech.PostAsJsonAsync("/api/auth/login", new { email = "tech.fill@example.test", password = "test-password-2" });
+
+        var eid = (await Json(await tech.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await tech.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L1" } })).StatusCode);
+        var sub = await Json(await tech.PostAsync($"/api/forms/built/entries/{eid}/submit", null));
+        Assert.Equal("Submitted", sub.GetProperty("entry").GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await tech.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "__completed", password = "wrong-pass-1", signature = "Test Tech" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await tech.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "__completed", password = "test-password-2", signature = "Someone Else" })).StatusCode);
+        var ok = await tech.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "__completed", password = "test-password-2", signature = "Test Tech" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var d = await Json(ok);
+        Assert.Equal("Signed off", d.GetProperty("entry").GetProperty("status").GetString());
+        var sg = d.GetProperty("signatures")[0];
+        Assert.Equal("Completed by", sg.GetProperty("label").GetString());
+        Assert.Equal("Completed", sg.GetProperty("meaning").GetString());
+        Assert.Equal("Test Tech", sg.GetProperty("signedByName").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "__completed", password = "test-password-2", signature = "Test Tech" })).StatusCode);
+    }
 }

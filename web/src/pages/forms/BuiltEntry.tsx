@@ -4,7 +4,7 @@ import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtDateTime } from "../../lib/dates";
-import { statusTone, type EntryDetail } from "../../lib/builtForms";
+import { COMPLETED_BLOCK, COMPLETED_KEY, statusTone, type EntryDetail } from "../../lib/builtForms";
 import { FormsFrame } from "./FormsFrame";
 import { FormSheet } from "./FormSheet";
 import { Modal } from "../../components/Modal";
@@ -98,10 +98,10 @@ export function BuiltEntry() {
       <FormSheet def={d.definition} header={d.header} values={values} editable={editable} recordNo={e.recordNo} status={e.status}
         meta={<span>Started {fmtDateTime(e.createdAt)}{e.createdByName && ` · ${e.createdByName}`}</span>}
         signatures={d.signatures} revisionHistory={d.revisionHistory}
-        signSlot={e.status === "Submitted" && (can("forms.fill") || can("forms.signoff")) ? (key) => <button className="mini no-print sign-btn" onClick={() => setSigning(key)}>Sign</button> : undefined}
+        signSlot={e.status === "Submitted" && (can("forms.fill") || can("forms.signoff")) ? (key) => <button className="mini no-print sign-btn" onClick={() => setSigning(key)}>{key === COMPLETED_KEY ? "Sign off as completed" : "Sign"}</button> : undefined}
         onChange={(k, v) => { setValues((cur) => ({ ...cur, [k]: v })); setDirty(true); }}
         onAttach={editable ? attach : undefined} fileName={(fid) => files.find((f) => f.id === fid)?.name} fileHref={(fid) => `/api/forms/built/entries/${e.id}/files/${fid}`} />
-      {signing && <SignDialog block={d.definition.signatures.find((g) => g.key === signing)!} onClose={() => setSigning(null)}
+      {signing && <SignDialog block={signing === COMPLETED_KEY ? COMPLETED_BLOCK : d.definition.signatures.find((g) => g.key === signing)!} onClose={() => setSigning(null)}
         onSign={async (password, signature) => { if (await run("/sign", { blockKey: signing, password, signature })) { setSigning(null); setNote("Signed."); } }} />}
       <div className="section-label no-print">History</div>
       <table className="grid-table no-print"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
