@@ -53,6 +53,12 @@ public static class Permissions
     public const string ChargebacksView = "chargebacks.view";
     public const string ChargebacksEdit = "chargebacks.edit";
     public const string ChargebacksDelete = "chargebacks.delete";
+    public const string ReportsView = "reports.view";
+    public const string ReportsEdit = "reports.edit";
+    public const string ReportsDelete = "reports.delete";
+    public const string MessagesUse = "messages.use";
+    public const string MessagesGroups = "messages.groups";
+    public const string MessagesManage = "messages.manage";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -105,6 +111,12 @@ public static class Permissions
         new(ChargebacksView, "Reports", "See chargeback reports", "Open chargeback reports, print them and export them to Excel or PDF."),
         new(ChargebacksEdit, "Reports", "Create and edit chargeback reports", "Build chargeback reports, edit them, regenerate their totals, and cancel or reopen them."),
         new(ChargebacksDelete, "Reports", "Delete chargeback reports", "Delete a chargeback report."),
+        new(ReportsView, "Reports", "See monthly, time and work order reports", "Open monthly, time and work order reports, print them and export them to Excel or PDF."),
+        new(ReportsEdit, "Reports", "Create and edit monthly, time and work order reports", "Make these reports, change their period, filters, sections and notes, and cancel or reopen them."),
+        new(ReportsDelete, "Reports", "Delete monthly, time and work order reports", "Delete a monthly, time or work order report."),
+        new(MessagesUse, "Messages", "Use messages", "Send and read direct messages, take part in groups you're added to, react, and send and download files."),
+        new(MessagesGroups, "Messages", "Start and manage groups", "Start group conversations, rename any group you're in, and add or remove its members."),
+        new(MessagesManage, "Messages", "Remove other people's messages", "Delete anyone's message in a conversation you're in (recorded in the audit trail)."),
     };
 
     public static readonly HashSet<string> Keys = Catalog.Select(p => p.Key).ToHashSet();

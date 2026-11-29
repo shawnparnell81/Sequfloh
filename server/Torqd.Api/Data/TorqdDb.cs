@@ -26,6 +26,12 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<ChargebackLink> ChargebackLinks => Set<ChargebackLink>();
     public DbSet<ChargebackPart> ChargebackParts => Set<ChargebackPart>();
     public DbSet<ChargebackCost> ChargebackCosts => Set<ChargebackCost>();
+    public DbSet<SavedReport> SavedReports => Set<SavedReport>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
+    public DbSet<Message> Messages => Set<Message>();
+    public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
+    public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
     public DbSet<FormTemplate> FormTemplates => Set<FormTemplate>();
     public DbSet<FormAssignment> FormAssignments => Set<FormAssignment>();
     public DbSet<FilledForm> FilledForms => Set<FilledForm>();
@@ -253,6 +259,62 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.HasIndex(x => x.Seq).IsUnique();
             e.HasIndex(x => x.ProjectId);
             e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<SavedReport>(e =>
+        {
+            e.ToTable("reports");
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.PeriodLabel).HasMaxLength(100);
+            e.Property(x => x.TimeZone).HasMaxLength(100);
+            e.Property(x => x.FilterStatus).HasMaxLength(20);
+            e.Property(x => x.Notes).HasMaxLength(8000);
+            e.Property(x => x.Sections).HasMaxLength(1000);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.CancelReason).HasMaxLength(500);
+            e.HasIndex(x => new { x.Kind, x.Seq }).IsUnique();
+        });
+        b.Entity<Conversation>(e =>
+        {
+            e.ToTable("conversations");
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.Property(x => x.DirectKey).HasMaxLength(80);
+            e.HasIndex(x => x.DirectKey).IsUnique();
+        });
+        b.Entity<ConversationMember>(e =>
+        {
+            e.ToTable("conversation_members");
+            e.HasKey(x => new { x.ConversationId, x.UserId });
+            e.HasIndex(x => x.UserId);
+            e.HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Message>(e =>
+        {
+            e.ToTable("messages");
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.SenderName).HasMaxLength(200);
+            e.Property(x => x.Body).HasMaxLength(4000);
+            e.HasIndex(x => new { x.ConversationId, x.CreatedAt });
+            e.HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<MessageAttachment>(e =>
+        {
+            e.ToTable("message_attachments");
+            e.Property(x => x.Name).HasMaxLength(255);
+            e.HasIndex(x => x.MessageId);
+            e.HasIndex(x => x.FileId);
+            e.HasOne<Message>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<MessageReaction>(e =>
+        {
+            e.ToTable("message_reactions");
+            e.HasKey(x => new { x.MessageId, x.UserId, x.Emoji });
+            e.Property(x => x.Emoji).HasMaxLength(16);
+            e.Property(x => x.UserName).HasMaxLength(200);
+            e.HasOne<Message>().WithMany().HasForeignKey(x => x.MessageId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<ChargebackLink>(e =>
         {

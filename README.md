@@ -100,7 +100,23 @@ Built to `docs/chargeback-rules.md` (Sequfloh's rules). There's no inventory, sh
 - **Output**: **Save as PDF** opens a full-window paper view that opens the print dialog (pick "Save as PDF"; no PDF library or paid service). **Export Excel** downloads `Chargeback N - Title.xlsx` with only the ticked sections. Cancel takes a reason and keeps the report, shown as void; Reopen brings it back; Delete needs its own permission.
 - **Permissions**: projects view, edit and delete; chargebacks view, edit and delete.
 - Not built, because TORQ'D has no data for them yet: sub-type and site filters, attachments and photos on reports, pause and hold time, charts, and good/bad quantity summaries.
-- Later (Phase 7): monthly, time and work order reports on the Reports station.
+- Monthly, time and work order reports came in Phase 7.
+
+## Phase 7: Messages and reports
+- **Messages** (Messages station, with an unread badge on the rail and the phone dock):
+  - Direct messages: one conversation per pair of people.
+  - Groups: named, with an owner. Starting groups needs its own permission. The owner (or anyone with that permission) can rename the group and add or remove people, and anyone can leave.
+  - Each conversation shows the people in it and its unread count, and the newest messages arrive every few seconds without a refresh (polling, no extra service).
+  - **Emoji**: a tray of plain Unicode emoji in the composer, reactions on any message (click again to take yours back), and messages that are only emoji show large.
+  - **Files**: attach with the paperclip or drop files onto the conversation. Each file is stored in Files storage with the conversation under its exact name; sending the same name again in that conversation saves it as the next version, and each message keeps the version it sent. Images show inline. **Download** uses the computer's Save dialog where it's supported. **Save to Files…** puts a copy in any File Explorer folder you pick, keeping the name; if the name is taken there, you save it as a new version or pick another folder. The **Files** panel lists every file in the conversation.
+  - **Edit and delete** your own messages ("edited" shows). Deleting a message removes its files unless another message still uses them.
+  - **Access**: only the people in a conversation can see it, its messages and its files, Admin included. Search finds messages only in your own conversations. Permissions: use messages; start and manage groups; remove other people's messages (recorded in the audit trail).
+- **Monthly, time and work order reports** (Reports station, next to Chargebacks). A saved report keeps its period, filters, ticked sections and notes. Its figures are worked out from the work orders, timesheets, crew sessions, chargebacks and forms each time it's opened, printed or exported, so it always matches the records ("Figures as of …"). Numbered per kind: Monthly report 1, Time report 1, Work order report 1.
+  - **Monthly**: one calendar month for the whole shop. It shows orders opened, closed and cancelled, average days to close, people, crew and total hours, personnel, and breakdowns by type and product line. It also lists projects active in the month, hours by person, the orders with the most hours, chargebacks made with their totals, and forms submitted and signed off.
+  - **Time**: a day, week, month or custom range, filtered by person, type, product line and project. It shows totals, hours by person, by day and by order or project, crew sessions, and every entry (off by default). Days are counted in the time zone the report was made in, and time past midnight is split between the two days. A person filter leaves crew sessions out, because they aren't tied to one person.
+  - **Work orders**: orders opened, closed, cancelled or worked in a period, filtered by type, line, project and current status. It shows totals, counts by status now, by type and by line, and the order list with hours in the period.
+  - Every report has Print, **Save as PDF** (a full-window paper view and the browser's print dialog), **Export Excel** (`Monthly report N - Title.xlsx`, one sheet per ticked section), Edit, Cancel with a reason, Reopen and Delete (its own permission). Permissions: see, create and edit, delete.
+- Not built: a message thread on each work order, @mentions, and scheduled or emailed reports. Dates in the app stay as they are while that decision is open.
 
 ## Run locally
 Requirements: .NET 10 SDK, Node 24, PostgreSQL 17.
@@ -124,8 +140,8 @@ For live frontend editing run `npm run dev` in `web` (http://localhost:5173, pro
 
 ## Tests
 ```bash
-dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in, projects, crew sessions, chargebacks and their totals
-cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore, chargeback periods and cost preview
+dotnet test server/Torqd.Tests      # API: Phase 1-2 plus lines, parts, parts import, Link drawings, drawing import, revisions, markups, WIs, work orders, time, forms, sign-in, projects, crew sessions, chargebacks and their totals, messages (access, files and versions, unread, groups), monthly, time and work order reports
+cd web && npm test                  # tabs, scanner detection, Ask button position, file and engineering helpers, forms, save to computer, tab restore, chargeback periods and cost preview, message and report helpers
 ```
 API tests use `TORQD_TEST_DB` if set, otherwise `Host=localhost;Port=5544;Database=torqd_test;Username=torqd`.
 The test database is wiped before each test.

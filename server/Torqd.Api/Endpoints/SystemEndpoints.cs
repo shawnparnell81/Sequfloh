@@ -148,6 +148,21 @@ public static class SystemEndpoints
                 results.AddRange(cbs.Select(c => new SearchHit("chargeback", $"Chargeback {c.Seq}", $"{c.Title}{(c.Supplier is null ? "" : $" · {c.Supplier}")}", $"/reports/chargebacks/{c.Id}",
                     string.Equals(c.Title, term, StringComparison.OrdinalIgnoreCase))));
             }
+            if (perms.Contains(Permissions.ReportsView))
+            {
+                var reps = await db.SavedReports.AsNoTracking().Where(r => EF.Functions.ILike(r.Title, like, "\\") || EF.Functions.ILike(r.PeriodLabel, like, "\\"))
+                    .OrderByDescending(r => r.PeriodStart).Take(20).ToListAsync();
+                results.AddRange(reps.Select(r => new SearchHit("report", $"{ReportKind.Label(r.Kind)} {r.Seq}", $"{r.Title} · {r.PeriodLabel}", $"/reports/r/{r.Id}",
+                    string.Equals(r.Title, term, StringComparison.OrdinalIgnoreCase))));
+            }
+            // Messages: only conversations the person is in.
+            if (perms.Contains(Permissions.MessagesUse) && await current.GetAsync() is { } meU)
+            {
+                var msgs = await db.Messages.AsNoTracking().Where(m => m.DeletedAt == null && m.Kind == MessageKind.Text && EF.Functions.ILike(m.Body, like, "\\")
+                        && db.ConversationMembers.Any(cm => cm.ConversationId == m.ConversationId && cm.UserId == meU.Id))
+                    .OrderByDescending(m => m.CreatedAt).Take(20).Select(m => new { m.ConversationId, m.SenderName, m.Body, m.CreatedAt }).ToListAsync();
+                results.AddRange(msgs.Select(m => new SearchHit("message", m.SenderName, m.Body.Length > 120 ? m.Body[..120] + "…" : m.Body, $"/messages/{m.ConversationId}", false)));
+            }
             // Exact matches first so a scan lands on the record it names.
             results = results.OrderByDescending(r => r.Exact).ToList();
             return Results.Ok(results);

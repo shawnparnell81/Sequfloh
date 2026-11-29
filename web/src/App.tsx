@@ -42,6 +42,10 @@ import { NewProject, ProjectRecord } from "./pages/projects/ProjectRecord";
 import { Reports } from "./pages/reports/Reports";
 import { ChargebackRecord } from "./pages/reports/ChargebackRecord";
 import { ChargebackPrint } from "./pages/view/ChargebackPrint";
+import { SavedReports } from "./pages/reports/SavedReports";
+import { ReportRecord } from "./pages/reports/ReportRecord";
+import { ReportPrint } from "./pages/view/ReportPrint";
+import { Messages } from "./pages/messages/Messages";
 
 export function App() {
   const { state, can } = useAuth();
@@ -62,6 +66,7 @@ export function App() {
         {can("forms.view") && <Route path="/view/form/:id" element={<FullBlank />} />}
         {can("forms.view") && <Route path="/view/filled/:id" element={<FullFilled />} />}
         {can("chargebacks.view") && <Route path="/view/chargeback/:id" element={<ChargebackPrint />} />}
+        {can("reports.view") && <Route path="/view/report/:id" element={<ReportPrint />} />}
         <Route path="*" element={<div className="fv-msg">You don't have access to this, or it doesn't exist.</div>} />
       </Routes>
     );
@@ -80,7 +85,14 @@ export function App() {
           {can("projects.view") && <Route path="/projects" element={<Projects />} />}
           {can("projects.edit") && <Route path="/projects/new" element={<NewProject />} />}
           {can("projects.view") && <Route path="/projects/:id" element={<ProjectRecord />} />}
-          {can("chargebacks.view") && <Route path="/reports" element={<Reports />} />}
+          {(can("chargebacks.view") || can("reports.view")) && <Route path="/reports" element={can("chargebacks.view") ? <Reports /> : <Navigate to="/reports/monthly" replace />} />}
+          {can("reports.view") && <Route path="/reports/monthly" element={<SavedReports kind="monthly" />} />}
+          {can("reports.view") && <Route path="/reports/time" element={<SavedReports kind="time" />} />}
+          {can("reports.view") && <Route path="/reports/work-orders" element={<SavedReports kind="wo" />} />}
+          {can("reports.edit") && <Route path="/reports/r/new" element={<ReportRecord />} />}
+          {can("reports.view") && <Route path="/reports/r/:id" element={<ReportRecord />} />}
+          {can("messages.use") && <Route path="/messages" element={<Messages />} />}
+          {can("messages.use") && <Route path="/messages/:id" element={<Messages />} />}
           {can("chargebacks.edit") && <Route path="/reports/chargebacks/new" element={<ChargebackRecord />} />}
           {can("chargebacks.view") && <Route path="/reports/chargebacks/:id" element={<ChargebackRecord />} />}
           {(can("wo.types") || can("wo.view")) && <Route path="/admin/wo-types" element={<WoTypes />} />}

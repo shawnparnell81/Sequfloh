@@ -94,6 +94,8 @@ app.MapTime();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
 Torqd.Api.Projects.ProjectEndpoints.MapProjects(app);
 Torqd.Api.Projects.ChargebackEndpoints.MapChargebacks(app);
+Torqd.Api.Reports.ReportEndpoints.MapReports(app);
+Torqd.Api.Messages.MessageEndpoints.MapMessages(app);
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html");
 

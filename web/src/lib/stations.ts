@@ -9,8 +9,8 @@ export const stations: Station[] = [
   { path: "/files", label: "Files", title: "Files", blurb: "File Explorer-style storage. Names are always exactly what you type." },
   { path: "/forms", label: "Forms", title: "Forms", blurb: "Blank forms library, filled forms saved alongside, copy-to-reuse and product-line assignments." },
   { path: "/time", label: "Time", title: "Time", blurb: "Clocks against work orders, projects and general work." },
-  { path: "/reports", label: "Reports", title: "Chargeback reports", blurb: "Chargebacks now; monthly, time and work order reports later." },
-  { path: "/messages", label: "Messages", title: "Messages", phase: 7, blurb: "Direct messages, channels and work order threads." },
+  { path: "/reports", label: "Reports", title: "Reports", blurb: "Chargebacks, monthly, time and work order reports." },
+  { path: "/messages", label: "Messages", title: "Messages", blurb: "Direct messages and groups, with emoji and files." },
 ];
 
 export const adminPages = [
@@ -42,6 +42,12 @@ export function titleFor(path: string): string {
   if (path.startsWith("/projects/")) return "Project";
   if (path === "/reports/chargebacks/new") return "New chargeback";
   if (path.startsWith("/reports/chargebacks/")) return "Chargeback";
+  if (path === "/reports/monthly") return "Monthly reports";
+  if (path === "/reports/time") return "Time reports";
+  if (path === "/reports/work-orders") return "Work order reports";
+  if (path === "/reports/r/new") return "New report";
+  if (path.startsWith("/reports/r/")) return "Report";
+  if (path.startsWith("/messages/")) return "Conversation";
   if (path === "/work-orders/new") return "New work order";
   if (path.startsWith("/work-orders/")) return "Work order";
   if (path.startsWith("/files/")) return path.endsWith("/edit") ? "Editor" : "Files";
