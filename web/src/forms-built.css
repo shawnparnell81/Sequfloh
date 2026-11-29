@@ -90,6 +90,8 @@
   .fsheet .sh-section h3, .fsheet .t tr, .fsheet .sig, .fsheet .fcell, .fsheet .keep { break-inside: avoid; }
   .fsheet .sh-section h3 { break-after: avoid; }
   .fsheet .fcell input, .fsheet .fcell select, .fsheet .fcell textarea, .fsheet .t input, .fsheet .t select { border: 0 !important; background: none !important; padding: 0 !important; appearance: none; }
+  .fsheet input::-webkit-calendar-picker-indicator { display: none; }
+  .fsheet input.blank::-webkit-datetime-edit { color: transparent; }
   .fsheet .fcell .help, .fsheet .pf-pick button:not(.on), .fsheet input[type=file] { display: none !important; }
 }
 /* Template library */

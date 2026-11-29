@@ -176,9 +176,9 @@ function Input({ f, v, editable, onChange, compact, onAttach, fileName, fileHref
     case "longtext": return <textarea rows={3} value={v ?? ""} onChange={(e) => set(e.target.value)} />;
     case "number": case "integer": case "measurement": case "currency": case "percent":
       return <input inputMode="decimal" value={v ?? ""} onChange={(e) => set(e.target.value)} />;
-    case "date": return <input type="date" value={v ?? ""} onChange={(e) => set(e.target.value)} />;
-    case "time": return <input type="time" value={v ?? ""} onChange={(e) => set(e.target.value)} />;
-    case "datetime": return <input type="datetime-local" value={v ? toLocal(v) : ""} onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} />;
+    case "date": return <input type="date" className={v ? undefined : "blank"} value={v ?? ""} onChange={(e) => set(e.target.value)} />;
+    case "time": return <input type="time" className={v ? undefined : "blank"} value={v ?? ""} onChange={(e) => set(e.target.value)} />;
+    case "datetime": return <input type="datetime-local" className={v ? undefined : "blank"} value={v ? toLocal(v) : ""} onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} />;
     case "boolean": return <div className="choice-row">{[["true", "Yes"], ["false", "No"]].map(([k, l]) => <label key={k}><input type="radio" checked={v === k} onChange={() => onChange(k)} /> {l}</label>)}{v && <button className="linkish no-print" onClick={() => onChange(null)}>clear</button>}</div>;
     case "passfail": return <div className="pf-pick">{[["pass", "PASS"], ["fail", "FAIL"], ["na", "N/A"]].map(([k, l]) => <button key={k} type="button" className={v === k ? `on ${k}` : ""} onClick={() => onChange(v === k ? null : k)}>{l}</button>)}</div>;
     case "choice": return <select value={v ?? ""} onChange={(e) => set(e.target.value)}><option value="" />{(f.options ?? []).map((o) => <option key={o}>{o}</option>)}</select>;
