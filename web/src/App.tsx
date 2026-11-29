@@ -36,6 +36,8 @@ import { FormRecord } from "./pages/forms/FormRecord";
 import { FilledForms } from "./pages/forms/FilledForms";
 import { FilledRecord } from "./pages/forms/FilledRecord";
 import { Assignments } from "./pages/forms/Assignments";
+import { BuiltForms } from "./pages/forms/BuiltForms";
+import { BuiltDesign } from "./pages/forms/BuiltDesign";
 import { SignInSettings } from "./pages/admin/SignInSettings";
 import { Switchover } from "./pages/admin/Switchover";
 import { Traveler } from "./pages/view/Traveler";
@@ -110,6 +112,8 @@ export function App() {
           {can("forms.view") && <Route path="/forms/filled" element={<FilledForms />} />}
           {can("forms.view") && <Route path="/forms/filled/:id" element={<FilledRecord />} />}
           {(can("forms.view") || can("forms.assign")) && <Route path="/forms/assign" element={<Assignments />} />}
+          {can("forms.view") && <Route path="/forms/built" element={<BuiltForms />} />}
+          {can("forms.view") && <Route path="/forms/built/:id" element={<BuiltDesign />} />}
           {can("forms.view") && <Route path="/forms/:id" element={<FormRecord />} />}
           {can("files.view") && <Route path="/files" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/folder/:id" element={<Explorer />} />}

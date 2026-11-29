@@ -5,7 +5,7 @@ namespace Torqd.Api.Forms.Built;
 /// <summary>One no-code condition: a field, an operator and a value (for example Severity equals Major).</summary>
 public sealed record Condition(string Field, string Operator, string? Value);
 
-/// <summary>The single condition evaluator shared by the workflow designer, the form designer's dynamic rules and the business rule engine.</summary>
+/// <summary>The condition evaluator for show-when, required-when and checks on built forms.</summary>
 public static class Conditions
 {
     public static readonly string[] Operators = ["equals", "notEquals", "greaterThan", "greaterOrEqual", "lessThan", "lessOrEqual", "contains", "in", "isEmpty", "isNotEmpty"];

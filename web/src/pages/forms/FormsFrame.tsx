@@ -7,6 +7,7 @@ export function FormsFrame({ title, kicker, actions, children }: { title: string
   const items = [
     { path: "/forms", label: "Blank forms", on: pathname === "/forms" || /^\/forms\/[0-9a-f-]{36}/.test(pathname) },
     { path: "/forms/filled", label: "Filled forms" },
+    { path: "/forms/built", label: "Built forms", on: pathname.startsWith("/forms/built") },
     { path: "/forms/assign", label: "Product-line assignments" },
   ];
   return (

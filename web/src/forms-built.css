@@ -1,0 +1,32 @@
+/* ---------- Built forms: designer, fill screen and print sheet ---------- */
+.tag { display: inline-block; padding: 1px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; margin-left: 4px; background: var(--paper-2); color: var(--ink-2); }
+.tag.t-ok { background: #e4f1ea; color: #2f6b4f; } .tag.t-warn { background: #f6eedf; color: #8a5a14; } .tag.t-bad { background: #f6e6e6; color: #9b2c2c; } .tag.t-draft, .tag.t-n, .tag.t-muted { background: var(--paper-2); color: var(--ink-2); }
+.note-ok { background: #e4f1ea; border: 1px solid #8fb9a3; color: #2f6b4f; padding: 8px 12px; margin: 0 0 12px; cursor: pointer; }
+.tabs-row { display: flex; align-items: center; gap: 6px; margin: 18px 0 12px; border-bottom: 1px solid var(--rule); padding-bottom: 8px; }
+.tabs-row > button:not(.btn) { background: none; border: 0; padding: 6px 12px; font-weight: 600; color: var(--ink-2); border-bottom: 2px solid transparent; }
+.tabs-row > button.on { color: var(--ink); border-bottom-color: var(--navy); }
+.tabs-row .spacer { flex: 1; }
+.check-list { margin: 0 0 12px; padding-left: 18px; font-size: 13px; color: var(--ink-2); } .check-list.bad { color: #9b2c2c; }
+.designer { display: grid; gap: 12px; }
+.ds-section { background: var(--card); border: 1px solid var(--rule); }
+.ds-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--rule); }
+.ds-num { font-family: var(--mono); color: var(--ink-2); font-size: 12px; }
+.ds-count { margin-left: auto; font-size: 12px; color: var(--ink-2); }
+.ds-tools { display: inline-flex; gap: 4px; } .ds-tools .mini { margin-left: 0; }
+.ds-instr { margin: 8px 14px 0; font-size: 13px; color: var(--ink-2); }
+.ds-items { display: grid; gap: 4px; padding: 10px 14px; }
+.ds-item { border: 1px solid var(--rule); background: #fff; } .ds-item.open { border-color: var(--navy); }
+.ds-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer; font-size: 13px; }
+.ds-type { flex: none; width: 120px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.ds-label { font-weight: 600; } .ds-label .req { color: #9b2c2c; }
+.ds-formula, .ds-cols { color: var(--ink-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.ds-row .ds-tools { margin-left: auto; }
+.ds-props { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 12px 14px; border-top: 1px solid var(--rule); background: var(--paper); }
+.ds-props label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; } .ds-props label small { font-weight: 400; color: var(--ink-2); }
+.ds-props .span2, .ds-props .cond-edit { grid-column: span 2; }
+.ds-props .inline-check { display: flex; align-items: center; gap: 6px; }
+.ds-add { display: flex; gap: 6px; padding: 0 14px 12px; } .ds-add .mini { margin-left: 0; }
+.cond-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.col-list { display: grid; gap: 6px; }
+.col-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .col-row input:not([type]) { min-width: 140px; } .col-row .mini { margin-left: 0; }
+.designer.ro .ds-row { cursor: default; }
