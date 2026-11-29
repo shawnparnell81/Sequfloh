@@ -39,6 +39,11 @@ export function titleFor(path: string): string {
   if (path === "/forms/filled") return "Filled forms";
   if (path === "/forms/assign") return "Form assignments";
   if (path.startsWith("/forms/filled/")) return "Filled form";
+  if (path === "/forms/built") return "Built forms";
+  if (path === "/forms/built/library") return "Template library";
+  if (path.startsWith("/forms/built/")) return "Built form";
+  if (path === "/forms/records") return "Records";
+  if (path.startsWith("/forms/records/")) return "Record";
   if (path.startsWith("/forms/")) return "Blank form";
   if (path === "/projects/new") return "New project";
   if (path.startsWith("/projects/")) return "Project";
