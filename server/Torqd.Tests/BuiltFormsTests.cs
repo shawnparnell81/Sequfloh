@@ -144,4 +144,27 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         // The part itself is untouched.
         Assert.Equal("TEST-PN-1", (await Json(await c.GetAsync($"/api/eng/parts/{part}"))).GetProperty("partNumber").GetString());
     }
+
+    [Fact]
+    public async Task Signing_needs_the_password_and_name_and_signs_off_when_every_line_is_signed()
+    {
+        var c = await app.SetupAdminAsync();
+        var id = await Released(c);
+        var eid = (await Json(await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L9" } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "inspected_by", password = "test-password-1", signature = "Test Admin" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/built/entries/{eid}/submit", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "inspected_by", password = "wrong-pass-1", signature = "Test Admin" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "inspected_by", password = "test-password-1", signature = "Someone Else" })).StatusCode);
+        var ok = await c.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "inspected_by", password = "test-password-1", signature = "test admin" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        var d = await Json(ok);
+        Assert.Equal("Signed off", d.GetProperty("entry").GetProperty("status").GetString());
+        var sg = d.GetProperty("signatures")[0];
+        Assert.Equal("Test Admin", sg.GetProperty("signedByName").GetString());
+        Assert.Equal("Inspection performed as recorded.", sg.GetProperty("meaning").GetString());
+        // Reopening clears the signature.
+        var re = await Json(await c.PostAsync($"/api/forms/built/entries/{eid}/reopen", null));
+        Assert.Equal(0, re.GetProperty("signatures").GetArrayLength());
+    }
 }

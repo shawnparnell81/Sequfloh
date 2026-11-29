@@ -7,6 +7,7 @@ import { fmtDateTime } from "../../lib/dates";
 import { statusTone, type EntryDetail } from "../../lib/builtForms";
 import { FormsFrame } from "./FormsFrame";
 import { FormSheet } from "./FormSheet";
+import { Modal } from "../../components/Modal";
 
 type Values = Record<string, string | null>;
 
@@ -23,6 +24,7 @@ export function BuiltEntry() {
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
+  const [signing, setSigning] = useState<string | null>(null);
   const seq = useRef(0);
   useTabTitle(d?.entry.recordNo);
   const take = (x: EntryDetail & { files?: { id: string; name: string }[] }) => { setD(x); setValues(x.values); setReference(x.entry.reference ?? ""); setFiles(x.files ?? []); setDirty(false); setProblem(""); };
@@ -95,12 +97,33 @@ export function BuiltEntry() {
       <FormSheet def={d.definition} header={d.header} values={values} editable={editable} recordNo={e.recordNo} status={e.status}
         meta={<span>Started {fmtDateTime(e.createdAt)}{e.createdByName && ` · ${e.createdByName}`}</span>}
         signatures={d.signatures} revisionHistory={d.revisionHistory}
+        signSlot={e.status === "Submitted" && (can("forms.fill") || can("forms.signoff")) ? (key) => <button className="mini no-print sign-btn" onClick={() => setSigning(key)}>Sign</button> : undefined}
         onChange={(k, v) => { setValues((cur) => ({ ...cur, [k]: v })); setDirty(true); }}
         onAttach={editable ? attach : undefined} fileName={(fid) => files.find((f) => f.id === fid)?.name} fileHref={(fid) => `/api/forms/built/entries/${e.id}/files/${fid}`} />
+      {signing && <SignDialog block={d.definition.signatures.find((g) => g.key === signing)!} onClose={() => setSigning(null)}
+        onSign={async (password, signature) => { if (await run("/sign", { blockKey: signing, password, signature })) { setSigning(null); setNote("Signed."); } }} />}
       <div className="section-label no-print">History</div>
       <table className="grid-table no-print"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
         <tbody>{d.events.map((x, i) => <tr key={i} className="static"><td>{fmtDateTime(x.at)}</td><td>{x.userName ?? "—"}</td><td>{x.action}{x.detail && ` · ${x.detail}`}</td></tr>)}</tbody></table>
     </FormsFrame>
+  );
+}
+
+function SignDialog({ block, onClose, onSign }: { block: { label: string; meaning: string }; onClose: () => void; onSign: (password: string, signature: string) => Promise<void> }) {
+  const { state } = useAuth();
+  const me = state.status === "signedIn" ? state.me : null;
+  const [password, setPassword] = useState("");
+  const [signature, setSignature] = useState("");
+  return (
+    <Modal title={`Sign: ${block.label}`} onClose={onClose}
+      actions={<button className="rb primary" disabled={!password || !signature.trim()} onClick={() => onSign(password, signature)}>Sign</button>}>
+      <p>Meaning of this signature: <b>{block.meaning}</b></p>
+      <div className="fields">
+        <label>Type your name <small>exactly as it is in TORQ'D{me ? ` (${me.displayName})` : ""}</small><input value={signature} onChange={(e) => setSignature(e.target.value)} autoFocus /></label>
+        <label>Your password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+      </div>
+      <p className="muted">Your name, the date and time and this meaning are recorded with the record. The record can't be changed once signing starts; reopening it clears the signatures.</p>
+    </Modal>
   );
 }
 

@@ -78,3 +78,4 @@
 .lookup { position: relative; } .lookup-hits { position: absolute; z-index: 20; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid #c4cad0; display: grid; }
 .lookup-hits button { text-align: left; background: none; border: 0; border-bottom: 1px solid #eef1f3; padding: 6px 10px; font-family: var(--mono); }
 .lookup-hits button:hover { background: #eef4f7; } .lookup small.ok { color: #2f6b4f; }
+.sheet .sign-btn { margin: 6px 0 0; }

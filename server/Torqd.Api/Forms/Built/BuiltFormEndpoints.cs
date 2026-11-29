@@ -12,6 +12,7 @@ public record DefinitionSave(JsonElement Definition);
 public record ReleaseRequest(string? Rev, string? ChangeDescription, string? Password);
 public record EntryStart(Guid? WorkOrderId, Guid? PartId, Guid? DrawingId, string? Reference);
 public record EntrySave(Dictionary<string, string?> Values, string? Reference);
+public record SignRequest(string BlockKey, string? Password, string? Signature);
 
 /// <summary>Forms built in TORQ'D: the designer's working definition, released versions, and records filled from them.</summary>
 public static class BuiltFormEndpoints
@@ -261,6 +262,42 @@ public static class BuiltFormEndpoints
             await db.SaveChangesAsync();
             return Results.Ok(await EntryDetail(db, e));
         }).RequireAny(Permissions.FormsFill);
+
+        // Signing: after submit, each signature line is signed by a person with their password and their name as it is in TORQ'D.
+        // Reviewer and approver lines need the sign-off permission; a line can require a different person from earlier lines.
+        // When every required line is signed the record is Signed off.
+        g.MapPost("/entries/{id:guid}/sign", async (Guid id, SignRequest req, TorqdDb db, CurrentUser current, Microsoft.AspNetCore.Identity.IPasswordHasher<User> hasher) =>
+        {
+            var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id);
+            if (e is null) return Results.NotFound();
+            if (e.Status == FilledStatus.Draft) return Validate.Problem("Submit the record before signing it.", 409);
+            if (e.Status == FilledStatus.SignedOff) return Validate.Problem("This record is already signed off.", 409);
+            var def = await DefinitionOf(db, e);
+            var block = def.Signatures.FirstOrDefault(b => b.Key == req.BlockKey);
+            if (block is null) return Validate.Problem("That signature line isn't on this form.");
+            var me = (await current.GetAsync())!;
+            if (block.Role is "reviewed" or "approved" or "verified" && !await current.HasAsync(Permissions.FormsSignOff))
+                return Validate.Problem($"Signing as {block.Label} needs the forms sign-off permission.", 403);
+            if (string.IsNullOrEmpty(req.Password) || hasher.VerifyHashedPassword(me, me.PasswordHash, req.Password) == Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed)
+                return Validate.Problem("Enter your own password to sign.", 401);
+            if (!string.Equals((req.Signature ?? "").Trim(), me.DisplayName.Trim(), StringComparison.OrdinalIgnoreCase))
+                return Validate.Problem($"Type your name exactly as it is in TORQ'D ({me.DisplayName}) to sign.");
+            var signed = await db.FormEntrySignatures.Where(x => x.EntryId == id).ToListAsync();
+            if (signed.Any(x => x.BlockKey == block.Key)) return Validate.Problem($"{block.Label} is already signed.", 409);
+            if (block.DistinctFrom is { Count: > 0 } other && signed.Any(x => other.Contains(x.BlockKey) && x.SignedByUserId == me.Id))
+                return Validate.Problem($"{block.Label} must be signed by someone other than the person who signed {string.Join(", ", def.Signatures.Where(b => other.Contains(b.Key)).Select(b => b.Label))}.", 409);
+            db.FormEntrySignatures.Add(new FormEntrySignature { EntryId = id, BlockKey = block.Key, Label = block.Label, Meaning = block.Meaning, SignedByUserId = me.Id, SignedByName = me.DisplayName });
+            db.FormEntryEvents.Add(new FormEntryEvent { EntryId = id, UserName = me.DisplayName, Action = "Signed", Detail = $"{block.Label}: {block.Meaning}" });
+            var done = signed.Select(x => x.BlockKey).Append(block.Key).ToHashSet();
+            if (def.Signatures.Where(b => b.Required).All(b => done.Contains(b.Key)))
+            {
+                e.Status = FilledStatus.SignedOff; e.SignedOffAt = DateTime.UtcNow;
+                db.FormEntryEvents.Add(new FormEntryEvent { EntryId = id, UserName = me.DisplayName, Action = "Signed off", Detail = "Every required signature is in" });
+            }
+            e.UpdatedAt = DateTime.UtcNow; e.UpdatedByName = me.DisplayName;
+            await db.SaveChangesAsync();
+            return Results.Ok(await EntryDetail(db, e));
+        }).RequireAny(Permissions.FormsFill, Permissions.FormsSignOff);
 
         // Reopening puts the record back to Draft and clears its signatures, so it is signed again after the change.
         g.MapPost("/entries/{id:guid}/reopen", async (Guid id, TorqdDb db, CurrentUser current) =>
