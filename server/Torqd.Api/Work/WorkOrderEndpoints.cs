@@ -515,7 +515,7 @@ public static class WorkOrderEndpoints
     /// <summary>The drawing a person linked to the part, and the revision to use: the newest released one, or the newest if none is released yet.</summary>
     public static async Task<(Drawing?, DrawingRevision?)> LinkedDrawingAsync(TorqdDb db, Guid partId)
     {
-        var dwgId = await db.PartDrawingLinks.Where(l => l.PartId == partId).Select(l => (Guid?)l.DrawingId).FirstOrDefaultAsync();
+        var dwgId = await (from l in db.PartDrawingLinks where l.PartId == partId join dw in db.Drawings on l.DrawingId equals dw.Id orderby dw.NumberKey select (Guid?)dw.Id).FirstOrDefaultAsync();
         if (dwgId is null) return (null, null);
         var d = await db.Drawings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == dwgId);
         var revs = db.DrawingRevisions.AsNoTracking().Where(r => r.DrawingId == dwgId);

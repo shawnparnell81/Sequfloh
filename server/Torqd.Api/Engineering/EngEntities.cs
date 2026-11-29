@@ -25,11 +25,27 @@ public class Part
     /// <summary>The Drawing number column from the parts file (or typed), kept exactly as written. Used only when someone presses Link drawings.</summary>
     public string? DrawingNumber { get; set; }
     public string? Customer { get; set; }
+    /// <summary>The part's UPC exactly as the company has it. Never made up; blank stays blank.</summary>
+    public string? Upc { get; set; }
     public string? Notes { get; set; }
+    /// <summary>Id of the record this came from in a data import, so the import can be run again without doubling anything.</summary>
+    public Guid? SourceId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string? CreatedByName { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? UpdatedByName { get; set; }
+}
+
+/// <summary>A customer or retailer (O'Reilly Auto Parts, AutoZone, NAPA, ...). Admin adds more. Parts and orders pick from the list.</summary>
+public class Customer
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public int SortOrder { get; set; }
+    public bool IsHidden { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class Drawing
@@ -43,6 +59,8 @@ public class Drawing
     public Guid? ProductLineId { get; set; }
     /// <summary>The drawing folder a person moved it into (none until someone does). Moving never touches the number, revisions or files.</summary>
     public Guid? FolderId { get; set; }
+    /// <summary>Id of the source record when the drawing came in through a data import.</summary>
+    public Guid? SourceId { get; set; }
     public Guid? CheckedOutById { get; set; }
     public string? CheckedOutByName { get; set; }
     public DateTime? CheckedOutAt { get; set; }
@@ -89,6 +107,7 @@ public class DrawingRevision
     public string? CreatedByName { get; set; }
     public DateTime? StatusChangedAt { get; set; }
     public string? StatusChangedByName { get; set; }
+    public Guid? SourceId { get; set; }
 }
 
 /// <summary>A part's drawing. Made only by a person: by hand, or by pressing Link drawings and confirming the preview.</summary>
@@ -98,7 +117,7 @@ public class PartDrawingLink
     public Guid DrawingId { get; set; }
     public DateTime LinkedAt { get; set; } = DateTime.UtcNow;
     public string? LinkedByName { get; set; }
-    /// <summary>"manual" or "drawing-number" (the Link drawings button).</summary>
+    /// <summary>"manual", "drawing-number" (the Link drawings button) or "import" (a link that already existed in the source data).</summary>
     public string Method { get; set; } = "manual";
 }
 

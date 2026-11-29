@@ -472,6 +472,42 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("crew_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.Customer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameKey")
+                        .IsUnique();
+
+                    b.ToTable("customers", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.Drawing", b =>
                 {
                     b.Property<Guid>("Id")
@@ -509,6 +545,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<Guid?>("ProductLineId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Title")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
@@ -523,10 +562,12 @@ namespace Torqd.Api.Data.Migrations
 
                     b.HasIndex("FolderId");
 
-                    b.HasIndex("NumberKey")
-                        .IsUnique();
+                    b.HasIndex("NumberKey");
 
                     b.HasIndex("ProductLineId");
+
+                    b.HasIndex("SourceId")
+                        .IsUnique();
 
                     b.ToTable("drawings", (string)null);
                 });
@@ -601,6 +642,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<long>("Size")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -618,6 +662,9 @@ namespace Torqd.Api.Data.Migrations
                         .HasColumnType("character varying(80)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SourceId")
+                        .IsUnique();
 
                     b.HasIndex("DrawingId", "Seq")
                         .IsUnique();
@@ -1055,6 +1102,13 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<Guid>("ProductLineId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Upc")
+                        .HasMaxLength(14)
+                        .HasColumnType("character varying(14)");
+
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1067,6 +1121,9 @@ namespace Torqd.Api.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("ProductLineId");
+
+                    b.HasIndex("SourceId")
+                        .IsUnique();
 
                     b.ToTable("parts", (string)null);
                 });
@@ -1090,7 +1147,7 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
-                    b.HasKey("PartId");
+                    b.HasKey("PartId", "DrawingId");
 
                     b.HasIndex("DrawingId");
 
@@ -2506,8 +2563,8 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired();
 
                     b.HasOne("Torqd.Api.Domain.Part", null)
-                        .WithOne()
-                        .HasForeignKey("Torqd.Api.Domain.PartDrawingLink", "PartId")
+                        .WithMany()
+                        .HasForeignKey("PartId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

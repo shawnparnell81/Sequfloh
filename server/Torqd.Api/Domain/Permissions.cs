@@ -84,7 +84,7 @@ public static class Permissions
         new(FilesShare, "Files", "Share files", "Make an expiring link to one file, and turn links off early."),
         new(FilesArchive, "Files", "Archive and restore files", "Archive files (kept with every version, hidden from the Explorer and search) and restore them."),
         new(EngView, "Engineering", "See engineering", "Open the Part Master, drawings, revision history and work instructions, and download their files."),
-        new(LinesManage, "Engineering", "Manage product lines", "Add, rename, reorder, leave out and show product lines."),
+        new(LinesManage, "Engineering", "Manage product lines and customers", "Add, rename, reorder, leave out and show product lines, and keep the customer and retailer list."),
         new(PartsEdit, "Engineering", "Add, edit and import parts", "Add parts, edit them inline, import parts files and move parts between lines."),
         new(PartsDelete, "Engineering", "Delete parts", "Delete a part, or every part in a product line."),
         new(PartsLink, "Engineering", "Link drawings to parts", "Link, change and unlink a part's drawing, and run Link drawings / Link parts."),

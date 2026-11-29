@@ -11,8 +11,8 @@ import { EngFrame } from "./EngFrame";
 import { LinkByNumber, PickDrawing } from "./LinkDialogs";
 import { PartsImport } from "./PartsImport";
 
-type Draft = { partNumber: string; description: string; drawingNumber: string; customer: string };
-const blank: Draft = { partNumber: "", description: "", drawingNumber: "", customer: "" };
+type Draft = { partNumber: string; description: string; drawingNumber: string; customer: string; upc: string };
+const blank: Draft = { partNumber: "", description: "", drawingNumber: "", customer: "", upc: "" };
 const FILTERS = [["all", "All"], ["noDrawing", "No drawing"], ["linked", "Linked"], ["recent", "Changed this week"]] as const;
 
 export function PartMaster() {
@@ -56,7 +56,7 @@ export function PartMaster() {
 
   const startEdit = (r: PartRow | null) => {
     setEditId(r?.id ?? "new");
-    setDraft(r ? { partNumber: r.partNumber, description: r.description ?? "", drawingNumber: r.drawingNumber ?? "", customer: r.customer ?? "" } : blank);
+    setDraft(r ? { partNumber: r.partNumber, description: r.description ?? "", drawingNumber: r.drawingNumber ?? "", customer: r.customer ?? "", upc: r.upc ?? "" } : blank);
   };
   const save = async () => {
     const existing = data?.rows.find((r) => r.id === editId);
@@ -147,7 +147,7 @@ export function PartMaster() {
 
             <div className="pm-body">
               <table className="grid-table pm-table">
-                <thead><tr><th>Part number</th><th>Description</th><th>Drawing number <small>(from file)</small></th><th>Linked drawing</th><th>Customer</th><th className="no-print" /></tr></thead>
+                <thead><tr><th>Part number</th><th>Description</th><th>Drawing number <small>(from file)</small></th><th>Linked drawing</th><th>Customer</th><th>UPC</th><th className="no-print" /></tr></thead>
                 <tbody>
                   {editId === "new" && <EditRow draft={draft} setDraft={setDraft} onSave={save} onCancel={() => setEditId(null)} />}
                   {data?.rows.map((r) => editId === r.id ? (
@@ -164,11 +164,16 @@ export function PartMaster() {
                           <Link className={`dchip t-${statusTone(r.drawing.status)}`} to={`/engineering/drawings/${r.drawing.id}`} onClick={(e) => e.stopPropagation()}>
                             {r.drawing.drawingNumber}{r.drawing.revision ? <i>Rev {r.drawing.revision}</i> : null}
                           </Link>
+                        ) : null}
+                        {r.drawing && (r.drawings ?? 1) > 1 ? <small className="muted"> +{(r.drawings ?? 1) - 1} more</small> : null}
+                        {r.drawing ? (
+                          null
                         ) : (
                           <span className="nodwg">No drawing{can("parts.link") && <button className="mini" onClick={(e) => { e.stopPropagation(); setPicking(r); }}>Link</button>}</span>
                         )}
                       </td>
                       <td>{r.customer}</td>
+                      <td className="mono small">{r.upc}</td>
                       <td className="no-print row-acts">{can("parts.edit") && <button className="mini ghost" onClick={(e) => { e.stopPropagation(); startEdit(r); }}>Edit</button>}</td>
                     </tr>
                   ))}
@@ -213,6 +218,8 @@ export function PartMaster() {
               <dl className="props tight">
                 <dt>Drawing number</dt><dd className="mono">{sel.drawingNumber ?? "—"}</dd>
                 <dt>Customer</dt><dd>{sel.customer ?? "—"}</dd>
+                <dt>UPC</dt><dd className="mono">{sel.upc ?? "—"}</dd>
+                {(sel.drawings ?? 0) > 1 && <><dt>Drawings</dt><dd>{sel.drawings} linked · open the full record to see them all</dd></>}
                 <dt>Last change</dt><dd>{fmtDate(sel.updatedAt)}{sel.updatedByName && ` · ${sel.updatedByName}`}</dd>
               </dl>
               <Link className="linkish" to={`/engineering/parts/${sel.id}`}>Open full record →</Link>
@@ -257,6 +264,7 @@ function EditRow({ draft, setDraft, onSave, onCancel }: { draft: Draft; setDraft
       <td>{f("drawingNumber", "Drawing number")}</td>
       <td className="muted">Link after saving</td>
       <td>{f("customer", "Customer")}</td>
+      <td>{f("upc", "UPC")}</td>
       <td className="row-acts"><button className="mini save" onClick={onSave}>Save</button><button className="mini ghost" onClick={onCancel}>Cancel</button></td>
     </tr>
   );

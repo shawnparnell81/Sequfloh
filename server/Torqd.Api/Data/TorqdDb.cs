@@ -41,6 +41,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
     public DbSet<Drawing> Drawings => Set<Drawing>();
     public DbSet<DrawingRevision> DrawingRevisions => Set<DrawingRevision>();
     public DbSet<PartDrawingLink> PartDrawingLinks => Set<PartDrawingLink>();
+    public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Markup> Markups => Set<Markup>();
     public DbSet<WorkInstruction> WorkInstructions => Set<WorkInstruction>();
     public DbSet<WorkInstructionRevision> WorkInstructionRevisions => Set<WorkInstructionRevision>();
@@ -436,7 +437,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
             e.Property(x => x.Customer).HasMaxLength(200);
             e.Property(x => x.Notes).HasMaxLength(2000);
+            e.Property(x => x.Upc).HasMaxLength(14);
             e.HasIndex(x => x.PartKey).IsUnique();
+            e.HasIndex(x => x.SourceId).IsUnique();
             e.HasIndex(x => x.ProductLineId);
             e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -446,7 +449,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
             e.Property(x => x.NumberKey).HasMaxLength(100);
             e.Property(x => x.Title).HasMaxLength(300);
-            e.HasIndex(x => x.NumberKey).IsUnique();
+            // Not unique: imported data can hold two different drawings with the same number. People still can't make a second one.
+            e.HasIndex(x => x.NumberKey);
+            e.HasIndex(x => x.SourceId).IsUnique();
             e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(x => x.Revisions).WithOne().HasForeignKey(r => r.DrawingId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -460,15 +465,24 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options)
             e.Property(x => x.StorageKey).HasMaxLength(80);
             e.Property(x => x.ContentType).HasMaxLength(160);
             e.Property(x => x.Note).HasMaxLength(400);
+            e.HasIndex(x => x.SourceId).IsUnique();
         });
         b.Entity<PartDrawingLink>(e =>
         {
             e.ToTable("part_drawing_links");
-            e.HasKey(x => x.PartId);
+            // A part can have more than one drawing when the source data linked it to several.
+            e.HasKey(x => new { x.PartId, x.DrawingId });
             e.Property(x => x.Method).HasMaxLength(20);
             e.HasIndex(x => x.DrawingId);
-            e.HasOne<Part>().WithOne().HasForeignKey<PartDrawingLink>(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Customer>(e =>
+        {
+            e.ToTable("customers");
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.NameKey).HasMaxLength(200);
+            e.HasIndex(x => x.NameKey).IsUnique();
         });
         b.Entity<Markup>(e =>
         {

@@ -3,14 +3,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import type { Line, PartDetail } from "../../lib/eng";
+import type { CustomerRec, Line, LinkedDrawing, PartDetail } from "../../lib/eng";
 import { statusTone } from "../../lib/eng";
 import { RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { PickDrawing } from "./LinkDialogs";
 
-type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customer: string; notes: string };
+type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customer: string; upc: string; notes: string };
 
 export function PartRecord() {
   const { id } = useParams();
@@ -18,6 +18,7 @@ export function PartRecord() {
   const { can } = useAuth();
   const [p, setP] = useState<PartDetail | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  const [customers, setCustomers] = useState<CustomerRec[]>([]);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
@@ -26,12 +27,16 @@ export function PartRecord() {
   useTabTitle(p?.partNumber);
 
   const load = useCallback(() => api<PartDetail>(`/api/eng/parts/${id}`).then(setP).catch((e) => setError(e.message)), [id]);
-  useEffect(() => { load(); api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, [load]);
+  useEffect(() => {
+    load(); api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined);
+    api<CustomerRec[]>("/api/eng/customers").then(setCustomers).catch(() => undefined);
+  }, [load]);
 
   if (!p) return <EngFrame title="Part Master">{error && <div className="error">{error}</div>}</EngFrame>;
+  const all: LinkedDrawing[] = p.drawings ?? (p.drawing ? [p.drawing] : []);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
   const startEdit = () => {
-    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customer: p.customer ?? "", notes: p.notes ?? "" });
+    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customer: p.customer ?? "", upc: p.upc ?? "", notes: p.notes ?? "" });
     setEditing(true);
   };
   const save = async () => {
@@ -62,7 +67,9 @@ export function PartRecord() {
             {field("partNumber", "Part number")}
             {field("description", "Description")}
             {field("drawingNumber", "Drawing number")}
-            {field("customer", "Customer")}
+            <label>Customer <small>pick from the list or type</small><input list="customer-list" value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} />
+              <datalist id="customer-list">{customers.filter((c) => !c.isHidden).map((c) => <option key={c.id} value={c.name} />)}</datalist></label>
+            <label>UPC <small>as the company has it</small><input className="mono" value={form.upc} maxLength={14} onChange={(e) => setForm({ ...form, upc: e.target.value })} /></label>
             {field("notes", "Notes", true)}
           </div>
         ) : (
@@ -70,30 +77,29 @@ export function PartRecord() {
             <dt>Description</dt><dd>{p.description ?? "—"}</dd>
             <dt>Drawing number</dt><dd className="mono">{p.drawingNumber ?? "—"}</dd>
             <dt>Customer</dt><dd>{p.customer ?? "—"}</dd>
+            <dt>UPC</dt><dd className="mono">{p.upc ?? "—"}</dd>
             <dt>Notes</dt><dd className="pre">{p.notes ?? "—"}</dd>
             <dt>Added</dt><dd>{fmtDate(p.createdAt)}{p.createdByName && ` · ${p.createdByName}`}</dd>
             <dt>Last change</dt><dd>{fmtDate(p.updatedAt)}{p.updatedByName && ` · ${p.updatedByName}`}</dd>
           </dl>
         )}
-        <div className="section-label inset">Linked drawing</div>
-        <div className="linked-box">
-          {p.drawing ? (
-            <>
-              <Link to={`/engineering/drawings/${p.drawing.id}`} className={`dchip big t-${statusTone(p.drawing.status)}`}>{p.drawing.drawingNumber}{p.drawing.revision ? <i>Rev {p.drawing.revision}</i> : null}</Link>
-              <div className="muted">{p.drawing.title} · {p.drawing.status} · linked {fmtDate(p.drawing.linkedAt)}{p.drawing.linkedByName && ` by ${p.drawing.linkedByName}`}{p.drawing.method === "drawing-number" ? " with Link drawings" : " by hand"}</div>
-              <div className="panel-acts no-print">
-                {p.drawing.revisionId && <a className="btn" href={`/api/eng/drawings/revisions/${p.drawing.revisionId}/file`}>Download {p.drawing.fileName}</a>}
-                {can("parts.link") && <button className="btn" onClick={() => setPicking(true)}>Change link</button>}
-                {can("parts.link") && <button className="btn ghost" onClick={() => act(() => api(`/api/eng/parts/${p.id}/link`, { method: "DELETE" }))}>Unlink</button>}
-              </div>
-            </>
-          ) : (
-            <>
-              <span className="nodwg">No drawing linked</span>
-              {can("parts.link") && <button className="btn no-print" onClick={() => setPicking(true)}>Link a drawing</button>}
-            </>
-          )}
-        </div>
+        <div className="section-label inset">{all.length > 1 ? `Linked drawings · ${all.length}` : "Linked drawing"}</div>
+        {all.length > 0 ? all.map((d) => (
+          <div className="linked-box" key={d.id}>
+            <Link to={`/engineering/drawings/${d.id}`} className={`dchip big t-${statusTone(d.status)}`}>{d.drawingNumber}{d.revision ? <i>Rev {d.revision}</i> : null}</Link>
+            <div className="muted">{d.title}{d.status && ` · ${d.status}`} · linked {fmtDate(d.linkedAt)}{d.linkedByName && ` by ${d.linkedByName}`}{d.method === "drawing-number" ? " with Link drawings" : d.method === "import" ? " in the source data (carried over by the import)" : " by hand"}</div>
+            <div className="panel-acts no-print">
+              {d.revisionId && <a className="btn" href={`/api/eng/drawings/revisions/${d.revisionId}/file`}>Download {d.fileName}</a>}
+              {can("parts.link") && all.length === 1 && <button className="btn" onClick={() => setPicking(true)}>Change link</button>}
+              {can("parts.link") && <button className="btn ghost" onClick={() => act(() => api(`/api/eng/parts/${p.id}/link?drawingId=${d.id}`, { method: "DELETE" }))}>Unlink</button>}
+            </div>
+          </div>
+        )) : (
+          <div className="linked-box">
+            <span className="nodwg">No drawing linked</span>
+            {can("parts.link") && <button className="btn no-print" onClick={() => setPicking(true)}>Link a drawing</button>}
+          </div>
+        )}
       </article>
       {picking && <PickDrawing partNumber={p.partNumber} onClose={() => setPicking(false)}
         onPick={async (d) => { await act(() => api(`/api/eng/parts/${p.id}/link`, { method: "PUT", body: { drawingId: d.id } })); setPicking(false); }} />}

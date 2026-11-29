@@ -2,12 +2,15 @@ export type Line = { id: string; name: string; description: string | null; isHid
 export type DrawingChip = { id: string; drawingNumber: string; title: string | null; revision: string | null; status: string | null };
 export type PartRow = {
   id: string; productLineId: string; partNumber: string; description: string | null; drawingNumber: string | null; customer: string | null; notes: string | null;
+  upc?: string | null; drawings?: number;
   updatedAt: string; updatedByName: string | null; drawing: DrawingChip | null;
 };
 export type PartList = { counts: { all: number; noDrawing: number; linked: number; recent: number }; rows: PartRow[] };
-export type PartDetail = Omit<PartRow, "drawing"> & {
+export type LinkedDrawing = DrawingChip & { revisionId: string | null; fileName: string | null; linkedAt: string; linkedByName: string | null; method: string };
+export type PartDetail = Omit<PartRow, "drawing" | "drawings"> & {
   lineName: string; createdAt: string; createdByName: string | null;
-  drawing: (DrawingChip & { revisionId: string | null; fileName: string | null; linkedAt: string; linkedByName: string | null; method: string }) | null;
+  drawing: LinkedDrawing | null;
+  drawings?: LinkedDrawing[];
 };
 export type DrawingRow = {
   folderId?: string | null; folderName?: string | null;
@@ -52,3 +55,4 @@ export const statusTone = (s: string | null | undefined) =>
   s === "Released" ? "ok" : s === "Superseded" ? "off" : s === "In review" ? "review" : s === "Archived" ? "off" : "draft";
 
 export type DrawingFolder = { id: string; name: string; drawings: number };
+export type CustomerRec = { id: string; name: string; isHidden: boolean; sortOrder: number; parts: number };
