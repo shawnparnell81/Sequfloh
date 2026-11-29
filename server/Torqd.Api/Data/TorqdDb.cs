@@ -37,6 +37,11 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<FormTemplate> FormTemplates => Set<FormTemplate>();
     public DbSet<FormAssignment> FormAssignments => Set<FormAssignment>();
     public DbSet<FilledForm> FilledForms => Set<FilledForm>();
+    public DbSet<Forms.Built.FormDesign> FormDesigns => Set<Forms.Built.FormDesign>();
+    public DbSet<Forms.Built.FormDesignVersion> FormDesignVersions => Set<Forms.Built.FormDesignVersion>();
+    public DbSet<Forms.Built.FormEntry> FormEntries => Set<Forms.Built.FormEntry>();
+    public DbSet<Forms.Built.FormEntrySignature> FormEntrySignatures => Set<Forms.Built.FormEntrySignature>();
+    public DbSet<Forms.Built.FormEntryEvent> FormEntryEvents => Set<Forms.Built.FormEntryEvent>();
     public DbSet<FileVersion> FileVersions => Set<FileVersion>();
     public DbSet<ProductLine> ProductLines => Set<ProductLine>();
     public DbSet<Part> Parts => Set<Part>();
@@ -422,6 +427,67 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.FileId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Forms.Built.FormDesign>(e =>
+        {
+            e.ToTable("form_designs");
+            e.Property(x => x.DocumentId).HasMaxLength(40);
+            e.Property(x => x.Title).HasMaxLength(255);
+            e.Property(x => x.TitleKey).HasMaxLength(255);
+            e.Property(x => x.Category).HasMaxLength(120);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.LibraryKey).HasMaxLength(80);
+            e.Property(x => x.RecordPrefix).HasMaxLength(20);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.Rev).HasMaxLength(10);
+            e.HasIndex(x => x.TitleKey).IsUnique();
+            e.HasIndex(x => x.DocumentId).IsUnique();
+        });
+        b.Entity<Forms.Built.FormDesignVersion>(e =>
+        {
+            e.ToTable("form_design_versions");
+            e.Property(x => x.DocumentId).HasMaxLength(40);
+            e.Property(x => x.Rev).HasMaxLength(10);
+            e.Property(x => x.Title).HasMaxLength(255);
+            e.Property(x => x.ChangeDescription).HasMaxLength(1000);
+            e.HasIndex(x => new { x.DesignId, x.Number }).IsUnique();
+            e.HasOne<Forms.Built.FormDesign>().WithMany().HasForeignKey(x => x.DesignId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Forms.Built.FormEntry>(e =>
+        {
+            e.ToTable("form_entries");
+            e.Property(x => x.RecordNo).HasMaxLength(60);
+            e.Property(x => x.RecordPrefix).HasMaxLength(40);
+            e.Property(x => x.Reference).HasMaxLength(200);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.HasIndex(x => x.RecordNo).IsUnique();
+            e.HasIndex(x => new { x.RecordPrefix, x.Year, x.Seq }).IsUnique();
+            e.HasIndex(x => x.DesignId);
+            e.HasIndex(x => x.WorkOrderId);
+            e.HasOne<Forms.Built.FormDesign>().WithMany().HasForeignKey(x => x.DesignId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Forms.Built.FormDesignVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<Forms.Built.FormEntrySignature>(e =>
+        {
+            e.ToTable("form_entry_signatures");
+            e.Property(x => x.BlockKey).HasMaxLength(60);
+            e.Property(x => x.Label).HasMaxLength(120);
+            e.Property(x => x.Meaning).HasMaxLength(300);
+            e.Property(x => x.SignedByName).HasMaxLength(120);
+            e.HasIndex(x => new { x.EntryId, x.BlockKey }).IsUnique();
+            e.HasOne<Forms.Built.FormEntry>().WithMany().HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Forms.Built.FormEntryEvent>(e =>
+        {
+            e.ToTable("form_entry_events");
+            e.Property(x => x.UserName).HasMaxLength(120);
+            e.Property(x => x.Action).HasMaxLength(60);
+            e.Property(x => x.Detail).HasMaxLength(600);
+            e.HasIndex(x => new { x.EntryId, x.At });
+            e.HasOne<Forms.Built.FormEntry>().WithMany().HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         b.Entity<ProductLine>(e =>
