@@ -1,5 +1,6 @@
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** data: the response body, for refusals that explain themselves (such as the reason for each tab of an import). */
+  constructor(public status: number, message: string, public data?: unknown) {
     super(message);
   }
 }
@@ -32,7 +33,7 @@ export async function upload<T = unknown>(path: string, form: FormData): Promise
   const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "X-Torqd": "1" }, body: form });
   const text = await res.text();
   const data = text ? JSON.parse(text) : undefined;
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Upload failed (${res.status}).`);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? `Upload failed (${res.status}).`, data);
   return data as T;
 }
 

@@ -363,4 +363,28 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         // Importing again adds nothing: parts already in the Part Master are left as they are.
         Assert.Equal(0, (await Send(true, true)).GetProperty("added").GetInt32());
     }
+
+    [Fact]
+    public async Task A_workbook_with_no_usable_tab_is_refused_with_the_reason_for_each_tab()
+    {
+        var c = await app.SetupAdminAsync();
+        using var wb = new XLWorkbook();
+        var t1 = wb.AddWorksheet("Test Shocks"); t1.Cell(1, 1).Value = "Name"; t1.Cell(2, 1).Value = "TEST-1";
+        var ms = new MemoryStream(); wb.SaveAs(ms);
+        foreach (var addLines in new[] { false, true })
+        {
+            var form = new MultipartFormDataContent
+            {
+                { new ByteArrayContent(ms.ToArray()), "file", "Test Parts.xlsx" }, { new StringContent("true"), "allTabs" },
+                { new StringContent(addLines ? "true" : "false"), "addLines" }, { new StringContent("false"), "confirm" },
+            };
+            var r = await c.PostAsync("/api/eng/parts/import", form);
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+            var j = await Json(r);
+            Assert.Contains("No tab could be imported", j.GetProperty("error").GetString());
+            var tab = j.GetProperty("tabs")[0];
+            Assert.Equal("Test Shocks", tab.GetProperty("tab").GetString());
+            Assert.Contains(addLines ? "No Part number column" : "No product line is named", tab.GetProperty("skipped").GetString());
+        }
+    }
 }

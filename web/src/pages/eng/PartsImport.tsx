@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { upload } from "../../lib/api";
+import { ApiError, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { Modal } from "../../components/Modal";
 
@@ -32,7 +32,12 @@ export function PartsImport({ file, lineId, lineName, onClose, onSaved }: { file
       const r = await upload<Result>("/api/eng/parts/import", form);
       setRes(r);
       if (confirm) onSaved();
-    } catch (e) { setRes(null); setError((e as Error).message); }
+    } catch (e) {
+      // a refused workbook still lists why each tab couldn't be used
+      const tabs = (e instanceof ApiError ? (e.data as { tabs?: Tab[] } | undefined)?.tabs : undefined);
+      setRes(tabs?.length ? { saved: false, added: 0, headers: null, missing: null, unused: null, allTabs: true, tabs, newLines: [], rows: [] } : null);
+      setError((e as Error).message);
+    }
     setBusy(false);
   };
   useEffect(() => { send(false); }, [allTabs, addLines]);

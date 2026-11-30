@@ -306,7 +306,7 @@ public static class EngineeringEndpoints
                 var missing = PartsImport.Fields.Where(f => !f.Key.StartsWith("n:") && !cols.ContainsKey(f.Key)).Select(f => f.Label).ToList();
                 var unused = PartsImport.Unused(table, headerRow, cols);
                 if (!allTabs && headerRow < 0) return Validate.Problem("No Part number column was found in the first 10 rows.");
-                if (headerRow < 0) { tabs.Add(new { tab = sheet.Name, line = lineName, isNew, skipped = "No Part number column was found in the first 10 rows." }); if (isNew) newLines.Remove(PartsImport.LineKey(sheet.Name)); continue; }
+                if (headerRow < 0) { tabs.Add(new { tab = sheet.Name, line = lineName, isNew, skipped = "No Part number column was found in the first 10 rows. Name the column Part Number (or Part #, Part No, P/N or PN)." }); if (isNew) newLines.Remove(PartsImport.LineKey(sheet.Name)); continue; }
                 firstHeaders ??= headers; firstMissing ??= missing; firstUnused ??= unused;
                 string Cell(List<string> r, string key) => cols.TryGetValue(key, out var c) && c < r.Count ? r[c].Trim() : "";
                 int add = 0, skip = 0, bad = 0;
@@ -337,7 +337,9 @@ public static class EngineeringEndpoints
                 }
                 tabs.Add(new { tab = sheet.Name, line = lineName, isNew, skipped = (string?)null, add, skip, invalid = bad, headers, missing, unused });
             }
-            if (allTabs && firstHeaders is null) return Validate.Problem(tabs.Count == 0 ? "No tab of the workbook has rows." : "No tab could be imported. See the reasons listed.", 400);
+            // the reason for each tab goes with the refusal, so the screen can list them
+            if (allTabs && firstHeaders is null)
+                return Results.Json(new { error = tabs.Count == 0 ? "No tab of the workbook has rows." : "No tab could be imported. See the reasons listed.", allTabs, tabs }, statusCode: 400);
             // a new line that ends up with no parts to add is not made
             var usedLines = toAdd.Select(p => p.ProductLineId).ToHashSet();
             var linesToAdd = newLines.Values.Where(l => usedLines.Contains(l.Id)).ToList();
