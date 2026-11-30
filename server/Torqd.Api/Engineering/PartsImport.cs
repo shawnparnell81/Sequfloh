@@ -111,6 +111,7 @@ public static class PartsImport
         ("drawingNumber", "Drawing number", ["drawing number", "drawing no", "drawing #", "drawing#", "drawing num", "dwg number", "dwg no", "dwg #", "dwg#", "drawing", "dwg"]),
         ("upc", "UPC", ["upc", "upc code", "upc / barcode", "upc barcode", "barcode", "bar code", "ean", "gtin", "upc-a", "ean-13"]),
         ("customer", "Customer", ["customer", "customer name"]),
+        ("brand", "Brand", ["brand", "brand name", "brands"]),
         ("notes", "Notes", ["notes", "note", "comments", "comment"]),
         .. PartNumbers.All.Select(a => ("n:" + a.Key, a.Label, a.Words)),
     ];

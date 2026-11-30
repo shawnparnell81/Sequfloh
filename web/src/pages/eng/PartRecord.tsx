@@ -3,14 +3,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import type { AssemblyValues, CustomerRec, Line, LinkedDrawing, PartDetail } from "../../lib/eng";
+import type { AssemblyValues, BrandRec, CustomerRec, Line, LinkedDrawing, PartDetail } from "../../lib/eng";
 import { assemblyFields, statusTone } from "../../lib/eng";
 import { RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { PickDrawing } from "./LinkDialogs";
 
-type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customerIds: string[]; upc: string; notes: string; numbers: Record<string, string> };
+type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customerIds: string[]; brandIds: string[]; upc: string; notes: string; numbers: Record<string, string> };
 
 export function PartRecord() {
   const { id } = useParams();
@@ -19,6 +19,7 @@ export function PartRecord() {
   const [p, setP] = useState<PartDetail | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [customers, setCustomers] = useState<CustomerRec[]>([]);
+  const [brands, setBrands] = useState<BrandRec[]>([]);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
@@ -31,13 +32,14 @@ export function PartRecord() {
   useEffect(() => {
     load(); api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined);
     api<CustomerRec[]>("/api/eng/customers").then(setCustomers).catch(() => undefined);
+    api<BrandRec[]>("/api/eng/brands").then(setBrands).catch(() => undefined);
   }, [load]);
 
   if (!p) return <EngFrame title="Part Master">{error && <div className="error">{error}</div>}</EngFrame>;
   const all: LinkedDrawing[] = p.drawings ?? (p.drawing ? [p.drawing] : []);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
   const startEdit = () => {
-    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customerIds: (p.customers ?? []).map((c) => c.id), upc: p.upc ?? "", notes: p.notes ?? "", numbers: Object.fromEntries((p.numberFields ?? []).map((d) => [d.key, p.numbers?.find((n) => n.key === d.key)?.value ?? ""])) });
+    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customerIds: (p.customers ?? []).map((c) => c.id), brandIds: (p.brands ?? []).map((b) => b.id), upc: p.upc ?? "", notes: p.notes ?? "", numbers: Object.fromEntries((p.numberFields ?? []).map((d) => [d.key, p.numbers?.find((n) => n.key === d.key)?.value ?? ""])) });
     setEditing(true);
   };
   const save = async () => {
@@ -45,7 +47,7 @@ export function PartRecord() {
     await act(async () => { await api(`/api/eng/parts/${p.id}`, { method: "PUT", body: form }); setEditing(false); });
     setSaving(false);
   };
-  const field = (k: Exclude<keyof Form, "numbers" | "customerIds">, label: string, area = false) => (
+  const field = (k: Exclude<keyof Form, "numbers" | "customerIds" | "brandIds">, label: string, area = false) => (
     <label>{label}{area
       ? <textarea value={form![k]} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} rows={3} />
       : <input value={form![k]} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} />}</label>
@@ -75,6 +77,13 @@ export function PartRecord() {
               ))}
               {customers.length === 0 && <span className="muted">No customers on the list yet.</span>}
             </fieldset>
+            <fieldset className="checks"><legend>Brands <small>a part can be under more than one; Admin keeps the list</small></legend>
+              {brands.filter((b) => !b.isHidden || form.brandIds.includes(b.id)).map((b) => (
+                <label key={b.id} className="check"><input type="checkbox" checked={form.brandIds.includes(b.id)}
+                  onChange={(e) => setForm({ ...form, brandIds: e.target.checked ? [...form.brandIds, b.id] : form.brandIds.filter((x) => x !== b.id) })} />{b.name}</label>
+              ))}
+              {brands.length === 0 && <span className="muted">No brands on the list yet.</span>}
+            </fieldset>
             <label>UPC <small>as the company has it</small><input className="mono" value={form.upc} maxLength={14} onChange={(e) => setForm({ ...form, upc: e.target.value })} /></label>
             {p.numberFields?.map((d) => (
               <label key={d.key}>{d.label}<input className="mono" value={form.numbers[d.key] ?? ""} maxLength={d.max} onChange={(e) => setForm({ ...form, numbers: { ...form.numbers, [d.key]: e.target.value } })} /></label>
@@ -86,6 +95,7 @@ export function PartRecord() {
             <dt>Description</dt><dd>{p.description ?? "—"}</dd>
             <dt>Drawing number</dt><dd className="mono">{p.drawingNumber ?? "—"}</dd>
             <dt>Customers</dt><dd>{p.customers?.length ? p.customers.map((c) => c.name).join(", ") : p.customer ?? "—"}</dd>
+            <dt>Brands</dt><dd>{p.brands?.length ? p.brands.map((b) => b.name).join(", ") : "—"}</dd>
             <dt>UPC</dt><dd className="mono">{p.upc ?? "—"}</dd>
             {p.numbers?.map((n) => <Fragment key={n.key}><dt>{n.label}</dt><dd className="mono">{n.value}</dd></Fragment>)}
             <dt>Notes</dt><dd className="pre">{p.notes ?? "—"}</dd>

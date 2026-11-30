@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import type { CustomerRec, DrawingRow, Line, PartList, PartRow } from "../../lib/eng";
+import type { BrandRec, CustomerRec, DrawingRow, Line, PartList, PartRow } from "../../lib/eng";
 import { statusTone } from "../../lib/eng";
 import { PrintButton, RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
@@ -26,6 +26,8 @@ export function PartMaster() {
   const [q, setQ] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [customers, setCustomers] = useState<CustomerRec[]>([]);
+  const [brandId, setBrandId] = useState("");
+  const [brands, setBrands] = useState<BrandRec[]>([]);
   const [data, setData] = useState<PartList | null>(null);
   const [error, setError] = useState("");
   const [editId, setEditId] = useState<string | null>(null); // a part id, or "new"
@@ -49,14 +51,16 @@ export function PartMaster() {
   }).catch((e) => setError(e.message)), []);
   const load = useCallback(() => {
     if (!lineId) { setData(null); return Promise.resolve(); }
-    return api<PartList>(`/api/eng/parts?lineId=${lineId}&filter=${filter}&q=${encodeURIComponent(q)}${customerId ? `&customerId=${customerId}` : ""}`).then(setData).catch((e) => setError(e.message));
-  }, [lineId, filter, q, customerId]);
+    return api<PartList>(`/api/eng/parts?lineId=${lineId}&filter=${filter}&q=${encodeURIComponent(q)}${customerId ? `&customerId=${customerId}` : ""}${brandId ? `&brandId=${brandId}` : ""}`).then(setData).catch((e) => setError(e.message));
+  }, [lineId, filter, q, customerId, brandId]);
   useEffect(() => { loadLines(); }, [loadLines]);
   const loadCustomers = useCallback(() => api<CustomerRec[]>("/api/eng/customers").then(setCustomers).catch(() => undefined), []);
   useEffect(() => { loadCustomers(); }, [loadCustomers]);
+  const loadBrands = useCallback(() => api<BrandRec[]>("/api/eng/brands").then(setBrands).catch(() => undefined), []);
+  useEffect(() => { loadBrands(); }, [loadBrands]);
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
   useEffect(() => { if (lineId) localStorage.setItem("torqd.pm.line", lineId); setSelected(null); setEditId(null); }, [lineId]);
-  const refresh = async () => { await Promise.all([load(), loadLines(), loadCustomers()]); };
+  const refresh = async () => { await Promise.all([load(), loadLines(), loadCustomers(), loadBrands()]); };
 
   const line = lines?.find((l) => l.id === lineId);
   const sel = data?.rows.find((r) => r.id === selected) ?? null;
@@ -139,6 +143,10 @@ export function PartMaster() {
               <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Customer">
                 <option value="">All customers</option>
                 {customers.filter((c) => !c.isHidden || c.id === customerId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <select value={brandId} onChange={(e) => setBrandId(e.target.value)} aria-label="Brand">
+                <option value="">All brands</option>
+                {brands.filter((b) => !b.isHidden || b.id === brandId).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
               <div className="chips-filter">
                 {FILTERS.map(([k, label]) => (
@@ -233,6 +241,7 @@ export function PartMaster() {
               <dl className="props tight">
                 <dt>Drawing number</dt><dd className="mono">{sel.drawingNumber ?? "—"}</dd>
                 <dt>Customer</dt><dd>{sel.customer ?? "—"}</dd>
+                <dt>Brands</dt><dd>{sel.brands?.length ? sel.brands.join(", ") : "—"}</dd>
                 <dt>UPC</dt><dd className="mono">{sel.upc ?? "—"}</dd>
                 {(sel.drawings ?? 0) > 1 && <><dt>Drawings</dt><dd>{sel.drawings} linked · open the full record to see them all</dd></>}
                 <dt>Last change</dt><dd>{fmtDate(sel.updatedAt)}{sel.updatedByName && ` · ${sel.updatedByName}`}</dd>
@@ -255,7 +264,7 @@ export function PartMaster() {
       )}
       {linking && line && <LinkByNumber title={`Link drawings · ${line.name}`} scope={{ productLineId: line.id }} onClose={() => setLinking(false)} onSaved={refresh} />}
       {asmFile && line && <AssemblyImport file={asmFile} lineId={line.id} lineName={line.name} onClose={() => setAsmFile(null)} onSaved={refresh} />}
-      {importFile && (line || lines?.length === 0) && <PartsImport file={importFile} lineId={line?.id ?? null} lineName={line?.name ?? null} customers={customers} startCustomerId={customerId} onClose={() => setImportFile(null)} onSaved={refresh} />}
+      {importFile && (line || lines?.length === 0) && <PartsImport file={importFile} lineId={line?.id ?? null} lineName={line?.name ?? null} customers={customers} startCustomerId={customerId} brands={brands} startBrandId={brandId} onClose={() => setImportFile(null)} onSaved={refresh} />}
       {deleteAll !== null && line && (
         <Modal title={`Delete all ${line.parts} parts in ${line.name}?`} onClose={() => setDeleteAll(null)}
           actions={<button className="rb danger solid" disabled={deleteAll !== line.name}

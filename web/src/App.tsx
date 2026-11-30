@@ -30,6 +30,7 @@ import { WoRecord } from "./pages/wo/WoRecord";
 import { Time } from "./pages/time/Time";
 import { WoTypes } from "./pages/admin/WoTypes";
 import { Customers } from "./pages/admin/Customers";
+import { Brands } from "./pages/admin/Brands";
 import { FullBlank, FullDrawing, FullFilled, FullFormStart, FullWi, FullWoFile } from "./pages/view/FullView";
 import { FormsLibrary } from "./pages/forms/FormsLibrary";
 import { FormRecord } from "./pages/forms/FormRecord";
@@ -109,6 +110,7 @@ export function App() {
           {can("chargebacks.view") && <Route path="/reports/chargebacks/:id" element={<ChargebackRecord />} />}
           {(can("wo.types") || can("wo.view")) && <Route path="/admin/wo-types" element={<WoTypes />} />}
           {can("lines.manage") && <Route path="/admin/customers" element={<Customers />} />}
+          {can("lines.manage") && <Route path="/admin/brands" element={<Brands />} />}
           {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
           {can("settings.manage") && <Route path="/admin/switch-over" element={<Switchover />} />}
           {can("forms.view") && <Route path="/forms" element={<FormsLibrary />} />}

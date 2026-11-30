@@ -50,6 +50,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<PartDrawingLink> PartDrawingLinks => Set<PartDrawingLink>();
     public DbSet<PartCustomer> PartCustomers => Set<PartCustomer>();
     public DbSet<Customer> Customers => Set<Customer>();
+    public DbSet<Brand> Brands => Set<Brand>();
+    public DbSet<PartBrand> PartBrands => Set<PartBrand>();
     public DbSet<PartAssembly> PartAssemblies => Set<PartAssembly>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Markup> Markups => Set<Markup>();
@@ -557,6 +559,22 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasIndex(x => x.CustomerId);
             e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<PartBrand>(e =>
+        {
+            e.ToTable("part_brands");
+            e.HasKey(x => new { x.PartId, x.BrandId });
+            e.Property(x => x.AddedByName).HasMaxLength(200);
+            e.HasIndex(x => x.BrandId);
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Brand>().WithMany().HasForeignKey(x => x.BrandId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Brand>(e =>
+        {
+            e.ToTable("brands");
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.NameKey).HasMaxLength(200);
+            e.HasIndex(x => x.NameKey).IsUnique();
         });
         b.Entity<Customer>(e =>
         {

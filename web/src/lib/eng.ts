@@ -3,11 +3,13 @@ export type DrawingChip = { id: string; drawingNumber: string; title: string | n
 export type PartRow = {
   id: string; productLineId: string; partNumber: string; description: string | null; drawingNumber: string | null; customer: string | null; notes: string | null;
   upc?: string | null; drawings?: number;
+  /** The brands the part is under, by name. */
+  brands?: string[];
   updatedAt: string; updatedByName: string | null; drawing: DrawingChip | null;
 };
 export type PartList = { counts: { all: number; noDrawing: number; linked: number; recent: number }; rows: PartRow[] };
 export type LinkedDrawing = DrawingChip & { revisionId: string | null; fileName: string | null; linkedAt: string; linkedByName: string | null; method: string };
-export type PartDetail = Omit<PartRow, "drawing" | "drawings"> & {
+export type PartDetail = Omit<PartRow, "drawing" | "drawings" | "brands"> & {
   lineName: string; createdAt: string; createdByName: string | null;
   drawing: LinkedDrawing | null;
   drawings?: LinkedDrawing[];
@@ -18,6 +20,8 @@ export type PartDetail = Omit<PartRow, "drawing" | "drawings"> & {
   numberFields?: { key: string; label: string; max: number }[];
   /** The customers the part is for, from the customer list. */
   customers?: { id: string; name: string }[];
+  /** The brands the part is under, from the brand list. */
+  brands?: { id: string; name: string }[];
 };
 /** Component and cross part numbers of a CSA assembly, exactly as written. */
 export type AssemblyValues = Record<(typeof assemblyFields)[number][0], string | null>;
@@ -71,4 +75,5 @@ export const statusTone = (s: string | null | undefined) =>
 export type DrawingFolder = { id: string; name: string; drawings: number };
 export type CustomerRec = { id: string; name: string; isHidden: boolean; sortOrder: number; parts: number; numberFields?: string[] };
 /** A part-number field that can be a customer's own number, and the customer it belongs to by default. */
+export type BrandRec = { id: string; name: string; isHidden: boolean; sortOrder: number; parts: number };
 export type CustomerNumberField = { key: string; label: string; customer: string | null };

@@ -534,4 +534,57 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         var full = await Json(await c.GetAsync($"/api/eng/parts/{p.GetProperty("id").GetGuid()}"));
         Assert.Contains(full.GetProperty("numbers").EnumerateArray(), n => n.GetProperty("key").GetString() == "nissanVa" && n.GetProperty("value").GetString() == "TEST-NV1");
     }
+
+    [Fact]
+    public async Task Brands_are_kept_by_Admin_and_tag_parts_by_import_box_column_and_part_record()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test Struts");
+        Assert.Equal(0, (await Json(await c.GetAsync("/api/eng/brands"))).GetArrayLength()); // none made up
+        var r0 = await c.PostAsJsonAsync("/api/eng/brands", new { name = "TEST Brand A", isHidden = false });
+        Assert.Equal(HttpStatusCode.Created, r0.StatusCode);
+        var a = (await Json(r0)).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/eng/brands", new { name = "test brand a", isHidden = false })).StatusCode);
+
+        // an existing part, then a file with the brand box and a Brand column
+        var made = await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-B0", description = (string?)null, drawingNumber = (string?)null, customer = (string?)null, notes = (string?)null });
+        var b0 = (await Json(made)).GetProperty("id").GetGuid();
+        var csv = "Part Number,Brand\nTEST-B0,\nTEST-B1,TEST Brand B\nTEST-B2,n/a\n";
+        async Task<JsonElement> Import(bool confirm)
+        {
+            var form = new MultipartFormDataContent { { new ByteArrayContent(Text(csv)), "file", "Test Brands.csv" }, { new StringContent(line.ToString()), "lineId" }, { new StringContent(a.ToString()), "brandId" }, { new StringContent(confirm ? "true" : "false"), "confirm" } };
+            var r = await c.PostAsync("/api/eng/parts/import", form);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            return await Json(r);
+        }
+        var prev = await Import(false);
+        var rows = prev.GetProperty("rows").EnumerateArray().ToList();
+        Assert.Equal("customer", rows[0].GetProperty("outcome").GetString());
+        Assert.Contains("brand TEST Brand A", rows[0].GetProperty("message").GetString());
+        Assert.Equal(new[] { "TEST Brand A", "TEST Brand B" }, rows[1].GetProperty("brands").EnumerateArray().Select(x => x.GetString()!).OrderBy(x => x).ToArray());
+        Assert.Equal(new[] { "TEST Brand A" }, rows[2].GetProperty("brands").EnumerateArray().Select(x => x.GetString()!).ToArray());
+        Assert.Equal("TEST Brand B", prev.GetProperty("newBrands").EnumerateArray().Single().GetString());
+        Assert.Equal(1, (await Json(await c.GetAsync("/api/eng/brands"))).GetArrayLength()); // the preview adds nothing
+
+        var saved = await Import(true);
+        Assert.Equal(2, saved.GetProperty("added").GetInt32());
+        var brands = await Json(await c.GetAsync("/api/eng/brands"));
+        Assert.Equal(2, brands.GetArrayLength());
+        Assert.Equal(3, brands.EnumerateArray().First(x => x.GetProperty("id").GetGuid() == a).GetProperty("parts").GetInt32());
+        var list = await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&brandId={a}"));
+        Assert.Equal(3, list.GetProperty("counts").GetProperty("all").GetInt32());
+        var bB = brands.EnumerateArray().First(x => x.GetProperty("name").GetString() == "TEST Brand B").GetProperty("id").GetGuid();
+        Assert.Equal("TEST-B1", (await Json(await c.GetAsync($"/api/eng/parts?brandId={bB}"))).GetProperty("rows").EnumerateArray().Single().GetProperty("partNumber").GetString());
+        // a second run adds nothing more
+        Assert.Equal(0, (await Import(false)).GetProperty("brandTags").GetArrayLength());
+
+        // the part record edits brands
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/eng/parts/{b0}", new { productLineId = line, partNumber = "TEST-B0", brandIds = new[] { bB } })).StatusCode);
+        var full = await Json(await c.GetAsync($"/api/eng/parts/{b0}"));
+        Assert.Equal("TEST Brand B", full.GetProperty("brands").EnumerateArray().Single().GetProperty("name").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/eng/parts/{b0}", new { productLineId = line, partNumber = "TEST-B0", brandIds = new[] { Guid.NewGuid() } })).StatusCode);
+        // removing a brand from the list leaves the parts
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/eng/brands/{bB}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/eng/parts/{b0}")).StatusCode);
+    }
 }

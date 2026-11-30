@@ -19,6 +19,7 @@ export const adminPages = [
   { path: "/admin/audit", label: "Audit trail", perms: ["audit.manage"] },
   { path: "/engineering/lines", label: "Product lines", perms: ["lines.manage"] },
   { path: "/admin/customers", label: "Customers", perms: ["lines.manage"] },
+  { path: "/admin/brands", label: "Brands", perms: ["lines.manage"] },
   { path: "/admin/wo-types", label: "Work order types", perms: ["wo.types"] },
   { path: "/forms/assign", label: "Form assignments", perms: ["forms.assign"] },
   { path: "/admin/sign-in", label: "Sign-in", perms: ["admin.signin"] },

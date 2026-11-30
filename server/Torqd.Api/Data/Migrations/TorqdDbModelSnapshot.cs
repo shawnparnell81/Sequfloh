@@ -100,6 +100,42 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("audit_entries", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.Brand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameKey")
+                        .IsUnique();
+
+                    b.ToTable("brands", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.ChargebackCost", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1214,6 +1250,28 @@ namespace Torqd.Api.Data.Migrations
                     b.HasKey("PartId");
 
                     b.ToTable("part_assemblies", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.PartBrand", b =>
+                {
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("BrandId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AddedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("PartId", "BrandId");
+
+                    b.HasIndex("BrandId");
+
+                    b.ToTable("part_brands", (string)null);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.PartCustomer", b =>
@@ -2976,6 +3034,21 @@ namespace Torqd.Api.Data.Migrations
                     b.HasOne("Torqd.Api.Domain.Part", null)
                         .WithOne()
                         .HasForeignKey("Torqd.Api.Domain.PartAssembly", "PartId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.PartBrand", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.Brand", null)
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torqd.Api.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("PartId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
