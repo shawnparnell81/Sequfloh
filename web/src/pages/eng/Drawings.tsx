@@ -102,11 +102,11 @@ export function Drawings() {
           </table>
         )}
         {rows && rows.length === 0 && (
-          <div className="drop-empty"><b>{q || lineId ? "No drawings match" : "No drawings yet"}</b>
+          <div className="drop-empty"><b>{q || lineId || folderId ? "No drawings match" : "No drawings yet"}</b>
             {can("drawings.add") && !q && <span>Drop drawing files or a whole folder here. You confirm each drawing number and revision before anything is saved.</span>}</div>
         )}
       </div>
-      {picked && <DrawingImport items={picked} lines={lines} onClose={() => setPicked(null)} onSaved={load} />}
+      {picked && <DrawingImport items={picked} lines={lines} folders={folders} startLineId={lineId} startFolderId={folderId === "none" ? "" : folderId} onClose={() => setPicked(null)} onSaved={reload} />}
       {linking && <LinkByNumber title="Link parts to drawings" scope={{}} onClose={() => setLinking(false)} onSaved={load} />}
       {moving && <MoveToFolder ids={[...sel]} folders={folders} onClose={() => setMoving(false)} onSaved={() => { setMoving(false); setSel(new Set()); reload(); }} />}
       {managing && <ManageFolders folders={folders} onClose={() => setManaging(false)} onChanged={reload} />}
@@ -119,9 +119,11 @@ type Row = { item: Picked; number: string; revision: string; include: boolean };
 type Result = { fileName: string; number: string; outcome: string; message: string | null };
 
 /** The person confirms every drawing number and revision. The file name is kept exactly; revisions are never read from it. */
-function DrawingImport({ items, lines, onClose, onSaved }: { items: Picked[]; lines: Line[]; onClose: () => void; onSaved: () => void }) {
+/** The product line and folder start as the ones the Drawings list is showing, so a folder's drawings go into that folder. */
+function DrawingImport({ items, lines, folders, startLineId, startFolderId, onClose, onSaved }: { items: Picked[]; lines: Line[]; folders: DrawingFolder[]; startLineId: string; startFolderId: string; onClose: () => void; onSaved: () => void }) {
   const [rows, setRows] = useState<Row[]>(() => items.map((item) => ({ item, number: numberFromFileName(item.file.name), revision: "", include: true })));
-  const [lineId, setLineId] = useState("");
+  const [lineId, setLineId] = useState(startLineId);
+  const [folderId, setFolderId] = useState(startFolderId);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -139,6 +141,7 @@ function DrawingImport({ items, lines, onClose, onSaved }: { items: Picked[]; li
         const form = new FormData();
         form.append("status", status);
         if (lineId) form.append("lineId", lineId);
+        if (folderId) form.append("folderId", folderId);
         let bytes = 0, n = 0;
         for (; i < chosen.length && n < 25 && (n === 0 || bytes + chosen[i].item.file.size <= 40 * 1024 * 1024); i++, n++) {
           const r = chosen[i];
@@ -174,6 +177,7 @@ function DrawingImport({ items, lines, onClose, onSaved }: { items: Picked[]; li
       <div className="fields row">
         <label>Status of these drawings<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Pick one…</option>{REV_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label>Product line <small>optional</small><select value={lineId} onChange={(e) => setLineId(e.target.value)}><option value="">None</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+        <label>Folder <small>optional</small><select value={folderId} onChange={(e) => setFolderId(e.target.value)}><option value="">Not in a folder</option>{folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
       </div>
       <div className="sheet-scroll short">
         <table className="sheet edit">

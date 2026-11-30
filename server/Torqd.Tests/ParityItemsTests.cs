@@ -64,6 +64,28 @@ public class ParityItemsTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Drawings_imported_into_a_folder_are_in_that_folder_and_counted_there()
+    {
+        var admin = await app.SetupAdminAsync();
+        var line = (await Json(await admin.PostAsJsonAsync("/api/eng/lines", new { name = "Test Shocks", isHidden = false }))).GetProperty("id").GetGuid();
+        var folder = (await Json(await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "Test Folder" }))).GetProperty("id").GetGuid();
+        var form = new MultipartFormDataContent { { new StringContent("Released"), "status" }, { new StringContent(line.ToString()), "lineId" }, { new StringContent(folder.ToString()), "folderId" } };
+        foreach (var n in new[] { "TEST-F1", "TEST-F2" }) { form.Add(new ByteArrayContent(Text(n)), "files", $"Test {n}.pdf"); form.Add(new StringContent(n), "numbers"); form.Add(new StringContent(""), "revisions"); }
+        Assert.Equal(2, (await Json(await admin.PostAsync("/api/eng/drawings/import", form))).GetProperty("added").GetInt32());
+        await Drawings(admin, line, "TEST-F3"); // no folder picked: not in a folder
+
+        Assert.Equal(2, (await Json(await admin.GetAsync($"/api/eng/drawings?folderId={folder}&lineId={line}"))).GetArrayLength());
+        Assert.Equal("TEST-F3", (await Json(await admin.GetAsync("/api/eng/drawings?unfiled=true"))).EnumerateArray().Single().GetProperty("drawingNumber").GetString());
+        Assert.Equal(2, (await Json(await admin.GetAsync("/api/eng/drawings/folders"))).EnumerateArray().Single().GetProperty("drawings").GetInt32());
+        var d = await Json(await admin.GetAsync($"/api/eng/drawings/{(await Json(await admin.GetAsync($"/api/eng/drawings?folderId={folder}")))[0].GetProperty("id").GetGuid()}"));
+        Assert.Equal("", d.GetProperty("revisions")[0].GetProperty("revision").GetString()); // revision left as typed (blank)
+        Assert.StartsWith("Test TEST-F", d.GetProperty("revisions")[0].GetProperty("fileName").GetString()); // file name kept
+
+        var bad = new MultipartFormDataContent { { new StringContent("Released"), "status" }, { new StringContent(Guid.NewGuid().ToString()), "folderId" }, { new ByteArrayContent(Text("x")), "files", "Test X.pdf" }, { new StringContent("TEST-X"), "numbers" } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync("/api/eng/drawings/import", bad)).StatusCode);
+    }
+
+    [Fact]
     public async Task Drawings_move_to_folders_and_delete_all_needs_its_permission_and_the_exact_count()
     {
         var admin = await app.SetupAdminAsync();

@@ -89,6 +89,10 @@ public static class DrawingEndpoints
             if (!RevisionStatus.All.Contains(status)) return Validate.Problem("Pick the status these drawings are in: Draft, Released or Superseded.");
             Guid? lineId = Guid.TryParse(form["lineId"], out var lid) ? lid : null;
             if (lineId is { } l0 && !await db.ProductLines.AnyAsync(l => l.Id == l0, ct)) return Validate.Problem("That product line doesn't exist.");
+            // the drawing folder picked for this import; left out, the drawings are not in a folder
+            Guid? folderId = Guid.TryParse(form["folderId"], out var fid0) ? fid0 : null;
+            var folderName = folderId is { } f0 ? await db.DrawingFolders.Where(x => x.Id == f0).Select(x => x.Name).FirstOrDefaultAsync(ct) : null;
+            if (folderId is not null && folderName is null) return Validate.Problem("That drawing folder doesn't exist. Pick another folder, or none.");
             var numbers = form["numbers"]; var revisions = form["revisions"];
             var me = (await current.GetAsync())?.DisplayName;
             var keys = (await db.Drawings.Select(d => d.NumberKey).ToListAsync(ct)).ToHashSet();
@@ -106,14 +110,14 @@ public static class DrawingEndpoints
                 var key = DrawingKeys.Key(number);
                 if (!keys.Add(key)) { results.Add(new { fileName = name, number, outcome = "conflict", message = "A drawing with that number already exists. Use Revise on that drawing to add a revision." }); continue; }
                 var (sk, size) = await StoreAsync(store, f, ct);
-                var d = new Drawing { DrawingNumber = number, NumberKey = key, ProductLineId = lineId, CreatedByName = me, UpdatedByName = me };
+                var d = new Drawing { DrawingNumber = number, NumberKey = key, ProductLineId = lineId, FolderId = folderId, CreatedByName = me, UpdatedByName = me };
                 d.Revisions.Add(new DrawingRevision { Seq = 1, Revision = rev, Status = status, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, StatusChangedAt = DateTime.UtcNow, StatusChangedByName = me });
                 db.Drawings.Add(d);
                 await db.SaveChangesAsync(ct);
                 added++;
                 results.Add(new { fileName = name, number, outcome = "created", id = d.Id, message = (string?)null });
             }
-            if (added > 0) await audit.RecordAsync("create", "drawing", "many", $"Imported {added} drawings");
+            if (added > 0) await audit.RecordAsync("create", "drawing", "many", folderName is null ? $"Imported {added} drawings" : $"Imported {added} drawings into folder {folderName}");
             return Results.Ok(new { added, results });
         }).RequireAny(Permissions.DrawingsAdd);
 
