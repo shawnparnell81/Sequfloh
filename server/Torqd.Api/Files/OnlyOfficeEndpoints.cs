@@ -26,7 +26,7 @@ public static class OnlyOfficeEndpoints
 
     public static void MapOnlyOffice(this WebApplication app)
     {
-        app.MapGet("/api/files/{id:guid}/editor", async (Guid id, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt) =>
+        app.MapGet("/api/files/{id:guid}/editor", async (Guid id, string? edit, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt) =>
         {
             var o = opt.Value;
             if (!o.Configured) return Validate.Problem("The document server is not configured yet.", 503);
@@ -49,9 +49,10 @@ public static class OnlyOfficeEndpoints
             }
             else if (f.Scope == FileScope.Form)
             {
-                // A blank form: editing it saves a new version of the blank, so only people who manage blanks can.
+                // A blank form opens read-only, so filling it in can't change the blank; people fill a copy. Editing the blank itself (a new
+                // version of the blank) is only when asked for (edit=blank) by someone who manages blanks.
                 if (!await current.HasAsync(Permissions.FormsView)) return Validate.Problem("You don't have access to this file.", 403);
-                canEdit = free && await current.HasAsync(Permissions.FormsManage);
+                canEdit = free && edit == "blank" && await current.HasAsync(Permissions.FormsManage);
             }
             else if (f.Scope == FileScope.Filled)
             {

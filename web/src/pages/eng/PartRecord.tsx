@@ -138,7 +138,8 @@ export function PartRecord() {
               ))}
               <dt>Last change</dt><dd>{fmtDate(p.assembly.updatedAt)}{p.assembly.updatedByName && ` · ${p.assembly.updatedByName}`}</dd>
             </dl>
-            {can("parts.edit") && <div className="panel-acts no-print inset"><button className="btn" onClick={() => setAsm({ ...p.assembly!.values })}>Edit components</button></div>}
+            {can("parts.edit") && <div className="panel-acts no-print inset"><button className="btn" onClick={() => setAsm({ ...p.assembly!.values })}>Edit components</button>
+              <button className="btn ghost danger-text" onClick={() => { if (window.confirm(`Remove all assembly components from ${p.partNumber}? The part itself stays.`)) act(() => api(`/api/eng/parts/${p.id}/assembly`, { method: "PUT", body: { values: Object.fromEntries(assemblyFields.map(([k]) => [k, null])) } })); }}>Remove components</button></div>}
           </>
         ) : (
           <div className="linked-box">

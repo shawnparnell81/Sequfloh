@@ -294,6 +294,45 @@ public class FilesTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_blank_form_opens_read_only_in_the_editor_and_filling_edits_a_copy()
+    {
+        const string secret = "test-secret-not-real-0123456789";
+        using var configured = app.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("DocumentServer:Url", "https://docs.example.test");
+            b.UseSetting("DocumentServer:JwtSecret", secret);
+            b.UseSetting("DocumentServer:AppUrl", "https://app.example.test");
+        });
+        var c = configured.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Torqd", "1");
+        await c.PostAsJsonAsync("/api/setup", new { displayName = "Test Admin", email = "test.admin@example.test", password = "test-password-1", roleName = "Test Admin Role" });
+        foreach (var name in new[] { "Test Blank.docx", "Test Blank.xlsx", "Test Blank.pdf" })
+        {
+            var up = new MultipartFormDataContent { { new ByteArrayContent(Text("blank-v1")), "file", name }, { new StringContent($"Test {name}"), "title" }, { new StringContent("general"), "kind" } };
+            var made = await c.PostAsync("/api/forms", up);
+            Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+            var t = (await Json(made)).GetProperty("id").GetGuid();
+            var blankFile = (await Json(await c.GetAsync($"/api/forms/{t}"))).GetProperty("template").GetProperty("fileId").GetGuid();
+            string Mode(JsonElement e) => e.GetProperty("config").GetProperty("editorConfig").GetProperty("mode").GetString()!;
+            // opening the blank never edits it; only the deliberate Edit the blank does
+            Assert.Equal("view", Mode(await Json(await c.GetAsync($"/api/files/{blankFile}/editor"))));
+            Assert.Equal("edit", Mode(await Json(await c.GetAsync($"/api/files/{blankFile}/editor?edit=blank"))));
+            // filling makes a copy that opens for editing; saving it leaves the blank as it was
+            var fill = await Json(await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { }));
+            var copyFile = fill.GetProperty("fileId").GetGuid();
+            Assert.NotEqual(blankFile, copyFile);
+            Assert.Equal("edit", Mode(await Json(await c.GetAsync($"/api/files/{copyFile}/editor"))));
+            var filled = fill.GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/forms/filled/{filled}/version", new MultipartFormDataContent { { new ByteArrayContent(Text("filled-1")), "file", name } })).StatusCode);
+            Assert.Equal("blank-v1", await c.GetStringAsync($"/api/forms/{t}/content"));
+            Assert.Equal(1, (await Json(await c.GetAsync($"/api/forms/{t}"))).GetProperty("template").GetProperty("version").GetInt32());
+            // and the blank is reused: a second copy starts from the blank again
+            var again = await Json(await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { }));
+            Assert.Equal("blank-v1", await c.GetStringAsync($"/api/forms/filled/{again.GetProperty("id").GetGuid()}/content"));
+        }
+    }
+
+    [Fact]
     public void Csv_parser_handles_quotes_and_line_breaks()
     {
         var rows = Previews.ParseCsv("a,\"b\nc\",d\r\n1,2,3", 10, out var truncated);

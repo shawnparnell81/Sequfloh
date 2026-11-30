@@ -140,6 +140,9 @@ type FullSpec = {
   uploadUrl: string | null; uploadTo: string; strip: ReactNode; onSaved: () => Promise<unknown>;
   /** A filled form: offer Save to Files and Save to my computer. */
   filled?: { id: string; workOrderNumber: string | null } | null;
+  /** Extra query for the editor (edit=blank to edit a blank itself) and buttons shown above it. */
+  editorQuery?: string;
+  editorBar?: ReactNode;
 };
 
 /**
@@ -155,7 +158,8 @@ function FullFile({ spec }: { spec: FullSpec }) {
   if (cfg.documentServer.configured && EDITABLE.includes(f.extension.toLowerCase()))
     return <div className="fv editor-mode"><TopBar kind={spec.kind} title={spec.title} sub={spec.editorSub}>
       {spec.filled && <SaveCompleted filledId={spec.filled.id} fileName={f.name} workOrderNumber={spec.filled.workOrderNumber} className="fvb" />}
-    </TopBar><OfficeEditor fileId={f.id} /></div>;
+      {spec.editorBar}
+    </TopBar><OfficeEditor key={spec.editorQuery ?? ""} fileId={f.id} query={spec.editorQuery} /></div>;
   const replace = async (file: File) => {
     try {
       const fd = new FormData(); fd.append("file", file);
@@ -214,6 +218,10 @@ type BlankInfo = { template: { id: string; title: string; fileId: string; fileNa
 export function FullBlank() {
   const { id } = useParams();
   const { can } = useAuth();
+  const navigate = useNavigate();
+  // the blank opens read-only; editing the blank itself is a separate, deliberate step
+  const [editBlank, setEditBlank] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [d, setD] = useState<BlankInfo | null>(null);
   const [error, setError] = useState("");
   const load = () => api<BlankInfo>(`/api/forms/${id}`).then(setD).catch((e) => setError(e.message));
@@ -224,7 +232,18 @@ export function FullBlank() {
   return <FullFile spec={{
     kind: "Blank form", title: t.title, file: { id: t.fileId, name: t.fileName, extension: t.extension, version: t.version },
     sub: `${t.fileName} · version ${t.version}`,
-    editorSub: can("forms.manage") ? "editing saves a new version of the blank" : "view only",
+    editorSub: editBlank ? "editing the blank itself: saves a new version of the blank" : "the blank, view only. Fill a new copy to fill it in; the blank stays as it is",
+    editorQuery: editBlank ? "edit=blank" : undefined,
+    editorBar: <>
+      {can("forms.fill") && !editBlank && <button className="fvb hot" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { const r = await api<{ id: string }>(`/api/forms/${t.id}/fill`, { method: "POST", body: {} }); navigate(`/view/filled/${r.id}`, { replace: true }); }
+        catch (e) { setError((e as Error).message); setBusy(false); }
+      }}>Fill a new copy</button>}
+      {can("forms.manage") && (editBlank
+        ? <button className="fvb" onClick={() => setEditBlank(false)}>Done editing the blank</button>
+        : <button className="fvb" onClick={() => { if (window.confirm(`Edit the blank ${t.title} itself? Changes save as a new version of the blank, and new copies start from it. To fill in a form, use Fill a new copy instead.`)) setEditBlank(true); }}>Edit the blank</button>)}
+    </>,
     previewUrl: `/api/forms/${t.id}/preview?v=${t.version}`, inlineUrl: `/api/forms/${t.id}/content?inline=true&v=${t.version}`, downloadUrl: `/api/forms/${t.id}/content`,
     uploadUrl: null, uploadTo: "",
     strip: <><b>Blank form.</b> To fill it, use Fill a new copy on the form's page — that makes a copy and leaves this blank alone.</>,
@@ -260,12 +279,12 @@ export function FullFilled() {
 
 declare global { interface Window { DocsAPI?: { DocEditor: new (id: string, cfg: unknown) => { destroyEditor: () => void } } } }
 
-function OfficeEditor({ fileId }: { fileId: string }) {
+function OfficeEditor({ fileId, query }: { fileId: string; query?: string }) {
   const [error, setError] = useState("");
   const holder = useRef<{ destroyEditor: () => void } | null>(null);
   useEffect(() => {
     let gone = false;
-    api<EditorCfg>(`/api/files/${fileId}/editor`).then((c) => {
+    api<EditorCfg>(`/api/files/${fileId}/editor${query ? `?${query}` : ""}`).then((c) => {
       if (gone) return;
       const start = () => { if (!gone && window.DocsAPI) holder.current = new window.DocsAPI.DocEditor("torqd-full-editor", c.config); };
       if (window.DocsAPI) return start();
@@ -276,6 +295,6 @@ function OfficeEditor({ fileId }: { fileId: string }) {
       document.body.appendChild(s);
     }).catch((e) => setError(e.message));
     return () => { gone = true; holder.current?.destroyEditor(); };
-  }, [fileId]);
+  }, [fileId, query]);
   return error ? <div className="fv-msg error">{error}</div> : <div className="fv-editor"><div id="torqd-full-editor" /></div>;
 }
