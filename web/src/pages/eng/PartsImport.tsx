@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { ApiError, upload } from "../../lib/api";
+import { api, ApiError, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { Modal } from "../../components/Modal";
 import type { CustomerRec } from "../../lib/eng";
 
-type Row = { tab: string | null; line: string; row: number; partNumber: string; description: string; drawingNumber: string; upc: string; customer: string; outcome: "add" | "skip" | "customer" | "invalid"; message: string };
+type Row = { tab: string | null; line: string; row: number; partNumber: string; description: string; drawingNumber: string; upc: string; customer: string; outcome: "add" | "skip" | "customer" | "invalid"; message: string; customers?: string[] };
 type Tab = { tab: string; line: string | null; isNew: boolean; skipped: string | null; add?: number; skip?: number; invalid?: number; headers?: Record<string, string>; missing?: string[]; unused?: string[] };
-type Result = { saved: boolean; added: number; customerAdds?: number; newCustomers?: string[]; headers: Record<string, string> | null; missing: string[] | null; unused: string[] | null; allTabs: boolean; tabs: Tab[]; newLines: string[]; rows: Row[] };
+type Result = { saved: boolean; added: number; customerAdds?: number; newCustomers?: string[];
+  customerTags?: { customer: string; parts: number }[]; customersNotOnList?: { name: string; fields: string[]; labels: string[]; parts: number }[]; headers: Record<string, string> | null; missing: string[] | null; unused: string[] | null; allTabs: boolean; tabs: Tab[]; newLines: string[]; rows: Row[] };
 
 /** How many rows the preview lists; every row that won't be added is always listed. */
 const SHOW_ADDS = 300;
@@ -81,6 +82,17 @@ export function PartsImport({ file, lineId, lineName, customers = [], startCusto
             {tags > 0 && <span className="t-ok"><b>{tags}</b> existing {tags === 1 ? "part gets" : "parts get"} the customer</span>}
             <span className="t-bad"><b>{res.rows.filter((r) => r.outcome === "invalid").length}</b> not usable</span>
           </div>
+          {res.customerTags && res.customerTags.length > 0 && (
+            <p className="muted">Customers from the numbers filled in{customerId ? " and the customer picked" : ""}: {res.customerTags.map((t) => <span key={t.customer} className="chip">{t.customer} · {t.parts} {res.saved ? "tagged" : "to tag"}</span>)}</p>
+          )}
+          {!res.saved && res.customersNotOnList?.map((n) => (
+            <div key={n.name} className="banner">
+              <b>{n.name}</b> isn't on the customer list: {n.parts} {n.parts === 1 ? "part has" : "parts have"} its {n.labels.join(", ")} filled in, but won't be tagged to {n.name}.
+              {can("lines.manage") ? <> <button className="mini" disabled={busy} onClick={async () => {
+                try { await api("/api/eng/customers", { method: "POST", body: { name: n.name, isHidden: false, numberFields: n.fields } }); onSaved(); await send(false); } catch (e) { setError((e as Error).message); }
+              }}>Add {n.name} to the customer list</button></> : " Ask an Admin to add it under Admin > Customers."}
+            </div>
+          ))}
           {res.allTabs ? (
             <ul className="results-list">{res.tabs.map((t) => (
               <li key={t.tab} className={t.skipped ? "r-invalid" : "r-created"}>
@@ -100,13 +112,13 @@ export function PartsImport({ file, lineId, lineName, customers = [], startCusto
             {adds > SHOW_ADDS && ` The first ${SHOW_ADDS} parts to add are listed below, with every row that won't be added.`}</p>
           <div className="sheet-scroll short">
             <table className="sheet">
-              <thead><tr>{res.allTabs && <th>Tab</th>}<th>Row</th><th>Result</th><th>Part number</th><th>Description</th><th>Drawing number</th><th>UPC</th><th>Customer</th><th>Note</th></tr></thead>
+              <thead><tr>{res.allTabs && <th>Tab</th>}<th>Row</th><th>Result</th><th>Part number</th><th>Description</th><th>Drawing number</th><th>UPC</th><th>Customers</th><th>Note</th></tr></thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={`${r.tab}-${r.row}`} className={`o-${r.outcome}`}>
                     {res.allTabs && <td>{r.tab}</td>}
                     <th>{r.row}</th><td><span className={`otag o-${r.outcome}`}>{r.outcome === "add" ? (res.saved ? "Added" : "Add") : r.outcome === "skip" ? "Skip" : r.outcome === "customer" ? (res.saved ? "Customer added" : "Add customer") : "Not usable"}</span></td>
-                    <td>{r.partNumber}</td><td>{r.description}</td><td>{r.drawingNumber}</td><td className="mono">{r.upc}</td><td>{r.customer}</td><td className="note">{r.message}</td>
+                    <td>{r.partNumber}</td><td>{r.description}</td><td>{r.drawingNumber}</td><td className="mono">{r.upc}</td><td>{r.customers?.length ? r.customers.join(", ") : r.customer}</td><td className="note">{r.message}</td>
                   </tr>
                 ))}
               </tbody>

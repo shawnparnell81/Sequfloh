@@ -47,6 +47,9 @@ public class Customer
     public string NameKey { get; set; } = "";
     public int SortOrder { get; set; }
     public bool IsHidden { get; set; }
+    /// <summary>The part-number fields that are this customer's own numbers (e.g. "orNumber" for O'Reilly), comma separated. A part imported
+    /// with one of them filled in is tagged to this customer. Admin edits it on the customer list.</summary>
+    public string? NumberFields { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

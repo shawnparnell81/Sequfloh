@@ -21,7 +21,8 @@ public record LinkScope(Guid? ProductLineId, Guid? DrawingId);
 public record LinkPair(Guid PartId, Guid DrawingId);
 public record LinkApply(List<LinkPair> Pairs);
 public record DeleteAll(string Confirm);
-public record CustomerSave(string Name, bool IsHidden);
+/// <summary>NumberFields: the part-number fields that are this customer's own numbers; left out (null), they stay as they are.</summary>
+public record CustomerSave(string Name, bool IsHidden, List<string>? NumberFields = null);
 
 public static class EngineeringEndpoints
 {
@@ -33,17 +34,26 @@ public static class EngineeringEndpoints
         g.MapAssemblies();
 
         // ---------- Customers and retailers: Admin keeps the list; parts and orders pick from it ----------
-        g.MapGet("/customers", async (TorqdDb db) => Results.Ok(await db.Customers.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.NameKey)
-            .Select(c => new { c.Id, c.Name, c.IsHidden, c.SortOrder, parts = db.PartCustomers.Count(k => k.CustomerId == c.Id) }).ToListAsync()))
+        g.MapGet("/customers", async (TorqdDb db) =>
+        {
+            var list = await db.Customers.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.NameKey)
+                .Select(c => new { c.Id, c.Name, c.IsHidden, c.SortOrder, c.NumberFields, parts = db.PartCustomers.Count(k => k.CustomerId == c.Id) }).ToListAsync();
+            return Results.Ok(list.Select(c => new { c.Id, c.Name, c.IsHidden, c.SortOrder, numberFields = CustomerNumbers.Keys(c.NumberFields), c.parts }));
+        })
             .RequireAny(Permissions.EngView, Permissions.WoView, Permissions.ProjectsView);
+
+        // The part-number fields a customer's own numbers can be in, and the customer each one belongs to by default.
+        g.MapGet("/customer-number-fields", () => Results.Ok(PartNumbers.All.Where(d => d.MatchKey).Select(d => new { d.Key, d.Label, customer = d.Customer })))
+            .RequireAny(Permissions.EngView);
 
         g.MapPost("/customers", async (CustomerSave req, TorqdDb db, AuditTrail audit) =>
         {
             if (Validate.Required(req.Name, "Name", 200) is { } err) return Validate.Problem(err);
+            if (CustomerNumbers.Check(req.NumberFields) is { } nerr) return Validate.Problem(nerr);
             var key = req.Name.Trim().ToLowerInvariant();
             if (await db.Customers.AnyAsync(c => c.NameKey == key)) return Validate.Problem("That customer is already on the list.", 409);
             var max = await db.Customers.Select(c => (int?)c.SortOrder).MaxAsync() ?? 0;
-            var c = new Customer { Name = req.Name.Trim(), NameKey = key, IsHidden = req.IsHidden, SortOrder = max + 1 };
+            var c = new Customer { Name = req.Name.Trim(), NameKey = key, IsHidden = req.IsHidden, SortOrder = max + 1, NumberFields = CustomerNumbers.Write(req.NumberFields) };
             db.Customers.Add(c);
             await db.SaveChangesAsync();
             await audit.RecordAsync("create", "customer", c.Id.ToString(), $"Added customer {c.Name}");
@@ -55,9 +65,11 @@ public static class EngineeringEndpoints
             var c = await db.Customers.FirstOrDefaultAsync(x => x.Id == id);
             if (c is null) return Results.NotFound();
             if (Validate.Required(req.Name, "Name", 200) is { } err) return Validate.Problem(err);
+            if (CustomerNumbers.Check(req.NumberFields) is { } nerr) return Validate.Problem(nerr);
             var key = req.Name.Trim().ToLowerInvariant();
             if (await db.Customers.AnyAsync(x => x.NameKey == key && x.Id != id)) return Validate.Problem("That customer is already on the list.", 409);
             c.Name = req.Name.Trim(); c.NameKey = key; c.IsHidden = req.IsHidden; c.UpdatedAt = DateTime.UtcNow;
+            if (req.NumberFields is not null) c.NumberFields = CustomerNumbers.Write(req.NumberFields);
             await db.SaveChangesAsync();
             // the parts for this customer show the new name
             await PartCustomerNames.RefreshAsync(db, await db.PartCustomers.Where(k => k.CustomerId == id).Select(k => k.PartId).ToListAsync());
@@ -293,6 +305,9 @@ public static class EngineeringEndpoints
             var custList = await db.Customers.AsNoTracking().ToListAsync(ct);
             var custByKey = custList.ToDictionary(c => c.NameKey, c => c.Id);
             var custName = custList.ToDictionary(c => c.Id, c => c.Name);
+            // a filled-in customer number tags the part to every customer that has that number field on the customer list
+            var custByField = custList.SelectMany(c => CustomerNumbers.Keys(c.NumberFields).Select(k => (k, c.Id))).ToLookup(x => x.k, x => x.Id);
+            var notOnList = new Dictionary<string, (HashSet<string> Fields, HashSet<string> Parts)>(); // offered customer name -> number fields, part keys
             var newCustomers = new Dictionary<string, Customer>();
             var linked = (await db.PartCustomers.AsNoTracking().Select(k => new { k.PartId, k.CustomerId }).ToListAsync(ct)).ToHashSet();
             var custAdds = new Dictionary<string, HashSet<Guid>>(); // part key -> customers to add (new or existing parts)
@@ -361,6 +376,18 @@ public static class EngineeringEndpoints
                         }
                         else custNote = $"Customer {sheetCust} isn't on the customer list, so the part isn't tagged to it.";
                     }
+                    foreach (var d in PartNumbers.All.Where(d => d.MatchKey && !PartsImport.IsBlank(numbers[d.Key])))
+                    {
+                        if (custByField[d.Key].Any()) rowCust.AddRange(custByField[d.Key]);
+                        else if (d.Customer is { } offer && !custByKey.ContainsKey(offer.ToLowerInvariant()) && !PartsImport.IsBlank(pn))
+                        {
+                            if (!notOnList.TryGetValue(offer, out var nl0)) notOnList[offer] = nl0 = ([], []);
+                            nl0.Fields.Add(d.Label); nl0.Parts.Add(key);
+                            var note = $"{offer} isn't on the customer list, so its {d.Label} doesn't tag the part.";
+                            custNote = custNote is null ? note : custNote.Contains(note) ? custNote : $"{custNote} {note}";
+                        }
+                    }
+                    rowCust = rowCust.Distinct().ToList();
                     if (PartsImport.IsBlank(pn)) { outcome = "invalid"; message = pn.Length == 0 ? "No part number." : $"\"{pn}\" is not a part number."; }
                     else if (pn.Length > 100 || row.description.Length > 500 || row.drawingNumber.Length > 100 || row.customer.Length > 200 || row.notes.Length > 2000 || upc.Length > 14
                         || PartNumbers.All.Any(d => numbers[d.Key].Length > d.Max)) { outcome = "invalid"; message = upc.Length > 14 ? $"UPC \"{upc}\" is longer than 14 characters, so the row isn't imported. Correct or clear the UPC cell and import again." : "A value is too long."; }
@@ -383,7 +410,8 @@ public static class EngineeringEndpoints
                     if (outcome == "add" && rowCust.Count > 0) custAdds[key] = [.. rowCust];
                     if (custNote is not null && outcome is "add" or "customer") message = message.Length == 0 ? custNote : $"{message} {custNote}";
                     if (outcome == "add") add++; else if (outcome is "skip" or "customer") skip++; else bad++;
-                    rows.Add(new { tab = allTabs ? sheet.Name : null, line = lineName, row.row, row.partNumber, row.description, row.drawingNumber, row.upc, row.customer, outcome, message });
+                    rows.Add(new { tab = allTabs ? sheet.Name : null, line = lineName, row.row, row.partNumber, row.description, row.drawingNumber, row.upc, row.customer, outcome, message,
+                        customers = outcome == "invalid" ? [] : rowCust.Select(c => custName[c]).ToList() });
                     if (outcome == "add")
                         toAdd.Add(new Part
                         {
@@ -432,7 +460,10 @@ public static class EngineeringEndpoints
             }
             return Results.Ok(new
             {
-                saved = confirm, added = toAdd.Count, customerAdds = custAddRows, newCustomers = customersToAdd.Select(c => c.Name), headers = firstHeaders, missing = firstMissing, unused = firstUnused, allTabs, tabs,
+                saved = confirm, added = toAdd.Count, customerAdds = custAddRows, newCustomers = customersToAdd.Select(c => c.Name),
+                customerTags = custAdds.SelectMany(x => x.Value).GroupBy(c => c).Select(g => new { customer = custName[g.Key], parts = g.Count() }).OrderBy(x => x.customer),
+                customersNotOnList = notOnList.Select(x => new { name = x.Key, fields = PartNumbers.All.Where(d => d.Customer == x.Key).Select(d => d.Key), labels = x.Value.Fields.OrderBy(f => f), parts = x.Value.Parts.Count }),
+                headers = firstHeaders, missing = firstMissing, unused = firstUnused, allTabs, tabs,
                 newLines = linesToAdd.Select(l => l.Name), rows,
             });
         }).RequireAny(Permissions.PartsEdit);

@@ -513,6 +513,10 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("NumberFields")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 

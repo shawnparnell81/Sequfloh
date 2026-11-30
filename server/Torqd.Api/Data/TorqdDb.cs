@@ -562,6 +562,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
         {
             e.ToTable("customers");
             e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.NumberFields).HasMaxLength(500);
             e.Property(x => x.NameKey).HasMaxLength(200);
             e.HasIndex(x => x.NameKey).IsUnique();
         });

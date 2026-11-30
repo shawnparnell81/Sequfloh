@@ -14,21 +14,23 @@ public static class PartNumbers
 {
     /// <summary>One number or detail of a part. Max is QualGuard IQ's length; Types and NotTypes are the product lines it is shown for (by QualGuard's
     /// family codes, matched to the line name); MatchKey false means it is never taken as the part's number on an order (the LINYI supplier number).</summary>
-    public sealed record Def(string Key, string Label, string[] Words, int Max = 100, string[]? Types = null, string[]? NotTypes = null, bool MatchKey = true);
+    /// <summary>Customer: the customer whose own number this is, as offered when that customer isn't on the list yet (never added by itself).
+    /// Which customers a filled-in number tags is kept on the customer list (each customer's number fields), where Admin can change it.</summary>
+    public sealed record Def(string Key, string Label, string[] Words, int Max = 100, string[]? Types = null, string[]? NotTypes = null, bool MatchKey = true, string? Customer = null);
 
     static readonly string[] FuelPump = ["FUEL_PUMP"];
     static readonly string[] FuelPumpAndInjector = ["FUEL_PUMP", "FUEL_INJECTOR"];
 
     public static readonly Def[] All =
     [
-        new("orNumber", "OR #", ["or pn", "or #", "or#", "or no", "or number", "or part number", "or part #", "oreilly", "oreillys", "oreilly #", "oreilly pn", "oreilly part number", "oreillys #", "oreillys pn", "oreillys part number", "o'reilly pn", "o'reilly #", "o'reilly part number"]),
-        new("nissanVa", "Nissan VA #", ["nissan va", "nissan va #", "nissan va no", "nissan va number", "nissan va part number"], NotTypes: FuelPump),
-        new("napaUs", "NAPA US #", ["napa us", "napa us #", "napa us no", "napa us number", "napa usa"], NotTypes: FuelPump),
-        new("napaCa", "NAPA CA #", ["napa ca", "napa ca #", "napa ca no", "napa ca number", "napa canada"], NotTypes: FuelPump),
+        new("orNumber", "OR #", ["or pn", "or #", "or#", "or no", "or number", "or part number", "or part #", "oreilly", "oreillys", "oreilly #", "oreilly pn", "oreilly part number", "oreillys #", "oreillys pn", "oreillys part number", "o'reilly pn", "o'reilly #", "o'reilly part number"], Customer: "O'Reilly Auto Parts"),
+        new("nissanVa", "Nissan VA #", ["nissan va", "nissan va #", "nissan va no", "nissan va number", "nissan va part number"], NotTypes: FuelPump, Customer: "Nissan"),
+        new("napaUs", "NAPA US #", ["napa us", "napa us #", "napa us no", "napa us number", "napa usa"], NotTypes: FuelPump, Customer: "NAPA"),
+        new("napaCa", "NAPA CA #", ["napa ca", "napa ca #", "napa ca no", "napa ca number", "napa canada"], NotTypes: FuelPump, Customer: "NAPA"),
         new("linyiPn", "LINYI PN", ["linyi pn", "linyi", "linyi #", "linyi part number", "linyi part #"], MatchKey: false),
         new("keyApplication", "Key Application", ["key application", "key applications", "key app", "application", "applications"], 1000, NotTypes: FuelPump, MatchKey: false),
         new("position", "Position", ["position", "pos", "location on vehicle", "mounting position"], NotTypes: FuelPump, MatchKey: false),
-        new("napaPn", "NAPA PN", ["napa pn"], Types: FuelPump),
+        new("napaPn", "NAPA PN", ["napa pn"], Types: FuelPump, Customer: "NAPA"),
         new("dmaPn", "DMA PN", ["dma pn"], Types: FuelPump),
         new("cross", "Cross", ["cross"], Types: FuelPump),
         new("jhPn", "JH PN", ["jh pn"], Types: FuelPumpAndInjector),

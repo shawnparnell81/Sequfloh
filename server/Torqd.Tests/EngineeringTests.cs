@@ -445,4 +445,53 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         Assert.True((await c.PutAsJsonAsync($"/api/eng/customers/{b}", new { name = "Test Retailer Bee", isHidden = false })).IsSuccessStatusCode);
         Assert.Equal("Test Retailer Bee", (await Json(await c.GetAsync($"/api/eng/parts/{id}"))).GetProperty("customer").GetString());
     }
+
+    [Fact]
+    public async Task One_import_tags_each_part_with_the_customers_whose_numbers_are_filled_in()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test CSA");
+        var custs = await Json(await c.GetAsync("/api/eng/customers"));
+        Guid Id(string name) => custs.EnumerateArray().First(x => x.GetProperty("name").GetString() == name).GetProperty("id").GetGuid();
+        // the defaults on the list Shawn already has
+        Assert.Equal(new[] { "orNumber" }, custs.EnumerateArray().First(x => x.GetProperty("name").GetString() == "O'Reilly Auto Parts").GetProperty("numberFields").EnumerateArray().Select(x => x.GetString()!).ToArray());
+        Assert.Contains("napaCa", custs.EnumerateArray().First(x => x.GetProperty("name").GetString() == "NAPA").GetProperty("numberFields").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/eng/customers/{Id("NAPA")}", new { name = "NAPA", isHidden = false, numberFields = new[] { "nope" } })).StatusCode);
+
+        var csv = "Part Number,OREILLY PN,NAPA CA #,Nissan VA #\nTEST-T1,TEST-OR1,TEST-NC1,TEST-NV1\nTEST-T2,/,,\nTEST-T3,,N/A,TEST-NV3\n";
+        async Task<JsonElement> Import(bool confirm)
+        {
+            var form = new MultipartFormDataContent { { new ByteArrayContent(Text(csv)), "file", "Test Parts.csv" }, { new StringContent(line.ToString()), "lineId" }, { new StringContent(confirm ? "true" : "false"), "confirm" } };
+            var r = await c.PostAsync("/api/eng/parts/import", form);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            return await Json(r);
+        }
+        var prev = await Import(false);
+        var rows = prev.GetProperty("rows").EnumerateArray().ToList();
+        string[] Tags(int i) => rows[i].GetProperty("customers").EnumerateArray().Select(x => x.GetString()!).OrderBy(x => x).ToArray();
+        Assert.Equal(new[] { "NAPA", "O'Reilly Auto Parts" }, Tags(0));
+        Assert.Empty(Tags(1)); // "/" and blanks don't tag
+        Assert.Empty(Tags(2)); // N/A doesn't tag; Nissan isn't on the list
+        var missing = prev.GetProperty("customersNotOnList").EnumerateArray().Single();
+        Assert.Equal("Nissan", missing.GetProperty("name").GetString());
+        Assert.Equal(2, missing.GetProperty("parts").GetInt32());
+        Assert.Contains("isn't on the customer list", rows[2].GetProperty("message").GetString());
+        Assert.Equal(3, (await Json(await c.GetAsync("/api/eng/customers"))).GetArrayLength()); // nothing added by itself
+
+        // added from the preview, with its number field: the next preview tags it
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/eng/customers", new { name = missing.GetProperty("name").GetString(), isHidden = false, numberFields = missing.GetProperty("fields").EnumerateArray().Select(x => x.GetString()).ToArray() })).StatusCode);
+        var saved = await Import(true);
+        Assert.Equal(0, saved.GetProperty("customersNotOnList").GetArrayLength());
+        var counts = saved.GetProperty("customerTags").EnumerateArray().ToDictionary(x => x.GetProperty("customer").GetString()!, x => x.GetProperty("parts").GetInt32());
+        Assert.Equal(1, counts["O'Reilly Auto Parts"]); Assert.Equal(1, counts["NAPA"]); Assert.Equal(2, counts["Nissan"]);
+        var t1 = (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&q=TEST-T1"))).GetProperty("rows")[0];
+        Assert.Equal("O'Reilly Auto Parts, NAPA, Nissan", t1.GetProperty("customer").GetString());
+
+        // a part keeps its customers; another file only adds
+        var id = t1.GetProperty("id").GetGuid();
+        var az = Id("AutoZone");
+        await c.PutAsJsonAsync($"/api/eng/parts/{id}", new { productLineId = line, partNumber = "TEST-T1", customerIds = new[] { az } });
+        await Import(true);
+        Assert.Equal(4, (await Json(await c.GetAsync($"/api/eng/parts/{id}"))).GetProperty("customers").GetArrayLength());
+    }
 }

@@ -69,4 +69,6 @@ export const statusTone = (s: string | null | undefined) =>
   s === "Released" ? "ok" : s === "Superseded" ? "off" : s === "In review" ? "review" : s === "Archived" ? "off" : "draft";
 
 export type DrawingFolder = { id: string; name: string; drawings: number };
-export type CustomerRec = { id: string; name: string; isHidden: boolean; sortOrder: number; parts: number };
+export type CustomerRec = { id: string; name: string; isHidden: boolean; sortOrder: number; parts: number; numberFields?: string[] };
+/** A part-number field that can be a customer's own number, and the customer it belongs to by default. */
+export type CustomerNumberField = { key: string; label: string; customer: string | null };
