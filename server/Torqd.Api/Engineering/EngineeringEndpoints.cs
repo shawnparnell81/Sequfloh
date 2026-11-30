@@ -53,7 +53,7 @@ public static class EngineeringEndpoints
             var key = req.Name.Trim().ToLowerInvariant();
             if (await db.Customers.AnyAsync(c => c.NameKey == key)) return Validate.Problem("That customer is already on the list.", 409);
             var max = await db.Customers.Select(c => (int?)c.SortOrder).MaxAsync() ?? 0;
-            var c = new Customer { Name = req.Name.Trim(), NameKey = key, IsHidden = req.IsHidden, SortOrder = max + 1, NumberFields = CustomerNumbers.Write(req.NumberFields) };
+            var c = new Customer { Name = req.Name.Trim(), NameKey = key, IsHidden = req.IsHidden, SortOrder = max + 1, NumberFields = CustomerNumbers.Write(req.NumberFields is { Count: > 0 } ? req.NumberFields : CustomerNumbers.Defaults(req.Name)) };
             db.Customers.Add(c);
             await db.SaveChangesAsync();
             await audit.RecordAsync("create", "customer", c.Id.ToString(), $"Added customer {c.Name}");

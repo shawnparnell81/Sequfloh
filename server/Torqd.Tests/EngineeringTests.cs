@@ -494,4 +494,28 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         await Import(true);
         Assert.Equal(4, (await Json(await c.GetAsync($"/api/eng/parts/{id}"))).GetProperty("customers").GetArrayLength());
     }
+
+    [Fact]
+    public async Task The_NISSAN_PN_column_is_the_Nissan_number_and_a_new_Nissan_customer_gets_it_ticked()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test CSA");
+        // added in Admin > Customers with nothing ticked
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/eng/customers", new { name = "Nissan", isHidden = false, numberFields = Array.Empty<string>() })).StatusCode);
+        var nissan = (await Json(await c.GetAsync("/api/eng/customers"))).EnumerateArray().First(x => x.GetProperty("name").GetString() == "Nissan");
+        Assert.Equal(new[] { "nissanVa" }, nissan.GetProperty("numberFields").EnumerateArray().Select(x => x.GetString()!).ToArray());
+
+        var csv = "Part Number,OREILLY PN,NISSAN PN\nTEST-N1,TEST-OR1,TEST-NV1\nTEST-N2,TEST-OR2,/\n";
+        var form = new MultipartFormDataContent { { new ByteArrayContent(Text(csv)), "file", "Test Parts.csv" }, { new StringContent(line.ToString()), "lineId" }, { new StringContent("true"), "confirm" } };
+        var r = await c.PostAsync("/api/eng/parts/import", form);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        var j = await Json(r);
+        Assert.DoesNotContain("NISSAN PN", j.GetProperty("unused").EnumerateArray().Select(x => x.GetString()));
+        var rows = j.GetProperty("rows").EnumerateArray().ToList();
+        Assert.Contains("Nissan", rows[0].GetProperty("customers").EnumerateArray().Select(x => x.GetString()));
+        Assert.DoesNotContain("Nissan", rows[1].GetProperty("customers").EnumerateArray().Select(x => x.GetString()));
+        var p = (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&q=TEST-N1"))).GetProperty("rows")[0];
+        var full = await Json(await c.GetAsync($"/api/eng/parts/{p.GetProperty("id").GetGuid()}"));
+        Assert.Contains(full.GetProperty("numbers").EnumerateArray(), n => n.GetProperty("key").GetString() == "nissanVa" && n.GetProperty("value").GetString() == "TEST-NV1");
+    }
 }

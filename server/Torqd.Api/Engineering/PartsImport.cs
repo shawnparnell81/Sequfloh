@@ -24,7 +24,7 @@ public static class PartNumbers
     public static readonly Def[] All =
     [
         new("orNumber", "OR #", ["or pn", "or #", "or#", "or no", "or number", "or part number", "or part #", "oreilly", "oreillys", "oreilly #", "oreilly pn", "oreilly part number", "oreillys #", "oreillys pn", "oreillys part number", "o'reilly pn", "o'reilly #", "o'reilly part number"], Customer: "O'Reilly Auto Parts"),
-        new("nissanVa", "Nissan VA #", ["nissan va", "nissan va #", "nissan va no", "nissan va number", "nissan va part number"], NotTypes: FuelPump, Customer: "Nissan"),
+        new("nissanVa", "Nissan VA #", ["nissan va", "nissan va #", "nissan va no", "nissan va number", "nissan va part number", "nissan pn", "nissan #", "nissan no", "nissan number", "nissan part number", "nissan part #", "nissan"], NotTypes: FuelPump, Customer: "Nissan"),
         new("napaUs", "NAPA US #", ["napa us", "napa us #", "napa us no", "napa us number", "napa usa"], NotTypes: FuelPump, Customer: "NAPA"),
         new("napaCa", "NAPA CA #", ["napa ca", "napa ca #", "napa ca no", "napa ca number", "napa canada"], NotTypes: FuelPump, Customer: "NAPA"),
         new("linyiPn", "LINYI PN", ["linyi pn", "linyi", "linyi #", "linyi part number", "linyi part #"], MatchKey: false),
