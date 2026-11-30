@@ -1212,6 +1212,28 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("part_assemblies", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.PartCustomer", b =>
+                {
+                    b.Property<Guid>("PartId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AddedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AddedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("PartId", "CustomerId");
+
+                    b.HasIndex("CustomerId");
+
+                    b.ToTable("part_customers", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.PartDrawingLink", b =>
                 {
                     b.Property<Guid>("PartId")
@@ -2950,6 +2972,21 @@ namespace Torqd.Api.Data.Migrations
                     b.HasOne("Torqd.Api.Domain.Part", null)
                         .WithOne()
                         .HasForeignKey("Torqd.Api.Domain.PartAssembly", "PartId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.PartCustomer", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torqd.Api.Domain.Part", null)
+                        .WithMany()
+                        .HasForeignKey("PartId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

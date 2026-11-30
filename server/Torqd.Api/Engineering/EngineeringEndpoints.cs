@@ -12,9 +12,10 @@ namespace Torqd.Api.Engineering;
 public record LineSave(string Name, string? Description, bool IsHidden);
 public record LineOrder(List<Guid> Ids);
 /// <summary>Upc left out (null) keeps the part's UPC as it is; an empty string clears it.</summary>
-/// <summary>Numbers: the part's other numbers (OR #, NAPA, LINYI PN ...) when edited on the part record; left out, they stay as they are.</summary>
+/// <summary>Numbers: the part's other numbers (OR #, NAPA, LINYI PN ...) when edited on the part record; left out, they stay as they are.
+/// CustomerIds: the customers the part is for, from the customer list; left out, the part's customers stay as they are.</summary>
 public record PartSave(Guid ProductLineId, string PartNumber, string? Description, string? DrawingNumber, string? Customer, string? Notes, string? Upc = null,
-    Dictionary<string, string?>? Numbers = null);
+    Dictionary<string, string?>? Numbers = null, List<Guid>? CustomerIds = null);
 public record LinkSet(Guid DrawingId);
 public record LinkScope(Guid? ProductLineId, Guid? DrawingId);
 public record LinkPair(Guid PartId, Guid DrawingId);
@@ -33,7 +34,7 @@ public static class EngineeringEndpoints
 
         // ---------- Customers and retailers: Admin keeps the list; parts and orders pick from it ----------
         g.MapGet("/customers", async (TorqdDb db) => Results.Ok(await db.Customers.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.NameKey)
-            .Select(c => new { c.Id, c.Name, c.IsHidden, c.SortOrder, parts = db.Parts.Count(p => p.Customer != null && p.Customer.ToLower() == c.NameKey) }).ToListAsync()))
+            .Select(c => new { c.Id, c.Name, c.IsHidden, c.SortOrder, parts = db.PartCustomers.Count(k => k.CustomerId == c.Id) }).ToListAsync()))
             .RequireAny(Permissions.EngView, Permissions.WoView, Permissions.ProjectsView);
 
         g.MapPost("/customers", async (CustomerSave req, TorqdDb db, AuditTrail audit) =>
@@ -58,6 +59,8 @@ public static class EngineeringEndpoints
             if (await db.Customers.AnyAsync(x => x.NameKey == key && x.Id != id)) return Validate.Problem("That customer is already on the list.", 409);
             c.Name = req.Name.Trim(); c.NameKey = key; c.IsHidden = req.IsHidden; c.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
+            // the parts for this customer show the new name
+            await PartCustomerNames.RefreshAsync(db, await db.PartCustomers.Where(k => k.CustomerId == id).Select(k => k.PartId).ToListAsync());
             await audit.RecordAsync("edit", "customer", id.ToString(), $"Edited customer {c.Name}");
             return Results.Ok(new { id });
         }).RequireAny(Permissions.LinesManage);
@@ -133,10 +136,11 @@ public static class EngineeringEndpoints
         }).RequireAny(Permissions.LinesManage);
 
         // ---------- Parts ----------
-        g.MapGet("/parts", async (Guid? lineId, string? q, string? filter, TorqdDb db) =>
+        g.MapGet("/parts", async (Guid? lineId, Guid? customerId, string? q, string? filter, TorqdDb db) =>
         {
             var parts = db.Parts.AsNoTracking().AsQueryable();
             if (lineId is { } l) parts = parts.Where(p => p.ProductLineId == l);
+            if (customerId is { } cu) parts = parts.Where(p => db.PartCustomers.Any(k => k.PartId == p.Id && k.CustomerId == cu));
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
@@ -199,6 +203,8 @@ public static class EngineeringEndpoints
             {
                 p.Id, p.ProductLineId, lineName = line.Name, p.PartNumber, p.Description, p.DrawingNumber, p.Customer, p.Upc, p.Notes,
                 numbers = PartNumbers.View(p.Attributes),
+                customers = await (from k in db.PartCustomers.AsNoTracking().Where(k => k.PartId == p.Id) join c in db.Customers.AsNoTracking() on k.CustomerId equals c.Id
+                                   orderby c.SortOrder, c.NameKey select new { c.Id, c.Name }).ToListAsync(),
                 // the fields shown when editing: those that apply to the part's line, and any the part already has
                 numberFields = PartNumbers.All.Where(d => PartNumbers.AppliesTo(d, line.Name) || PartNumbers.Read(p.Attributes).ContainsKey(d.Key)).Select(d => new { d.Key, d.Label, d.Max }),
                 p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName, drawing = drawings.FirstOrDefault(), drawings,
@@ -211,10 +217,12 @@ public static class EngineeringEndpoints
             if (await CheckPart(req, null, db) is { } bad) return bad;
             var me = await current.GetAsync();
             var p = new Part { CreatedByName = me?.DisplayName };
+            req = await TypedCustomerAsync(db, req, null);
             Apply(p, req, me?.DisplayName);
             db.Parts.Add(p);
             await db.SaveChangesAsync();
-            await audit.RecordAsync("create", "part", p.Id.ToString(), $"Added part {p.PartNumber}");
+            var cust = await SetCustomersAsync(db, p, req.CustomerIds, me?.DisplayName);
+            await audit.RecordAsync("create", "part", p.Id.ToString(), $"Added part {p.PartNumber}{cust}");
             return Results.Created($"/api/eng/parts/{p.Id}", new { id = p.Id });
         }).RequireAny(Permissions.PartsEdit);
 
@@ -223,9 +231,12 @@ public static class EngineeringEndpoints
             var p = await db.Parts.FirstOrDefaultAsync(x => x.Id == id);
             if (p is null) return Results.NotFound();
             if (await CheckPart(req, id, db) is { } bad) return bad;
-            Apply(p, req, (await current.GetAsync())?.DisplayName);
+            var by = (await current.GetAsync())?.DisplayName;
+            req = await TypedCustomerAsync(db, req, id);
+            Apply(p, req, by);
             await db.SaveChangesAsync();
-            await audit.RecordAsync("edit", "part", id.ToString(), $"Edited part {p.PartNumber}");
+            var cust = await SetCustomersAsync(db, p, req.CustomerIds, by);
+            await audit.RecordAsync("edit", "part", id.ToString(), $"Edited part {p.PartNumber}{cust}");
             return Results.Ok(new { id });
         }).RequireAny(Permissions.PartsEdit);
 
@@ -265,6 +276,10 @@ public static class EngineeringEndpoints
             Guid? pickedLine = Guid.TryParse(form["lineId"], out var lid) ? lid : null;
             if (!allTabs && (pickedLine is null || !await db.ProductLines.AnyAsync(l => l.Id == pickedLine, ct))) return Validate.Problem("Pick the product line to import into.");
             if (addLines && !await current.HasAsync(Permissions.LinesManage)) return Validate.Problem("Adding product lines needs the Manage product lines permission. Ask an Admin, or untick Add the missing product lines.", 403);
+            // The customer picked for this file: every part in it is for that customer. A part already in the Part Master gets the customer added; nothing else on it changes.
+            Guid? pickedCustomer = Guid.TryParse(form["customerId"], out var cid) ? cid : null;
+            if (pickedCustomer is { } pc0 && !await db.Customers.AnyAsync(c => c.Id == pc0, ct)) return Validate.Problem("That customer is no longer on the customer list. Pick again.");
+            var canAddCustomers = await current.HasAsync(Permissions.LinesManage);
             List<PartsImport.Sheet> sheets;
             try { await using var s = file.OpenReadStream(); var ms = new MemoryStream(); await s.CopyToAsync(ms, ct); ms.Position = 0; sheets = PartsImport.ReadSheets(ms, file.FileName, allTabs); }
             catch (InvalidDataException e) { return Validate.Problem(e.Message); }
@@ -272,7 +287,16 @@ public static class EngineeringEndpoints
 
             var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(l => l.Id, l => l.Name, ct);
             var byKey = lines.GroupBy(l => PartsImport.LineKey(l.Value)).ToDictionary(g => g.Key, g => g.First().Key);
-            var existing = await db.Parts.AsNoTracking().Select(p => new { p.PartKey, p.ProductLineId }).ToDictionaryAsync(p => p.PartKey, p => p.ProductLineId, ct);
+            var existingParts = await db.Parts.AsNoTracking().Select(p => new { p.Id, p.PartKey, p.ProductLineId }).ToListAsync(ct);
+            var existing = existingParts.ToDictionary(p => p.PartKey, p => p.ProductLineId);
+            var existingId = existingParts.ToDictionary(p => p.PartKey, p => p.Id);
+            var custList = await db.Customers.AsNoTracking().ToListAsync(ct);
+            var custByKey = custList.ToDictionary(c => c.NameKey, c => c.Id);
+            var custName = custList.ToDictionary(c => c.Id, c => c.Name);
+            var newCustomers = new Dictionary<string, Customer>();
+            var linked = (await db.PartCustomers.AsNoTracking().Select(k => new { k.PartId, k.CustomerId }).ToListAsync(ct)).ToHashSet();
+            var custAdds = new Dictionary<string, HashSet<Guid>>(); // part key -> customers to add (new or existing parts)
+            var custAddRows = 0;
             var me = (await current.GetAsync())?.DisplayName;
             var seen = new HashSet<string>();
             var rows = new List<object>();
@@ -321,12 +345,44 @@ public static class EngineeringEndpoints
                     var row = new { row = i + 1, partNumber = pn, description = Cell(r, "description"), drawingNumber = Cell(r, "drawingNumber"), upc, customer = Cell(r, "customer"), notes = Cell(r, "notes") };
                     string outcome = "add", message = "";
                     var key = pn.ToLowerInvariant();
+                    // the row's customers: the one picked for the file, and the one in the sheet's Customer column when it has one
+                    var rowCust = new List<Guid>(); string? custNote = null;
+                    if (pickedCustomer is { } pcu) rowCust.Add(pcu);
+                    var sheetCust = string.Join(' ', row.customer.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    if (sheetCust.Length > 0 && sheetCust.Length <= 200)
+                    {
+                        var ck = sheetCust.ToLowerInvariant();
+                        if (custByKey.TryGetValue(ck, out var known)) rowCust.Add(known);
+                        else if (newCustomers.TryGetValue(ck, out var madeC)) rowCust.Add(madeC.Id);
+                        else if (canAddCustomers)
+                        {
+                            var nc = new Customer { Name = sheetCust, NameKey = ck };
+                            newCustomers[ck] = nc; custName[nc.Id] = nc.Name; rowCust.Add(nc.Id);
+                        }
+                        else custNote = $"Customer {sheetCust} isn't on the customer list, so the part isn't tagged to it.";
+                    }
                     if (PartsImport.IsBlank(pn)) { outcome = "invalid"; message = pn.Length == 0 ? "No part number." : $"\"{pn}\" is not a part number."; }
                     else if (pn.Length > 100 || row.description.Length > 500 || row.drawingNumber.Length > 100 || row.customer.Length > 200 || row.notes.Length > 2000 || upc.Length > 14
                         || PartNumbers.All.Any(d => numbers[d.Key].Length > d.Max)) { outcome = "invalid"; message = upc.Length > 14 ? $"UPC \"{upc}\" is longer than 14 characters, so the row isn't imported. Correct or clear the UPC cell and import again." : "A value is too long."; }
-                    else if (existing.TryGetValue(key, out var inLine)) { outcome = "skip"; message = $"Already in the Part Master ({lines.GetValueOrDefault(inLine)}). Left as it is."; }
-                    else if (!seen.Add(key)) { outcome = "skip"; message = "Listed more than once in this file. The first row is used."; }
-                    if (outcome == "add") add++; else if (outcome == "skip") skip++; else bad++;
+                    else if (existing.TryGetValue(key, out var inLine))
+                    {
+                        var toLink = rowCust.Where(c => !linked.Contains(new { PartId = existingId[key], CustomerId = c }) && !(custAdds.TryGetValue(key, out var q0) && q0.Contains(c))).ToList();
+                        if (toLink.Count > 0)
+                        {
+                            outcome = "customer"; message = $"Already in the Part Master ({lines.GetValueOrDefault(inLine)}). Adds customer {string.Join(", ", toLink.Select(c => custName[c]))}; nothing else on the part changes.";
+                            if (!custAdds.TryGetValue(key, out var set0)) custAdds[key] = set0 = []; set0.UnionWith(toLink); custAddRows++;
+                        }
+                        else { outcome = "skip"; message = $"Already in the Part Master ({lines.GetValueOrDefault(inLine)}). Left as it is."; }
+                    }
+                    else if (!seen.Add(key))
+                    {
+                        outcome = "skip"; message = "Listed more than once in this file. The first row is used.";
+                        var more = rowCust.Where(c => !(custAdds.TryGetValue(key, out var q1) && q1.Contains(c))).ToList();
+                        if (more.Count > 0 && custAdds.ContainsKey(key)) { custAdds[key].UnionWith(more); message += $" Its customer {string.Join(", ", more.Select(c => custName[c]))} is added to the part."; }
+                    }
+                    if (outcome == "add" && rowCust.Count > 0) custAdds[key] = [.. rowCust];
+                    if (custNote is not null && outcome is "add" or "customer") message = message.Length == 0 ? custNote : $"{message} {custNote}";
+                    if (outcome == "add") add++; else if (outcome is "skip" or "customer") skip++; else bad++;
                     rows.Add(new { tab = allTabs ? sheet.Name : null, line = lineName, row.row, row.partNumber, row.description, row.drawingNumber, row.upc, row.customer, outcome, message });
                     if (outcome == "add")
                         toAdd.Add(new Part
@@ -343,7 +399,17 @@ public static class EngineeringEndpoints
             // a new line that ends up with no parts to add is not made
             var usedLines = toAdd.Select(p => p.ProductLineId).ToHashSet();
             var linesToAdd = newLines.Values.Where(l => usedLines.Contains(l.Id)).ToList();
-            if (confirm && toAdd.Count > 0)
+            // customers that end up used by no part are not added to the list
+            var usedCust = custAdds.Values.SelectMany(v => v).ToHashSet();
+            var customersToAdd = newCustomers.Values.Where(c => usedCust.Contains(c.Id)).ToList();
+            if (confirm && custAdds.Count > 0)
+            {
+                var corder = await db.Customers.Select(c => (int?)c.SortOrder).MaxAsync(ct) ?? 0;
+                foreach (var c in customersToAdd) { c.SortOrder = ++corder; db.Customers.Add(c); }
+                if (customersToAdd.Count > 0) await db.SaveChangesAsync(ct);
+                foreach (var c in customersToAdd) await audit.RecordAsync("create", "customer", c.Id.ToString(), $"Added customer {c.Name} from {file.FileName}");
+            }
+            if (confirm && (toAdd.Count > 0 || custAdds.Count > 0))
             {
                 var order = await db.ProductLines.Select(l => (int?)l.SortOrder).MaxAsync(ct) ?? 0;
                 foreach (var l in linesToAdd) { l.SortOrder = ++order; db.ProductLines.Add(l); }
@@ -352,10 +418,21 @@ public static class EngineeringEndpoints
                 foreach (var l in linesToAdd) await audit.RecordAsync("create", "product-line", l.Id.ToString(), $"Added product line {l.Name} from the tab in {file.FileName}");
                 foreach (var g2 in toAdd.GroupBy(p => p.ProductLineId))
                     await audit.RecordAsync("create", "product-line", g2.Key.ToString(), $"Imported {g2.Count()} parts into {lines.GetValueOrDefault(g2.Key) ?? linesToAdd.First(l => l.Id == g2.Key).Name} from {file.FileName}");
+                if (custAdds.Count > 0)
+                {
+                    var ids = toAdd.ToDictionary(p => p.PartKey, p => p.Id);
+                    foreach (var (k, v) in existingId) ids.TryAdd(k, v);
+                    var links = custAdds.SelectMany(x => x.Value.Select(c => new PartCustomer { PartId = ids[x.Key], CustomerId = c, AddedByName = me })).ToList();
+                    db.PartCustomers.AddRange(links);
+                    await db.SaveChangesAsync(ct);
+                    await PartCustomerNames.RefreshAsync(db, links.Select(l => l.PartId).Distinct().ToList(), ct);
+                    foreach (var g3 in links.GroupBy(l => l.CustomerId))
+                        await audit.RecordAsync("edit", "customer", g3.Key.ToString(), $"Tagged {g3.Count()} parts to customer {custName[g3.Key]} from {file.FileName}");
+                }
             }
             return Results.Ok(new
             {
-                saved = confirm, added = toAdd.Count, headers = firstHeaders, missing = firstMissing, unused = firstUnused, allTabs, tabs,
+                saved = confirm, added = toAdd.Count, customerAdds = custAddRows, newCustomers = customersToAdd.Select(c => c.Name), headers = firstHeaders, missing = firstMissing, unused = firstUnused, allTabs, tabs,
                 newLines = linesToAdd.Select(l => l.Name), rows,
             });
         }).RequireAny(Permissions.PartsEdit);
@@ -499,9 +576,46 @@ public static class EngineeringEndpoints
             return Validate.Problem("A value is too long.");
         if (req.Numbers is { } nums && PartNumbers.Clean(nums).Error is { } nerr) return Validate.Problem(nerr);
         if (!await db.ProductLines.AnyAsync(l => l.Id == req.ProductLineId)) return Validate.Problem("Pick a product line.");
+        if (req.CustomerIds is { Count: > 0 } ids && await db.Customers.CountAsync(c => ids.Distinct().Contains(c.Id)) != ids.Distinct().Count())
+            return Validate.Problem("A customer picked is no longer on the customer list. Pick again.");
         var key = req.PartNumber.Trim().ToLowerInvariant();
         if (await db.Parts.AnyAsync(p => p.PartKey == key && p.Id != id)) return Validate.Problem("That part number is already in the Part Master.", 409);
         return null;
+    }
+
+    /// <summary>
+    /// A save that types the customer (the quick row in the Part Master) instead of picking: a name on the customer list is that customer;
+    /// any other text is kept as typed, except on a part that already has customers picked, whose customers then stay as they are.
+    /// </summary>
+    static async Task<PartSave> TypedCustomerAsync(TorqdDb db, PartSave req, Guid? id)
+    {
+        if (req.CustomerIds is not null) return req;
+        var key = req.Customer?.Trim().ToLowerInvariant() ?? "";
+        var match = key.Length == 0 ? null : await db.Customers.Where(c => c.NameKey == key).Select(c => (Guid?)c.Id).FirstOrDefaultAsync();
+        if (match is { } m) return req with { CustomerIds = [m] };
+        if (id is { } pid && await db.PartCustomers.AnyAsync(k => k.PartId == pid))
+            return req with { CustomerIds = await db.PartCustomers.Where(k => k.PartId == pid).Select(k => k.CustomerId).ToListAsync() };
+        return req;
+    }
+
+    /// <summary>Sets the part's customers to those picked (null: unchanged). Returns the audit wording for the change, or "".</summary>
+    static async Task<string> SetCustomersAsync(TorqdDb db, Part p, List<Guid>? ids, string? by)
+    {
+        if (ids is null) return "";
+        var want = ids.Distinct().ToHashSet();
+        var have = await db.PartCustomers.Where(k => k.PartId == p.Id).ToListAsync();
+        var gone = have.Where(k => !want.Contains(k.CustomerId)).ToList();
+        var added = want.Where(c => have.All(k => k.CustomerId != c)).ToList();
+        db.PartCustomers.RemoveRange(gone);
+        db.PartCustomers.AddRange(added.Select(c => new PartCustomer { PartId = p.Id, CustomerId = c, AddedByName = by }));
+        await db.SaveChangesAsync();
+        await PartCustomerNames.RefreshAsync(db, [p.Id]);
+        if (gone.Count == 0 && added.Count == 0) return "";
+        var names = await db.Customers.Where(c => added.Contains(c.Id) || gone.Select(g => g.CustomerId).Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name);
+        var parts = new List<string>();
+        if (added.Count > 0) parts.Add("added customer " + string.Join(", ", added.Select(c => names.GetValueOrDefault(c) ?? "?")));
+        if (gone.Count > 0) parts.Add("removed customer " + string.Join(", ", gone.Select(g => names.GetValueOrDefault(g.CustomerId) ?? "?")));
+        return " (" + string.Join("; ", parts) + ")";
     }
 
     static void Apply(Part p, PartSave req, string? by)
@@ -511,7 +625,7 @@ public static class EngineeringEndpoints
         p.PartKey = p.PartNumber.ToLowerInvariant();
         p.Description = Clean(req.Description);
         p.DrawingNumber = Clean(req.DrawingNumber);
-        p.Customer = Clean(req.Customer);
+        if (req.CustomerIds is null) p.Customer = Clean(req.Customer); // with customers picked, the text follows them (see SetCustomersAsync)
         p.Notes = Clean(req.Notes);
         if (req.Upc is not null) p.Upc = Clean(req.Upc);
         if (req.Numbers is { } nums)

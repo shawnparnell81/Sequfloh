@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent } from "react"
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import type { DrawingRow, Line, PartList, PartRow } from "../../lib/eng";
+import type { CustomerRec, DrawingRow, Line, PartList, PartRow } from "../../lib/eng";
 import { statusTone } from "../../lib/eng";
 import { PrintButton, RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
@@ -24,6 +24,8 @@ export function PartMaster() {
   const [showHidden, setShowHidden] = useState(false);
   const [filter, setFilter] = useState<string>("all");
   const [q, setQ] = useState("");
+  const [customerId, setCustomerId] = useState("");
+  const [customers, setCustomers] = useState<CustomerRec[]>([]);
   const [data, setData] = useState<PartList | null>(null);
   const [error, setError] = useState("");
   const [editId, setEditId] = useState<string | null>(null); // a part id, or "new"
@@ -47,12 +49,14 @@ export function PartMaster() {
   }).catch((e) => setError(e.message)), []);
   const load = useCallback(() => {
     if (!lineId) { setData(null); return Promise.resolve(); }
-    return api<PartList>(`/api/eng/parts?lineId=${lineId}&filter=${filter}&q=${encodeURIComponent(q)}`).then(setData).catch((e) => setError(e.message));
-  }, [lineId, filter, q]);
+    return api<PartList>(`/api/eng/parts?lineId=${lineId}&filter=${filter}&q=${encodeURIComponent(q)}${customerId ? `&customerId=${customerId}` : ""}`).then(setData).catch((e) => setError(e.message));
+  }, [lineId, filter, q, customerId]);
   useEffect(() => { loadLines(); }, [loadLines]);
+  const loadCustomers = useCallback(() => api<CustomerRec[]>("/api/eng/customers").then(setCustomers).catch(() => undefined), []);
+  useEffect(() => { loadCustomers(); }, [loadCustomers]);
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
   useEffect(() => { if (lineId) localStorage.setItem("torqd.pm.line", lineId); setSelected(null); setEditId(null); }, [lineId]);
-  const refresh = async () => { await Promise.all([load(), loadLines()]); };
+  const refresh = async () => { await Promise.all([load(), loadLines(), loadCustomers()]); };
 
   const line = lines?.find((l) => l.id === lineId);
   const sel = data?.rows.find((r) => r.id === selected) ?? null;
@@ -132,6 +136,10 @@ export function PartMaster() {
             </div>
             <div className="pm-tools no-print">
               <input type="search" className="pm-search" placeholder="Search part, description, drawing or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+              <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} aria-label="Customer">
+                <option value="">All customers</option>
+                {customers.filter((c) => !c.isHidden || c.id === customerId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
               <div className="chips-filter">
                 {FILTERS.map(([k, label]) => (
                   <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{label} <b>{data?.counts[k as keyof PartList["counts"]] ?? "–"}</b></button>
@@ -247,7 +255,7 @@ export function PartMaster() {
       )}
       {linking && line && <LinkByNumber title={`Link drawings · ${line.name}`} scope={{ productLineId: line.id }} onClose={() => setLinking(false)} onSaved={refresh} />}
       {asmFile && line && <AssemblyImport file={asmFile} lineId={line.id} lineName={line.name} onClose={() => setAsmFile(null)} onSaved={refresh} />}
-      {importFile && (line || lines?.length === 0) && <PartsImport file={importFile} lineId={line?.id ?? null} lineName={line?.name ?? null} onClose={() => setImportFile(null)} onSaved={refresh} />}
+      {importFile && (line || lines?.length === 0) && <PartsImport file={importFile} lineId={line?.id ?? null} lineName={line?.name ?? null} customers={customers} startCustomerId={customerId} onClose={() => setImportFile(null)} onSaved={refresh} />}
       {deleteAll !== null && line && (
         <Modal title={`Delete all ${line.parts} parts in ${line.name}?`} onClose={() => setDeleteAll(null)}
           actions={<button className="rb danger solid" disabled={deleteAll !== line.name}

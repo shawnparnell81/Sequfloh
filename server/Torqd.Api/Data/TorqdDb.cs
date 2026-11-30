@@ -48,6 +48,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<Drawing> Drawings => Set<Drawing>();
     public DbSet<DrawingRevision> DrawingRevisions => Set<DrawingRevision>();
     public DbSet<PartDrawingLink> PartDrawingLinks => Set<PartDrawingLink>();
+    public DbSet<PartCustomer> PartCustomers => Set<PartCustomer>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<PartAssembly> PartAssemblies => Set<PartAssembly>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -547,6 +548,15 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasIndex(x => x.DrawingId);
             e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<PartCustomer>(e =>
+        {
+            e.ToTable("part_customers");
+            e.HasKey(x => new { x.PartId, x.CustomerId });
+            e.Property(x => x.AddedByName).HasMaxLength(200);
+            e.HasIndex(x => x.CustomerId);
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Customer>(e =>
         {

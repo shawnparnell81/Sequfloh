@@ -114,6 +114,15 @@ public class DrawingRevision
 }
 
 /// <summary>A part's drawing. Made only by a person: by hand, or by pressing Link drawings and confirming the preview.</summary>
+/// <summary>A customer a part is made for. A part can be for more than one customer; customers come from the Admin list.</summary>
+public class PartCustomer
+{
+    public Guid PartId { get; set; }
+    public Guid CustomerId { get; set; }
+    public DateTime AddedAt { get; set; } = DateTime.UtcNow;
+    public string? AddedByName { get; set; }
+}
+
 public class PartDrawingLink
 {
     public Guid PartId { get; set; }

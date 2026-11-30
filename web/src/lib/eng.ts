@@ -16,6 +16,8 @@ export type PartDetail = Omit<PartRow, "drawing" | "drawings"> & {
   numbers?: { key: string; label: string; value: string }[];
   /** The other numbers this part can carry (by its line), for editing. */
   numberFields?: { key: string; label: string; max: number }[];
+  /** The customers the part is for, from the customer list. */
+  customers?: { id: string; name: string }[];
 };
 /** Component and cross part numbers of a CSA assembly, exactly as written. */
 export type AssemblyValues = Record<(typeof assemblyFields)[number][0], string | null>;

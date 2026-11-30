@@ -10,7 +10,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { PickDrawing } from "./LinkDialogs";
 
-type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customer: string; upc: string; notes: string; numbers: Record<string, string> };
+type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customerIds: string[]; upc: string; notes: string; numbers: Record<string, string> };
 
 export function PartRecord() {
   const { id } = useParams();
@@ -37,7 +37,7 @@ export function PartRecord() {
   const all: LinkedDrawing[] = p.drawings ?? (p.drawing ? [p.drawing] : []);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
   const startEdit = () => {
-    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customer: p.customer ?? "", upc: p.upc ?? "", notes: p.notes ?? "", numbers: Object.fromEntries((p.numberFields ?? []).map((d) => [d.key, p.numbers?.find((n) => n.key === d.key)?.value ?? ""])) });
+    setForm({ productLineId: p.productLineId, partNumber: p.partNumber, description: p.description ?? "", drawingNumber: p.drawingNumber ?? "", customerIds: (p.customers ?? []).map((c) => c.id), upc: p.upc ?? "", notes: p.notes ?? "", numbers: Object.fromEntries((p.numberFields ?? []).map((d) => [d.key, p.numbers?.find((n) => n.key === d.key)?.value ?? ""])) });
     setEditing(true);
   };
   const save = async () => {
@@ -45,7 +45,7 @@ export function PartRecord() {
     await act(async () => { await api(`/api/eng/parts/${p.id}`, { method: "PUT", body: form }); setEditing(false); });
     setSaving(false);
   };
-  const field = (k: Exclude<keyof Form, "numbers">, label: string, area = false) => (
+  const field = (k: Exclude<keyof Form, "numbers" | "customerIds">, label: string, area = false) => (
     <label>{label}{area
       ? <textarea value={form![k]} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} rows={3} />
       : <input value={form![k]} onChange={(e) => setForm({ ...form!, [k]: e.target.value })} />}</label>
@@ -68,8 +68,13 @@ export function PartRecord() {
             {field("partNumber", "Part number")}
             {field("description", "Description")}
             {field("drawingNumber", "Drawing number")}
-            <label>Customer <small>pick from the list or type</small><input list="customer-list" value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} />
-              <datalist id="customer-list">{customers.filter((c) => !c.isHidden).map((c) => <option key={c.id} value={c.name} />)}</datalist></label>
+            <fieldset className="checks"><legend>Customers <small>a part can be for more than one; Admin keeps the list</small></legend>
+              {customers.filter((c) => !c.isHidden || form.customerIds.includes(c.id)).map((c) => (
+                <label key={c.id} className="check"><input type="checkbox" checked={form.customerIds.includes(c.id)}
+                  onChange={(e) => setForm({ ...form, customerIds: e.target.checked ? [...form.customerIds, c.id] : form.customerIds.filter((x) => x !== c.id) })} />{c.name}</label>
+              ))}
+              {customers.length === 0 && <span className="muted">No customers on the list yet.</span>}
+            </fieldset>
             <label>UPC <small>as the company has it</small><input className="mono" value={form.upc} maxLength={14} onChange={(e) => setForm({ ...form, upc: e.target.value })} /></label>
             {p.numberFields?.map((d) => (
               <label key={d.key}>{d.label}<input className="mono" value={form.numbers[d.key] ?? ""} maxLength={d.max} onChange={(e) => setForm({ ...form, numbers: { ...form.numbers, [d.key]: e.target.value } })} /></label>
@@ -80,7 +85,7 @@ export function PartRecord() {
           <dl className="props">
             <dt>Description</dt><dd>{p.description ?? "—"}</dd>
             <dt>Drawing number</dt><dd className="mono">{p.drawingNumber ?? "—"}</dd>
-            <dt>Customer</dt><dd>{p.customer ?? "—"}</dd>
+            <dt>Customers</dt><dd>{p.customers?.length ? p.customers.map((c) => c.name).join(", ") : p.customer ?? "—"}</dd>
             <dt>UPC</dt><dd className="mono">{p.upc ?? "—"}</dd>
             {p.numbers?.map((n) => <Fragment key={n.key}><dt>{n.label}</dt><dd className="mono">{n.value}</dd></Fragment>)}
             <dt>Notes</dt><dd className="pre">{p.notes ?? "—"}</dd>

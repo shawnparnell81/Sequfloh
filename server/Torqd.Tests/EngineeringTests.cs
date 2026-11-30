@@ -387,4 +387,62 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
             Assert.Contains(addLines ? "No Part number column" : "No product line is named", tab.GetProperty("skipped").GetString());
         }
     }
+
+    [Fact]
+    public async Task Customers_tag_parts_by_import_and_on_the_part_without_duplicating_parts()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test CSA");
+        async Task<Guid> Cust(string name) => (await Json(await c.PostAsJsonAsync("/api/eng/customers", new { name, isHidden = false }))).GetProperty("id").GetGuid();
+        var a = await Cust("Test Retailer A"); var b = await Cust("Test Retailer B");
+        async Task<JsonElement> Import(string csv, Guid? customer, bool confirm)
+        {
+            var form = new MultipartFormDataContent { { new ByteArrayContent(Text(csv)), "file", "Test Parts.csv" }, { new StringContent(line.ToString()), "lineId" }, { new StringContent(confirm ? "true" : "false"), "confirm" } };
+            if (customer is { } cu) form.Add(new StringContent(cu.ToString()), "customerId");
+            var r = await c.PostAsync("/api/eng/parts/import", form);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            return await Json(r);
+        }
+
+        Assert.Equal(2, (await Import("Part Number,Description\nTEST-C1,First\nTEST-C2,Second\n", a, true)).GetProperty("added").GetInt32());
+        // the same part numbers for another customer: no new parts, the customer is added, nothing else changes
+        var prev = await Import("Part Number,Description\nTEST-C1,Changed\nTEST-C3,Third\n", b, false);
+        Assert.Equal("customer", prev.GetProperty("rows")[0].GetProperty("outcome").GetString());
+        var saved = await Import("Part Number,Description\nTEST-C1,Changed\nTEST-C3,Third\n", b, true);
+        Assert.Equal(1, saved.GetProperty("added").GetInt32());
+        Assert.Equal(1, saved.GetProperty("customerAdds").GetInt32());
+
+        var forB = await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&customerId={b}"));
+        Assert.Equal(new[] { "TEST-C1", "TEST-C3" }, forB.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("partNumber").GetString()!).ToArray());
+        var forA = await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&customerId={a}"));
+        Assert.Equal(2, forA.GetProperty("rows").GetArrayLength());
+        var c1 = forB.GetProperty("rows")[0];
+        Assert.Equal("First", c1.GetProperty("description").GetString()); // not overwritten
+        Assert.Equal("Test Retailer A, Test Retailer B", c1.GetProperty("customer").GetString());
+        Assert.Equal(3, (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}"))).GetProperty("rows").GetArrayLength());
+
+        // importing again for a customer the part already has changes nothing
+        Assert.Equal("skip", (await Import("Part Number\nTEST-C1\n", b, false)).GetProperty("rows")[0].GetProperty("outcome").GetString());
+
+        // the part record shows and edits its customers
+        var id = c1.GetProperty("id").GetGuid();
+        var d = await Json(await c.GetAsync($"/api/eng/parts/{id}"));
+        Assert.Equal(2, d.GetProperty("customers").GetArrayLength());
+        Assert.True((await c.PutAsJsonAsync($"/api/eng/parts/{id}", new { productLineId = line, partNumber = "TEST-C1", description = "First", customerIds = new[] { b } })).IsSuccessStatusCode);
+        d = await Json(await c.GetAsync($"/api/eng/parts/{id}"));
+        Assert.Equal("Test Retailer B", d.GetProperty("customers").EnumerateArray().Single().GetProperty("name").GetString());
+        Assert.Equal("Test Retailer B", d.GetProperty("customer").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/eng/parts/{id}", new { productLineId = line, partNumber = "TEST-C1", customerIds = new[] { Guid.NewGuid() } })).StatusCode);
+
+        // a Customer column in the sheet: a name on the list tags the part; a new name is added to the list (by someone who keeps the list)
+        var col = await Import("Part Number,Customer\nTEST-C4,test retailer a\nTEST-C5,Test Retailer New\n", null, true);
+        Assert.Contains("Test Retailer New", col.GetProperty("newCustomers").EnumerateArray().Select(x => x.GetString()));
+        var custs = await Json(await c.GetAsync("/api/eng/customers"));
+        Assert.Contains(custs.EnumerateArray(), x => x.GetProperty("name").GetString() == "Test Retailer New");
+        Assert.Equal(2, custs.EnumerateArray().First(x => x.GetProperty("id").GetGuid() == a).GetProperty("parts").GetInt32()); // TEST-C2 and TEST-C4
+
+        // renaming a customer renames it on its parts
+        Assert.True((await c.PutAsJsonAsync($"/api/eng/customers/{b}", new { name = "Test Retailer Bee", isHidden = false })).IsSuccessStatusCode);
+        Assert.Equal("Test Retailer Bee", (await Json(await c.GetAsync($"/api/eng/parts/{id}"))).GetProperty("customer").GetString());
+    }
 }
