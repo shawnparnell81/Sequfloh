@@ -455,10 +455,10 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         Guid Id(string name) => custs.EnumerateArray().First(x => x.GetProperty("name").GetString() == name).GetProperty("id").GetGuid();
         // the defaults on the list Shawn already has
         Assert.Equal(new[] { "orNumber" }, custs.EnumerateArray().First(x => x.GetProperty("name").GetString() == "O'Reilly Auto Parts").GetProperty("numberFields").EnumerateArray().Select(x => x.GetString()!).ToArray());
-        Assert.Contains("napaCa", custs.EnumerateArray().First(x => x.GetProperty("name").GetString() == "NAPA").GetProperty("numberFields").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(new[] { "napaPn" }, custs.EnumerateArray().First(x => x.GetProperty("name").GetString() == "NAPA").GetProperty("numberFields").EnumerateArray().Select(x => x.GetString()!).ToArray());
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/eng/customers/{Id("NAPA")}", new { name = "NAPA", isHidden = false, numberFields = new[] { "nope" } })).StatusCode);
 
-        var csv = "Part Number,OREILLY PN,NAPA CA #,Nissan VA #\nTEST-T1,TEST-OR1,TEST-NC1,TEST-NV1\nTEST-T2,/,,\nTEST-T3,,N/A,TEST-NV3\n";
+        var csv = "Part Number,OREILLY PN,NAPA PN,Nissan VA #\nTEST-T1,TEST-OR1,TEST-NC1,TEST-NV1\nTEST-T2,/,,\nTEST-T3,,N/A,TEST-NV3\n";
         async Task<JsonElement> Import(bool confirm)
         {
             var form = new MultipartFormDataContent { { new ByteArrayContent(Text(csv)), "file", "Test Parts.csv" }, { new StringContent(line.ToString()), "lineId" }, { new StringContent(confirm ? "true" : "false"), "confirm" } };
@@ -505,7 +505,7 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         var nissan = (await Json(await c.GetAsync("/api/eng/customers"))).EnumerateArray().First(x => x.GetProperty("name").GetString() == "Nissan");
         Assert.Equal(new[] { "nissanVa" }, nissan.GetProperty("numberFields").EnumerateArray().Select(x => x.GetString()!).ToArray());
 
-        var csv = "Part Number,OREILLY PN,NISSAN PN\nTEST-N1,TEST-OR1,TEST-NV1\nTEST-N2,TEST-OR2,/\n";
+        var csv = "Part Number,OREILLY PN,NISSAN PN,NAPA CA PN,NAPA US PN,Drawing Number\nTEST-N1,TEST-OR1,TEST-NV1,,,\nTEST-N2,TEST-OR2,/,TEST-NC2,TEST-NU2,\n,,TEST-NV3,,,TEST-D3\n,,,TEST-NC4,,TEST-D4\n";
         var form = new MultipartFormDataContent { { new ByteArrayContent(Text(csv)), "file", "Test Parts.csv" }, { new StringContent(line.ToString()), "lineId" }, { new StringContent("true"), "confirm" } };
         var r = await c.PostAsync("/api/eng/parts/import", form);
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
@@ -514,6 +514,22 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         var rows = j.GetProperty("rows").EnumerateArray().ToList();
         Assert.Contains("Nissan", rows[0].GetProperty("customers").EnumerateArray().Select(x => x.GetString()));
         Assert.DoesNotContain("Nissan", rows[1].GetProperty("customers").EnumerateArray().Select(x => x.GetString()));
+        Assert.DoesNotContain("NAPA CA PN", j.GetProperty("unused").EnumerateArray().Select(x => x.GetString()));
+        Assert.DoesNotContain("NAPA US PN", j.GetProperty("unused").EnumerateArray().Select(x => x.GetString()));
+        // NAPA US and NAPA CA are their own customers: offered from the preview, not tagged to plain NAPA
+        Assert.DoesNotContain("NAPA", rows[1].GetProperty("customers").EnumerateArray().Select(x => x.GetString()));
+        var offers = j.GetProperty("customersNotOnList").EnumerateArray().ToDictionary(x => x.GetProperty("name").GetString()!, x => x.GetProperty("fields").EnumerateArray().Select(f => f.GetString()!).ToArray());
+        Assert.Equal(new[] { "napaUs" }, offers["NAPA US"]); Assert.Equal(new[] { "napaCa" }, offers["NAPA CA"]);
+        // a blank Part Number with a Nissan number: the Nissan number is the part number, tagged Nissan, drawing kept
+        Assert.Equal("add", rows[2].GetProperty("outcome").GetString());
+        Assert.Equal("TEST-NV3", rows[2].GetProperty("partNumber").GetString());
+        Assert.Equal("TEST-D3", rows[2].GetProperty("drawingNumber").GetString());
+        Assert.Contains("Nissan", rows[2].GetProperty("customers").EnumerateArray().Select(x => x.GetString()));
+        // no other column stands in for the part number
+        Assert.Equal("invalid", rows[3].GetProperty("outcome").GetString());
+        var p3 = (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&q=TEST-NV3"))).GetProperty("rows").EnumerateArray().Single();
+        Assert.Equal("TEST-D3", p3.GetProperty("drawingNumber").GetString());
+        Assert.Equal("Nissan", p3.GetProperty("customer").GetString());
         var p = (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&q=TEST-N1"))).GetProperty("rows")[0];
         var full = await Json(await c.GetAsync($"/api/eng/parts/{p.GetProperty("id").GetGuid()}"));
         Assert.Contains(full.GetProperty("numbers").EnumerateArray(), n => n.GetProperty("key").GetString() == "nissanVa" && n.GetProperty("value").GetString() == "TEST-NV1");

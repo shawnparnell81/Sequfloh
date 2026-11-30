@@ -25,8 +25,8 @@ public static class PartNumbers
     [
         new("orNumber", "OR #", ["or pn", "or #", "or#", "or no", "or number", "or part number", "or part #", "oreilly", "oreillys", "oreilly #", "oreilly pn", "oreilly part number", "oreillys #", "oreillys pn", "oreillys part number", "o'reilly pn", "o'reilly #", "o'reilly part number"], Customer: "O'Reilly Auto Parts"),
         new("nissanVa", "Nissan VA #", ["nissan va", "nissan va #", "nissan va no", "nissan va number", "nissan va part number", "nissan pn", "nissan #", "nissan no", "nissan number", "nissan part number", "nissan part #", "nissan"], NotTypes: FuelPump, Customer: "Nissan"),
-        new("napaUs", "NAPA US #", ["napa us", "napa us #", "napa us no", "napa us number", "napa usa"], NotTypes: FuelPump, Customer: "NAPA"),
-        new("napaCa", "NAPA CA #", ["napa ca", "napa ca #", "napa ca no", "napa ca number", "napa canada"], NotTypes: FuelPump, Customer: "NAPA"),
+        new("napaUs", "NAPA US #", ["napa us", "napa us #", "napa us no", "napa us number", "napa usa", "napa us pn"], NotTypes: FuelPump, Customer: "NAPA US"),
+        new("napaCa", "NAPA CA #", ["napa ca", "napa ca #", "napa ca no", "napa ca number", "napa canada", "napa ca pn"], NotTypes: FuelPump, Customer: "NAPA CA"),
         new("linyiPn", "LINYI PN", ["linyi pn", "linyi", "linyi #", "linyi part number", "linyi part #"], MatchKey: false),
         new("keyApplication", "Key Application", ["key application", "key applications", "key app", "application", "applications"], 1000, NotTypes: FuelPump, MatchKey: false),
         new("position", "Position", ["position", "pos", "location on vehicle", "mounting position"], NotTypes: FuelPump, MatchKey: false),

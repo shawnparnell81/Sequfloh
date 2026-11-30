@@ -357,6 +357,9 @@ public static class EngineeringEndpoints
                     var pn = Cell(r, "partNumber");
                     var upc = Cell(r, "upc"); if (PartsImport.IsBlank(upc)) upc = "";
                     var numbers = PartNumbers.All.ToDictionary(a => a.Key, a => Cell(r, "n:" + a.Key));
+                    // a row with no part number but a Nissan number is that Nissan number (Shawn, 11/30/2026); no other column stands in
+                    var pnFromNissan = PartsImport.IsBlank(pn) && !PartsImport.IsBlank(numbers["nissanVa"]);
+                    if (pnFromNissan) pn = numbers["nissanVa"];
                     var row = new { row = i + 1, partNumber = pn, description = Cell(r, "description"), drawingNumber = Cell(r, "drawingNumber"), upc, customer = Cell(r, "customer"), notes = Cell(r, "notes") };
                     string outcome = "add", message = "";
                     var key = pn.ToLowerInvariant();
@@ -408,6 +411,7 @@ public static class EngineeringEndpoints
                         if (more.Count > 0 && custAdds.ContainsKey(key)) { custAdds[key].UnionWith(more); message += $" Its customer {string.Join(", ", more.Select(c => custName[c]))} is added to the part."; }
                     }
                     if (outcome == "add" && rowCust.Count > 0) custAdds[key] = [.. rowCust];
+                    if (pnFromNissan && outcome is "add" or "customer") custNote = custNote is null ? "Part number is the Nissan VA # (the Part Number cell is blank)." : $"Part number is the Nissan VA # (the Part Number cell is blank). {custNote}";
                     if (custNote is not null && outcome is "add" or "customer") message = message.Length == 0 ? custNote : $"{message} {custNote}";
                     if (outcome == "add") add++; else if (outcome is "skip" or "customer") skip++; else bad++;
                     rows.Add(new { tab = allTabs ? sheet.Name : null, line = lineName, row.row, row.partNumber, row.description, row.drawingNumber, row.upc, row.customer, outcome, message,
