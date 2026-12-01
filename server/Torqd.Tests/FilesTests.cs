@@ -81,6 +81,13 @@ public class FilesTests(TestApp app) : IAsyncLifetime
             at = b.GetProperty("folders").EnumerateArray().Single(f => f.GetProperty("name").GetString() == name).GetProperty("id").GetGuid();
         }
         Assert.Equal("Test Deep.xlsx", (await Json(await c.GetAsync($"/api/files/browse?folderId={at}"))).GetProperty("files")[0].GetProperty("name").GetString());
+
+        // the whole top folder sent again, with different capitals, matches the folders already there: no second tree, existing files are "Name taken"
+        var whole = await Upload(c, null, "new", ("TEST ISO DOCS/test projects/Test CSA Validation/Test Run 3/Test Sub/Test Deep.xlsx", Text("f")), ("TEST ISO DOCS/test projects/Test New Run/Test New.pdf", Text("g")));
+        Assert.Equal("conflict", whole[0].GetProperty("outcome").GetString());
+        Assert.Equal("created", whole[1].GetProperty("outcome").GetString());
+        var tops = (await Json(await c.GetAsync("/api/files/browse"))).GetProperty("folders").EnumerateArray().Select(f => f.GetProperty("name").GetString()!).Order().ToArray();
+        Assert.Equal(["Test CSA Validation", "Test ISO Docs"], tops);
     }
 
     [Fact]
