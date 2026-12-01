@@ -29,8 +29,8 @@ export type SearchHit = { kind: string; title: string; detail: string; path: str
 export type AppConfig = { appName: string; documentServer: { configured: boolean }; assistant: { enabled: boolean; dailyLimit: number } };
 
 /** Sends a form (files) with the same write header; the browser sets the multipart boundary. */
-export async function upload<T = unknown>(path: string, form: FormData): Promise<T> {
-  const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "X-Torqd": "1" }, body: form });
+export async function upload<T = unknown>(path: string, form: FormData, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "X-Torqd": "1" }, body: form, signal });
   const text = await res.text();
   const data = text ? JSON.parse(text) : undefined;
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Upload failed (${res.status}).`, data);

@@ -49,6 +49,62 @@ export async function readable(file: Blob): Promise<boolean> {
   try { await file.slice(0, 1).arrayBuffer(); return true; } catch { return false; }
 }
 
+/** Resolves to the promise's value, or to `fallback` if it takes longer than `ms` (a read that never finishes). */
+export function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((ok) => {
+    const t = setTimeout(() => ok(fallback), ms);
+    p.then((v) => { clearTimeout(t); ok(v); }, () => { clearTimeout(t); ok(fallback); });
+  });
+}
+
+export type PieceError = Error & { status?: number };
+
+/** Reads a whole file into memory, so sending it can't stall or fail half way on a file the computer won't hand over. */
+export async function readAll(file: Blob): Promise<Blob | null> {
+  try { return new Blob([await file.arrayBuffer()], { type: file.type }); } catch { return null; }
+}
+
+/** Uploads every item in pieces and returns one result per item, in the order they finished.
+ *  Each file is read into memory first. A file the browser can't read (or that doesn't finish reading in time:
+ *  20 s plus 10 s per MB) is reported on its own and the rest carry on.
+ *  A piece that fails is split in half and tried again, down to single files, so one bad file can't stop the folder.
+ *  The server's own refusal of a single file (or a lost sign-in) is reported as is. */
+export async function sendInPieces<T extends { file: Blob; path: string }, R>(items: T[], o: {
+  send: (piece: T[]) => Promise<R[]>;
+  fail: (it: T, why: string) => R;
+  read?: (file: Blob) => Promise<Blob | null>;
+  progress?: (done: number, total: number) => void;
+  checkMs?: number; maxBytes?: number; maxFiles?: number;
+}): Promise<R[]> {
+  const out: R[] = [];
+  const read = o.read ?? readAll;
+  let done = 0;
+  const tick = (n: number) => { done += n; o.progress?.(done, items.length); };
+  let stop = "";
+  const go = async (list: T[], retried: boolean): Promise<void> => {
+    if (list.length === 0) return;
+    if (stop) { list.forEach((it) => out.push(o.fail(it, stop))); tick(list.length); return; }
+    try { out.push(...(await o.send(list))); tick(list.length); return; }
+    catch (e) {
+      const err = e as PieceError;
+      if (err.status === 401 || err.status === 403) { stop = err.message; list.forEach((it) => out.push(o.fail(it, err.message))); tick(list.length); return; }
+      if (list.length > 1) { const mid = Math.ceil(list.length / 2); await go(list.slice(0, mid), false); await go(list.slice(mid), false); return; }
+      if (!retried && err.status === undefined) return go(list, true);
+      out.push(o.fail(list[0], err.message || "Upload failed")); tick(1);
+    }
+  };
+  for (const group of batches(items, o.maxBytes, o.maxFiles)) {
+    const ok: T[] = [];
+    for (const it of group) {
+      const bytes = await within(read(it.file), (o.checkMs ?? 20000) + (it.file.size / (1024 * 1024)) * 10000, null);
+      if (bytes) ok.push({ ...it, file: bytes });
+      else { out.push(o.fail(it, "unreadable")); tick(1); }
+    }
+    await go(ok, false);
+  }
+  return out;
+}
+
 /** Files from an <input>, keeping the folder path when a folder was chosen. */
 export function fromInput(list: FileList | null): Picked[] {
   return Array.from(list ?? []).map((file) => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name }));

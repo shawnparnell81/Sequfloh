@@ -6,7 +6,7 @@ import { useTabTitle } from "../../lib/tabsContext";
 import { Hero } from "../../components/Hero";
 import { PrintButton, RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
-import { batches, fmtSize, fromDrop, fromInput, isOutsideDrag, kindName, MOVE_TYPE, readable, typeBadge, type Picked } from "../../lib/files";
+import { fmtSize, fromDrop, fromInput, isOutsideDrag, kindName, MOVE_TYPE, sendInPieces, typeBadge, type Picked } from "../../lib/files";
 import { UploadResults } from "./UploadResults";
 
 type Move = { kind: "file" | "folder"; id: string; name: string };
@@ -42,37 +42,30 @@ export function Explorer() {
   useEffect(() => { setArchived(false); }, [folderId]);
   useEffect(() => { setData(null); setEditing(false); setResults(null); load(); }, [load]);
 
+  const fileName = (path: string) => path.split("/").pop() || path;
   const send = async (items: Picked[], mode: "new" | "version", into: string | null = folderId) => {
     if (items.length === 0) return;
     const label = mode === "version" ? "Saving new versions" : `Uploading ${items.length} ${items.length === 1 ? "file" : "files"}`;
     setBusy(`${label}…`);
     // Sent in smaller requests: one request for a whole large folder can be cut off on the way, which the browser reports as "Failed to fetch".
-    const all: UploadResult[] = [];
-    const groups = batches(items);
-    let done = 0;
-    for (const group of groups) {
-      if (groups.length > 1) setBusy(`${label}… ${done} of ${items.length} done`);
-      const ok: Picked[] = [];
-      for (const it of group) {
-        if (await readable(it.file)) ok.push(it);
-        else all.push({ path: it.path, outcome: "invalid", message: "Your computer wouldn't let the browser read this file. Close it if it's open in another program (or make it available offline), then upload it again." });
-      }
-      if (ok.length > 0) {
+    // A stuck or unreadable file is named on its own; a failed piece is split and retried, so the rest of the folder always goes up.
+    const all = await sendInPieces<Picked, UploadResult>(items, {
+      progress: (done, total) => setBusy(`${label}… ${done} of ${total} done`),
+      send: async (piece) => {
         const form = new FormData();
         if (into) form.append("folderId", into);
         form.append("mode", mode);
-        for (const it of ok) { form.append("files", it.file, it.file.name); form.append("paths", it.path); }
-        let r: { results: UploadResult[] } | null = null;
-        let failure = "";
-        for (let attempt = 0; attempt < 2 && !r; attempt++) {
-          try { r = await upload<{ results: UploadResult[] }>("/api/files/upload", form); }
-          catch (e) { failure = (e as Error).message; if (e instanceof ApiError) break; }
-        }
-        if (r) all.push(...r.results);
-        else ok.forEach((it) => all.push({ path: it.path, outcome: "invalid", message: `Not uploaded (${failure}). Upload the folder again; files that already made it show as "Name taken" and aren't copied twice.` }));
-      }
-      done += group.length;
-    }
+        for (const it of piece) { form.append("files", it.file, fileName(it.path)); form.append("paths", it.path); }
+        const stop = new AbortController();
+        const timer = setTimeout(() => stop.abort(), 15 * 60 * 1000);
+        try { return (await upload<{ results: UploadResult[] }>("/api/files/upload", form, stop.signal)).results; }
+        catch (e) { throw e instanceof ApiError ? Object.assign(new Error(e.message), { status: e.status }) : new Error(stop.signal.aborted ? "It took too long to send" : (e as Error).message); }
+        finally { clearTimeout(timer); }
+      },
+      fail: (it, why) => ({ path: it.path, outcome: "invalid", message: why === "unreadable"
+        ? "Your computer wouldn't let the browser read this file. Close it if it's open in another program (or make it available offline), then upload the folder again."
+        : `Not uploaded (${why}). Upload the folder again; files that already made it show as "Name taken" and aren't copied twice.` }),
+    });
     const keep = new Map(mode === "new" ? [] : pending);
     items.forEach((it) => keep.set(it.path, it));
     for (const x of all) if (x.outcome !== "conflict") keep.delete(x.path);

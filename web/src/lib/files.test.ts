@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batches, editable, fmtSize, readable, typeBadge } from "./files";
+import { batches, editable, fmtSize, readable, sendInPieces, typeBadge, within } from "./files";
 
 describe("file helpers", () => {
   it("sizes read like Explorer", () => {
@@ -40,4 +40,59 @@ describe("readable", () => {
     const bad = { slice: () => ({ arrayBuffer: () => Promise.reject(new Error("NotReadableError")) }) } as unknown as Blob;
     expect(await readable(bad)).toBe(false);
   });
+});
+
+describe("sendInPieces", () => {
+  type It = { file: Blob; path: string };
+  const make = (n: number): It[] => Array.from({ length: n }, (_, i) => ({ file: new Blob(["x".repeat(10)]), path: `CSA Validation/Sub ${i % 3}/VAL-${i}.xlsx` }));
+  const fail = (it: It, why: string) => ({ path: it.path, outcome: "invalid", why });
+
+  it("sends all 250 files of a folder in three pieces, each file once", async () => {
+    const items = make(250);
+    const pieces: number[] = [];
+    const seen: string[] = [];
+    const out = await sendInPieces(items, { send: async (p) => { pieces.push(p.length); seen.push(...p.map((x) => x.path)); return p.map((x) => ({ path: x.path, outcome: "created" })); }, fail });
+    expect(pieces).toEqual([100, 100, 50]);
+    expect(seen.sort()).toEqual(items.map((x) => x.path).sort());
+    expect(out.filter((r) => r.outcome === "created")).toHaveLength(250);
+  });
+
+  it("a file that never finishes reading is named and the rest still go up", async () => {
+    const items = make(150);
+    const stuck = items[120].file;
+    const out = await sendInPieces(items, { checkMs: 20, read: (f) => (f === stuck ? new Promise<Blob | null>(() => {}) : Promise.resolve(f)),
+      send: async (p) => p.map((x) => ({ path: x.path, outcome: "created" })), fail });
+    expect(out.filter((r) => r.outcome === "created")).toHaveLength(149);
+    expect(out.find((r) => r.outcome === "invalid")).toMatchObject({ path: items[120].path, why: "unreadable" });
+  });
+
+  it("a piece that fails is split until only the bad file is left", async () => {
+    const items = make(130);
+    const bad = items[105].path;
+    let calls = 0;
+    const out = await sendInPieces(items, { send: async (p) => { calls++; if (p.some((x) => x.path === bad)) throw new Error("Failed to fetch"); return p.map((x) => ({ path: x.path, outcome: "created" })); }, fail });
+    expect(out.filter((r) => r.outcome === "created")).toHaveLength(129);
+    expect(out.filter((r) => r.outcome === "invalid").map((r) => r.path)).toEqual([bad]);
+    expect(calls).toBeLessThan(30);
+  });
+
+  it("a lost sign-in stops sending and names every file left", async () => {
+    const items = make(120);
+    let calls = 0;
+    const out = await sendInPieces(items, { send: async (p) => { calls++; if (calls > 1) throw Object.assign(new Error("Sign in again."), { status: 401 }); return p.map((x) => ({ path: x.path, outcome: "created" })); }, fail });
+    expect(calls).toBe(2);
+    expect(out.filter((r) => r.outcome === "created")).toHaveLength(100);
+    expect(out.filter((r) => r.outcome === "invalid")).toHaveLength(20);
+  });
+
+  it("sends the bytes read into memory, keeping every path", async () => {
+    const items = make(3);
+    const sent: It[] = [];
+    await sendInPieces(items, { send: async (p) => { sent.push(...p); return p.map((x) => ({ path: x.path, outcome: "created" })); }, fail });
+    expect(sent.map((x) => x.path)).toEqual(items.map((x) => x.path));
+    expect(await sent[0].file.text()).toBe("x".repeat(10));
+    expect(sent[0].file).not.toBe(items[0].file);
+  });
+
+  it("within falls back when a promise never settles", async () => expect(await within(new Promise<boolean>(() => {}), 10, false)).toBe(false));
 });
