@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, upload, type Browse, type FolderPath, type UploadResult } from "../../lib/api";
+import { api, ApiError, upload, type Browse, type FolderPath, type UploadResult } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { Hero } from "../../components/Hero";
 import { PrintButton, RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
-import { fmtSize, fromDrop, fromInput, isOutsideDrag, kindName, MOVE_TYPE, typeBadge, type Picked } from "../../lib/files";
+import { batches, fmtSize, fromDrop, fromInput, isOutsideDrag, kindName, MOVE_TYPE, readable, typeBadge, type Picked } from "../../lib/files";
 import { UploadResults } from "./UploadResults";
 
 type Move = { kind: "file" | "folder"; id: string; name: string };
@@ -44,20 +44,41 @@ export function Explorer() {
 
   const send = async (items: Picked[], mode: "new" | "version", into: string | null = folderId) => {
     if (items.length === 0) return;
-    setBusy(mode === "version" ? "Saving new versions…" : `Uploading ${items.length} ${items.length === 1 ? "file" : "files"}…`);
-    try {
-      const form = new FormData();
-      if (into) form.append("folderId", into);
-      form.append("mode", mode);
-      for (const it of items) { form.append("files", it.file, it.file.name); form.append("paths", it.path); }
-      const r = await upload<{ results: UploadResult[] }>("/api/files/upload", form);
-      const keep = new Map(mode === "new" ? [] : pending);
-      items.forEach((it) => keep.set(it.path, it));
-      for (const x of r.results) if (x.outcome !== "conflict") keep.delete(x.path);
-      setPending(keep);
-      setResults((prev) => (mode === "version" && prev ? [...prev.filter((p) => !r.results.some((x) => x.path === p.path)), ...r.results] : r.results));
-      await load();
-    } catch (e) { setError((e as Error).message); }
+    const label = mode === "version" ? "Saving new versions" : `Uploading ${items.length} ${items.length === 1 ? "file" : "files"}`;
+    setBusy(`${label}…`);
+    // Sent in smaller requests: one request for a whole large folder can be cut off on the way, which the browser reports as "Failed to fetch".
+    const all: UploadResult[] = [];
+    const groups = batches(items);
+    let done = 0;
+    for (const group of groups) {
+      if (groups.length > 1) setBusy(`${label}… ${done} of ${items.length} done`);
+      const ok: Picked[] = [];
+      for (const it of group) {
+        if (await readable(it.file)) ok.push(it);
+        else all.push({ path: it.path, outcome: "invalid", message: "Your computer wouldn't let the browser read this file. Close it if it's open in another program (or make it available offline), then upload it again." });
+      }
+      if (ok.length > 0) {
+        const form = new FormData();
+        if (into) form.append("folderId", into);
+        form.append("mode", mode);
+        for (const it of ok) { form.append("files", it.file, it.file.name); form.append("paths", it.path); }
+        let r: { results: UploadResult[] } | null = null;
+        let failure = "";
+        for (let attempt = 0; attempt < 2 && !r; attempt++) {
+          try { r = await upload<{ results: UploadResult[] }>("/api/files/upload", form); }
+          catch (e) { failure = (e as Error).message; if (e instanceof ApiError) break; }
+        }
+        if (r) all.push(...r.results);
+        else ok.forEach((it) => all.push({ path: it.path, outcome: "invalid", message: `Not uploaded (${failure}). Upload the folder again; files that already made it show as "Name taken" and aren't copied twice.` }));
+      }
+      done += group.length;
+    }
+    const keep = new Map(mode === "new" ? [] : pending);
+    items.forEach((it) => keep.set(it.path, it));
+    for (const x of all) if (x.outcome !== "conflict") keep.delete(x.path);
+    setPending(keep);
+    setResults((prev) => (mode === "version" && prev ? [...prev.filter((p) => !all.some((x) => x.path === p.path)), ...all] : all));
+    try { await load(); } catch (e) { setError((e as Error).message); }
     setBusy("");
   };
 

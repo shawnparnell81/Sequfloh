@@ -28,6 +28,27 @@ export const kindName = (ext: string) => KIND[ext.toLowerCase()] ?? (ext ? `${ex
 
 export const editable = (ext: string) => ["xlsx", "xlsm", "xls", "csv", "docx", "docm", "doc", "txt", "rtf", "odt", "ods", "pptx", "ppt", "odp"].includes(ext.toLowerCase());
 
+/** Splits a big upload into requests of at most maxFiles files and about maxBytes each (a file bigger than that goes alone),
+ *  so one huge folder never rides on a single request the hosting proxy can cut off. Order is kept. */
+export function batches<T extends { file: { size: number } }>(items: T[], maxBytes = 50 * 1024 * 1024, maxFiles = 100): T[][] {
+  const out: T[][] = [];
+  let cur: T[] = [];
+  let bytes = 0;
+  for (const it of items) {
+    if (cur.length > 0 && (cur.length >= maxFiles || bytes + it.file.size > maxBytes)) { out.push(cur); cur = []; bytes = 0; }
+    cur.push(it);
+    bytes += it.file.size;
+  }
+  if (cur.length > 0) out.push(cur);
+  return out;
+}
+
+/** True when the browser can still read the file. A file that's open and locked in another program (Excel's ~$ owner files),
+ *  changed since it was picked, or not downloaded from the cloud can't be read, and would make the whole request fail. */
+export async function readable(file: Blob): Promise<boolean> {
+  try { await file.slice(0, 1).arrayBuffer(); return true; } catch { return false; }
+}
+
 /** Files from an <input>, keeping the folder path when a folder was chosen. */
 export function fromInput(list: FileList | null): Picked[] {
   return Array.from(list ?? []).map((file) => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name }));

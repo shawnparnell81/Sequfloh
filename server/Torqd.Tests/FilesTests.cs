@@ -51,6 +51,39 @@ public class FilesTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_folder_sent_in_several_requests_lands_in_one_tree_and_sending_it_again_copies_nothing()
+    {
+        var c = await app.SetupAdminAsync();
+        Assert.All((await Upload(c, null, "new", ("Test CSA Validation/Test Run 1/Test Data #1 (rev A).xlsx", Text("a")), ("Test CSA Validation/Test Notes.pdf", Text("b")))).EnumerateArray(),
+            r => Assert.Equal("created", r.GetProperty("outcome").GetString()));
+        Assert.All((await Upload(c, null, "new", ("Test CSA Validation/Test Run 1/Test Data #2.xlsx", Text("c")), ("Test CSA Validation/Test Run 2/Test Photo.jpg", Text("d")))).EnumerateArray(),
+            r => Assert.Equal("created", r.GetProperty("outcome").GetString()));
+        var root = await Json(await c.GetAsync("/api/files/browse"));
+        var top = root.GetProperty("folders").EnumerateArray().Single();
+        Assert.Equal("Test CSA Validation", top.GetProperty("name").GetString());
+        var inside = await Json(await c.GetAsync($"/api/files/browse?folderId={top.GetProperty("id").GetGuid()}"));
+        Assert.Equal(["Test Run 1", "Test Run 2"], inside.GetProperty("folders").EnumerateArray().Select(f => f.GetProperty("name").GetString()!).Order().ToArray());
+        var run1 = inside.GetProperty("folders").EnumerateArray().First(f => f.GetProperty("name").GetString() == "Test Run 1").GetProperty("id").GetGuid();
+        Assert.Equal(["Test Data #1 (rev A).xlsx", "Test Data #2.xlsx"], (await Json(await c.GetAsync($"/api/files/browse?folderId={run1}"))).GetProperty("files").EnumerateArray().Select(f => f.GetProperty("name").GetString()!).Order().ToArray());
+
+        var again = await Upload(c, null, "new", ("Test CSA Validation/Test Run 1/Test Data #1 (rev A).xlsx", Text("a")), ("Test CSA Validation/Test Run 2/Test Extra.txt", Text("e")));
+        Assert.Equal("conflict", again[0].GetProperty("outcome").GetString());
+        Assert.Equal("created", again[1].GetProperty("outcome").GetString());
+        Assert.Equal(2, (await Json(await c.GetAsync($"/api/files/browse?folderId={run1}"))).GetProperty("files").GetArrayLength());
+
+        // every depth is kept: ISO folder / project / validation / run / sub-run / file
+        var deep = await Upload(c, null, "new", ("Test ISO Docs/Test Projects/Test CSA Validation/Test Run 3/Test Sub/Test Deep.xlsx", Text("f")));
+        Assert.Equal("created", deep[0].GetProperty("outcome").GetString());
+        Guid? at = null;
+        foreach (var name in new[] { "Test ISO Docs", "Test Projects", "Test CSA Validation", "Test Run 3", "Test Sub" })
+        {
+            var b = await Json(await c.GetAsync(at is null ? "/api/files/browse" : $"/api/files/browse?folderId={at}"));
+            at = b.GetProperty("folders").EnumerateArray().Single(f => f.GetProperty("name").GetString() == name).GetProperty("id").GetGuid();
+        }
+        Assert.Equal("Test Deep.xlsx", (await Json(await c.GetAsync($"/api/files/browse?folderId={at}"))).GetProperty("files")[0].GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task Uploads_keep_the_exact_name_and_a_same_name_upload_is_never_renamed()
     {
         var c = await app.SetupAdminAsync();
