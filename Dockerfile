@@ -15,6 +15,8 @@ COPY server/Torqd.Api/ server/Torqd.Api/
 RUN dotnet publish server/Torqd.Api/Torqd.Api.csproj -c Release -o /out/app --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+# fonts for the monthly quality report PDF and charts
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberation && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=api /out/app ./
 COPY --from=web /out/wwwroot ./wwwroot

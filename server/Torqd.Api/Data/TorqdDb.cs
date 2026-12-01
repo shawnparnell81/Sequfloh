@@ -51,6 +51,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<PartCustomer> PartCustomers => Set<PartCustomer>();
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Brand> Brands => Set<Brand>();
+    public DbSet<Reports.Quality.MonthlyQualityReport> MonthlyQualityReports => Set<Reports.Quality.MonthlyQualityReport>();
+    public DbSet<Reports.Quality.MonthlyReportFile> MonthlyReportFiles => Set<Reports.Quality.MonthlyReportFile>();
     public DbSet<PartBrand> PartBrands => Set<PartBrand>();
     public DbSet<PartAssembly> PartAssemblies => Set<PartAssembly>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
@@ -568,6 +570,27 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasIndex(x => x.BrandId);
             e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Brand>().WithMany().HasForeignKey(x => x.BrandId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Reports.Quality.MonthlyQualityReport>(e =>
+        {
+            e.ToTable("monthly_quality_reports");
+            e.HasIndex(x => new { x.Year, x.Month }).IsUnique();
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.FlatRate).HasPrecision(12, 2);
+            e.Property(x => x.FinalizedByName).HasMaxLength(200);
+            e.Property(x => x.CreatedByName).HasMaxLength(200);
+            e.Property(x => x.ReopenReason).HasMaxLength(2000);
+        });
+        b.Entity<Reports.Quality.MonthlyReportFile>(e =>
+        {
+            e.ToTable("monthly_quality_report_files");
+            e.HasIndex(x => x.ReportId);
+            e.Property(x => x.FileType).HasMaxLength(60);
+            e.Property(x => x.FileName).HasMaxLength(255);
+            e.Property(x => x.ContentType).HasMaxLength(200);
+            e.Property(x => x.StorageKey).HasMaxLength(64);
+            e.Property(x => x.UploadedByName).HasMaxLength(200);
+            e.HasOne<Reports.Quality.MonthlyQualityReport>().WithMany().HasForeignKey(x => x.ReportId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Brand>(e =>
         {

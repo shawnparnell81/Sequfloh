@@ -52,6 +52,7 @@ import { ChargebackRecord } from "./pages/reports/ChargebackRecord";
 import { ChargebackPrint } from "./pages/view/ChargebackPrint";
 import { SavedReports } from "./pages/reports/SavedReports";
 import { ReportRecord } from "./pages/reports/ReportRecord";
+import { MonthlyQualityList, MonthlyQualityRecord } from "./pages/reports/MonthlyQuality";
 import { ReportPrint } from "./pages/view/ReportPrint";
 import { InvitePage, SharePage } from "./pages/public/PublicPages";
 import { Messages } from "./pages/messages/Messages";
@@ -102,6 +103,8 @@ export function App() {
           {can("reports.view") && <Route path="/reports/monthly" element={<SavedReports kind="monthly" />} />}
           {can("reports.view") && <Route path="/reports/time" element={<SavedReports kind="time" />} />}
           {can("reports.view") && <Route path="/reports/work-orders" element={<SavedReports kind="wo" />} />}
+          {can("reports.view") && <Route path="/reports/quality" element={<MonthlyQualityList />} />}
+          {can("reports.view") && <Route path="/reports/quality/:id" element={<MonthlyQualityRecord />} />}
           {can("reports.edit") && <Route path="/reports/r/new" element={<ReportRecord />} />}
           {can("reports.view") && <Route path="/reports/r/:id" element={<ReportRecord />} />}
           {can("messages.use") && <Route path="/messages" element={<Messages />} />}

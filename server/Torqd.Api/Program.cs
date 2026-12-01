@@ -35,6 +35,7 @@ else
     builder.Services.AddSingleton<IFileStore, LocalFileStore>();
 builder.Services.AddScoped<FileService>();
 builder.Services.AddScoped<Torqd.Api.Forms.FormsService>();
+builder.Services.AddScoped<Torqd.Api.Reports.Quality.MonthlyQualityService>();
 builder.Services.AddHttpClient("onlyoffice", c => c.Timeout = TimeSpan.FromMinutes(2));
 var maxUpload = builder.Configuration.GetValue("Files:MaxUploadMb", 2048L) * 1024 * 1024;
 builder.Services.Configure<FormOptions>(o => { o.MultipartBodyLengthLimit = maxUpload; o.ValueCountLimit = 20000; });
@@ -104,6 +105,7 @@ Torqd.Api.Forms.Built.BuiltFormEndpoints.MapBuiltForms(app);
 Torqd.Api.Projects.ProjectEndpoints.MapProjects(app);
 Torqd.Api.Projects.ChargebackEndpoints.MapChargebacks(app);
 Torqd.Api.Reports.ReportEndpoints.MapReports(app);
+Torqd.Api.Reports.Quality.MonthlyQualityEndpoints.MapMonthlyQuality(app);
 Torqd.Api.Messages.MessageEndpoints.MapMessages(app);
 Torqd.Api.Switchover.SwitchoverEndpoints.MapSwitchover(app);
 Torqd.Api.Sharing.ShareEndpoints.MapSharing(app);

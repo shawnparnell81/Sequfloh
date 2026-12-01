@@ -7,7 +7,7 @@ export const KINDS: { key: ReportKind; label: string; path: string; blurb: strin
   { key: "wo", label: "Work orders", path: "/reports/work-orders", blurb: "Orders opened, closed, cancelled or worked in a period, by status, type and product line." },
 ];
 export const kindLabel = (k: ReportKind) => (k === "monthly" ? "Monthly report" : k === "time" ? "Time report" : "Work order report");
-export const REPORT_TABS = [{ path: "/reports", label: "Chargebacks" }, ...KINDS.map((k) => ({ path: k.path, label: k.label }))];
+export const REPORT_TABS = [{ path: "/reports", label: "Chargebacks" }, ...KINDS.map((k) => ({ path: k.path, label: k.label })), { path: "/reports/quality", label: "Monthly quality" }];
 
 export type Kv = { label: string; value: number | string | null; format: "hours" | "count" | "money" | "date" | "days" | "text" };
 export type CountRow = { label: string; count: number };
