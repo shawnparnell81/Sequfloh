@@ -6,7 +6,9 @@ public static class FormKind
     public const string General = "general";
     public const string Validation = "validation";
     public const string Fai = "fai";
-    public static readonly string[] All = [General, Validation, Fai];
+    /// <summary>Development documents. Like General, not assigned to product lines or work orders.</summary>
+    public const string Development = "development";
+    public static readonly string[] All = [General, Validation, Fai, Development];
     public static bool Assignable(string k) => k is Validation or Fai;
 }
 

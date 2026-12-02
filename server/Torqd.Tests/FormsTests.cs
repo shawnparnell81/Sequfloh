@@ -29,6 +29,22 @@ public class FormsTests(TestApp app) : IAsyncLifetime
     static MultipartFormDataContent Upload(string text, string name) => new() { { new ByteArrayContent(Encoding.UTF8.GetBytes(text)), "file", name } };
 
     [Fact]
+    public async Task A_development_blank_has_its_own_filter_and_is_not_assigned_to_product_lines()
+    {
+        var c = await app.SetupAdminAsync();
+        var dev = await Blank(c, "Test Development Document", "development", "Test Development Document.xlsx");
+        await Blank(c, "Test General Form", "general", "Test General Form.csv");
+        var only = await Json(await c.GetAsync("/api/forms?kind=development"));
+        Assert.Equal("Test Development Document", only.EnumerateArray().Single().GetProperty("title").GetString());
+        Assert.Equal(2, (await Json(await c.GetAsync("/api/forms"))).GetArrayLength());
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = dev })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "validation", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "development", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "dev", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
+    }
+
+    [Fact]
     public async Task Filling_copies_the_blank_saves_it_alongside_and_reuse_submit_and_sign_off_work()
     {
         var c = await app.SetupAdminAsync();
