@@ -106,7 +106,7 @@ public static class WorkInstructionEndpoints
         }).RequireAny(Permissions.WiDelete);
 
         // A new revision goes back to Draft until it is approved again.
-        g.MapPost("/{id:guid}/revisions", async (Guid id, HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        g.MapPost("/{id:guid}/revisions", async (Guid id, HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, DocumentApproval approvals, CancellationToken ct) =>
         {
             var w = await db.WorkInstructions.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (w is null) return Results.NotFound();
@@ -120,13 +120,15 @@ public static class WorkInstructionEndpoints
             var name = Path.GetFileName(file.FileName);
             if (FileNames.Problem(name) is { } bad) return Validate.Problem(bad);
             var seq = (await db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == id).MaxAsync(r => (int?)r.Seq, ct) ?? 0) + 1;
-            var me = (await current.GetAsync())?.DisplayName;
+            var user = await current.GetAsync();
+            var me = user?.DisplayName;
             var (sk, size) = await DrawingEndpoints.StoreAsync(store, file, ct);
             db.WorkInstructionRevisions.Add(new WorkInstructionRevision { WorkInstructionId = id, Seq = seq, Revision = rev, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, Note = NoteOf(form) });
             w.Status = WiStatus.Draft; w.ApprovedByName = null; w.ApprovedAt = null; w.ApprovalSignature = null; w.ApprovalMeaning = null; w.ApprovedRevision = null; w.RejectedByName = null; w.RejectReason = null;
             w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = me;
             await db.SaveChangesAsync(ct);
             await audit.RecordAsync("edit", "work-instruction", id.ToString(), $"Revised work instruction {w.Number} to {rev}");
+            await approvals.NoteSubjectSavedAsync("work-instructions", "wi", id, seq, new Actor(user?.Id, me), ct);
             return Results.Ok(new { id });
         }).RequireAny(Permissions.WiEdit);
 

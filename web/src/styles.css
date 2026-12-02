@@ -1030,3 +1030,6 @@ label.pick-row.person { cursor: pointer; }
 .mq-table input { width: 100%; min-width: 60px; }
 .mq-img { max-width: 100%; border: 1px solid var(--line, #ddd); margin: 8px 0; }
 .mq-sources { margin: 6px 0 0 18px; }
+
+.edit-approval { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fpick-list button.on { background: var(--brand-tint); color: var(--brand); }

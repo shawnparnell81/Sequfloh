@@ -8,6 +8,9 @@ export function engItems(path: string) {
     { path: "/engineering/drawings", label: "Drawings" },
     { path: "/engineering/history", label: "Revision history" },
     { path: "/engineering/wi", label: "Work instructions" },
+    { path: "/engineering/procedures", label: "Procedures", on: path.startsWith("/engineering/procedures") },
+    { path: "/engineering/calibration", label: "Calibration" },
+    { path: "/engineering/master-documents", label: "Master Documents" },
     { path: "/engineering/lines", label: "Product lines" },
   ];
 }

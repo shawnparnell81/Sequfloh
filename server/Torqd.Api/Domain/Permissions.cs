@@ -30,6 +30,8 @@ public static class Permissions
     public const string WiEdit = "wi.edit";
     public const string WiApprove = "wi.approve";
     public const string WiDelete = "wi.delete";
+    /// <summary>Approve a saved edit in a document area that has approval turned on. Admin grants this on a role; no role is hard-coded.</summary>
+    public const string DocsApprove = "docs.approve";
     public const string WoView = "wo.view";
     public const string WoCreate = "wo.create";
     public const string WoEdit = "wo.edit";
@@ -83,7 +85,7 @@ public static class Permissions
         new(FilesRelease, "Files", "Release other people's check-outs", "Undo a check-out held by someone else."),
         new(FilesShare, "Files", "Share files", "Make an expiring link to one file, and turn links off early."),
         new(FilesArchive, "Files", "Archive and restore files", "Archive files (kept with every version, hidden from the Explorer and search) and restore them."),
-        new(EngView, "Engineering", "See engineering", "Open the Part Master, drawings, revision history and work instructions, and download their files."),
+        new(EngView, "Engineering", "See engineering", "Open the Part Master, drawings, revision history, work instructions, procedures, calibration and master documents, and download their files."),
         new(LinesManage, "Engineering", "Manage product lines and customers", "Add, rename, reorder, leave out and show product lines, and keep the customer and retailer list."),
         new(PartsEdit, "Engineering", "Add, edit and import parts", "Add parts, edit them inline, import parts files and move parts between lines."),
         new(PartsDelete, "Engineering", "Delete parts", "Delete a part, or every part in a product line."),
@@ -96,6 +98,7 @@ public static class Permissions
         new(WiEdit, "Engineering", "Create and revise work instructions", "Add work instructions, revise them, submit them for approval, archive and restore."),
         new(WiApprove, "Engineering", "Approve work instructions", "Approve a work instruction in review with an electronic signature (password and typed name), or reject it."),
         new(WiDelete, "Engineering", "Delete work instructions", "Delete a work instruction with every revision."),
+        new(DocsApprove, "Engineering", "Approve saved edits", "Approve a saved edit in a document area that has approval turned on (Policies and Procedures, Drawings, Work Instructions, or another area added later)."),
         new(WoView, "Work orders", "See work orders and the Shop Floor", "Open the Shop Floor board and work orders, print travelers, and open their drawings, work instructions and forms."),
         new(WoCreate, "Work orders", "Create work orders", "Make new work orders and duplicate existing ones."),
         new(WoEdit, "Work orders", "Edit work orders", "Change an order's details, parts list, links and crew, and put orders on hold or resume them."),

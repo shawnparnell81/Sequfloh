@@ -34,6 +34,8 @@ public static class EngineeringEndpoints
     {
         var g = app.MapGroup("/api/eng");
         g.MapAssemblies();
+        g.MapEngDocuments();
+        app.MapEngDocumentSettings();
 
         // ---------- Customers and retailers: Admin keeps the list; parts and orders pick from it ----------
         g.MapGet("/customers", async (TorqdDb db) =>

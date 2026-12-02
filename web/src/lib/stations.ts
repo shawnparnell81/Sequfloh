@@ -23,6 +23,7 @@ export const adminPages = [
   { path: "/admin/wo-types", label: "Work order types", perms: ["wo.types"] },
   { path: "/forms/assign", label: "Form assignments", perms: ["forms.assign"] },
   { path: "/admin/sign-in", label: "Sign-in", perms: ["admin.signin"] },
+  { path: "/admin/documents", label: "Document settings", perms: ["settings.manage"] },
   { path: "/admin/switch-over", label: "Switch-over", perms: ["settings.manage"] },
 ];
 
@@ -34,7 +35,7 @@ export function titleFor(path: string): string {
   if (path === "/admin") return "Admin";
   if (path === "/engineering") return "Part Master";
   if (path.startsWith("/engineering/")) {
-    const sub: Record<string, string> = { drawings: "Drawings", history: "Revision history", wi: "Work instructions", lines: "Product lines", parts: "Part" };
+    const sub: Record<string, string> = { drawings: "Drawings", history: "Revision history", wi: "Work instructions", procedures: "Procedures", calibration: "Calibration", "master-documents": "Master Documents", lines: "Product lines", parts: "Part" };
     return sub[path.split("/")[2]] ?? "Engineering";
   }
   if (path === "/forms/filled") return "Filled forms";

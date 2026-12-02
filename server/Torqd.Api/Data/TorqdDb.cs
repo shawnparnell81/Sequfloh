@@ -12,6 +12,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<AppSetting> Settings => Set<AppSetting>();
+    public DbSet<DocumentEditApproval> DocumentEditApprovals => Set<DocumentEditApproval>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Folder> Folders => Set<Folder>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
@@ -140,6 +141,17 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.ToTable("settings");
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(80);
+        });
+
+        b.Entity<DocumentEditApproval>(e =>
+        {
+            e.ToTable("document_edit_approvals");
+            e.HasIndex(x => new { x.SubjectType, x.SubjectId, x.Version });
+            e.Property(x => x.Area).HasMaxLength(80);
+            e.Property(x => x.SubjectType).HasMaxLength(40);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.SavedByName).HasMaxLength(200);
+            e.Property(x => x.ApprovedByName).HasMaxLength(200);
         });
         b.Entity<AuditEntry>(e =>
         {

@@ -216,7 +216,7 @@ public static class FileEndpoints
                 .Select(v => new { v.Number, v.Size, v.UploadedAt, v.UploadedByName, v.Note, v.Sha256 }).ToListAsync();
             var trail = await files.BreadcrumbAsync(f.FolderId);
             return Results.Ok(new { file = FileDto(f), versions, breadcrumb = trail.Select(t => new { t.Id, t.Name }) });
-        }).RequireAny(Permissions.FilesView);
+        }).RequireAny(Permissions.FilesView, Permissions.EngView);
 
         g.MapPut("/{id:guid}", async (Guid id, FileUpdate req, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit) =>
         {
@@ -353,7 +353,7 @@ public static class FileEndpoints
             var (f, ver) = await FindAsync(db, id, v, ct);
             if (f is null || ver is null) return Results.NotFound();
             return Results.File(await store.OpenReadAsync(ver.StorageKey, ct), f.ContentType, f.Name);
-        }).RequireAny(Permissions.FilesView);
+        }).RequireAny(Permissions.FilesView, Permissions.EngView);
 
         g.MapGet("/{id:guid}/inline", async (Guid id, int? v, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
         {
@@ -365,7 +365,7 @@ public static class FileEndpoints
             response.Headers.ContentDisposition = cd.ToString();
             response.Headers.XContentTypeOptions = "nosniff";
             return Results.Stream(await store.OpenReadAsync(ver.StorageKey, ct), f.ContentType);
-        }).RequireAny(Permissions.FilesView);
+        }).RequireAny(Permissions.FilesView, Permissions.EngView);
 
         g.MapGet("/{id:guid}/preview", async (Guid id, int? v, TorqdDb db, IFileStore store, CancellationToken ct) =>
         {
@@ -393,7 +393,7 @@ public static class FileEndpoints
             {
                 return Results.Ok(new { kind = "error" });
             }
-        }).RequireAny(Permissions.FilesView);
+        }).RequireAny(Permissions.FilesView, Permissions.EngView);
     }
 
     public static async Task<Actor> ActorAsync(CurrentUser current)

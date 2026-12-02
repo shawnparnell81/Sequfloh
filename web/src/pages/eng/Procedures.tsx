@@ -1,0 +1,77 @@
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, type FileRec, type VersionRec } from "../../lib/api";
+import { useAuth } from "../../lib/auth";
+import { editable, fmtSize, kindName, typeBadge } from "../../lib/files";
+import { PrintButton } from "../../components/RecordBar";
+import { EditApproval } from "../../components/EditApproval";
+import { Preview } from "../files/Preview";
+import { fmtDate } from "../admin/AdminFrame";
+import { EngFrame } from "./EngFrame";
+
+type List = { folder: { id: string; name: string } | null; path: string | null; files: { file: FileRec; approval?: { required: boolean; status?: string } }[] };
+type Detail = { file: FileRec; versions: VersionRec[] };
+
+export function Procedures() {
+  const navigate = useNavigate();
+  const [data, setData] = useState<List | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => api<List>("/api/eng/docs/procedures").then(setData).catch((e) => setError(e.message)), []);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <EngFrame title="Procedures" kicker={data?.files ? `${data.files.length} file${data.files.length === 1 ? "" : "s"}` : undefined}>
+      {error && <div className="error">{error}</div>}
+      <div className="pm-tools no-print"><span className="spacer" /><PrintButton /></div>
+      {data && !data.folder && <div className="drop-empty"><b>No Procedures folder chosen</b><span>An Admin can point this tab at a File Room folder in Admin · Document settings.</span></div>}
+      {data?.folder && data.files.length === 0 && <div className="drop-empty"><b>No files in {data.folder.name}</b></div>}
+      {data && data.files.length > 0 && (
+        <table className="grid-table">
+          <thead><tr><th>File</th><th>Type</th><th>Last saved</th></tr></thead>
+          <tbody>{data.files.map(({ file: f }) => {
+            const b = typeBadge(f.extension);
+            return (
+              <tr key={f.id} onClick={() => navigate(`/engineering/procedures/${f.id}`)}>
+                <td className="strong"><span className="fname"><span className={`ftype ${b.tone}`}>{b.label}</span><Link to={`/engineering/procedures/${f.id}`}>{f.name}</Link></span></td>
+                <td>{kindName(f.extension)}</td>
+                <td>{fmtDate(f.updatedAt)}{f.updatedByName && ` · ${f.updatedByName}`}</td>
+              </tr>
+            );
+          })}</tbody>
+        </table>
+      )}
+      {data?.path && <p className="muted small no-print">From the File Room: {data.path}</p>}
+    </EngFrame>
+  );
+}
+
+export function ProcedureFile() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { can } = useAuth();
+  const [d, setD] = useState<Detail | null>(null);
+  const [docServer, setDocServer] = useState<boolean | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api<Detail>(`/api/files/${id}`).then(setD).catch((e) => setError(e.message)); }, [id]);
+  useEffect(() => { api<{ documentServer: { configured: boolean } }>("/api/config").then((c) => setDocServer(c.documentServer.configured)).catch(() => setDocServer(false)); }, []);
+  if (!d) return <EngFrame title="Procedures">{error && <div className="error">{error}</div>}</EngFrame>;
+  const f = d.file;
+  return (
+    <EngFrame title={f.name} kicker="Procedures">
+      {error && <div className="error">{error}</div>}
+      <div className="file-actions no-print">
+        <a className="btn primary" href={`/api/files/${f.id}/download`}>Download</a>
+        {editable(f.extension) && can("files.edit") && (
+          <button className="btn dark" disabled={!docServer} onClick={() => navigate(`/files/file/${f.id}/edit`)}
+            title={docServer ? undefined : "The document server isn't set up yet. Admin connects it in settings."}>
+            Open in editor{docServer === false ? " · not configured" : ""}
+          </button>
+        )}
+        <EditApproval area="policies-procedures" fileId={f.id} name={f.name} />
+        <span className="spacer" /><PrintButton />
+      </div>
+      <div className="muted small">{kindName(f.extension)} · {fmtSize(f.size)} · v{f.version} · Last saved {fmtDate(f.updatedAt)}{f.updatedByName && ` · ${f.updatedByName}`}</div>
+      <div className="section-label">Preview</div>
+      <Preview file={f} version={f.version} />
+    </EngFrame>
+  );
+}

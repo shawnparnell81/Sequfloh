@@ -242,7 +242,7 @@ public static class DrawingEndpoints
         }).RequireAny(Permissions.DrawingsDeleteAll);
 
         // Revise: the engineer uploads the file and types the revision. The system never works out a revision.
-        g.MapPost("/{id:guid}/revisions", async (Guid id, HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        g.MapPost("/{id:guid}/revisions", async (Guid id, HttpRequest request, TorqdDb db, IFileStore store, CurrentUser current, AuditTrail audit, DocumentApproval approvals, CancellationToken ct) =>
         {
             var d = await db.Drawings.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (d is null) return Results.NotFound();
@@ -267,6 +267,7 @@ public static class DrawingEndpoints
             d.UpdatedAt = DateTime.UtcNow; d.UpdatedByName = me.DisplayName;
             await db.SaveChangesAsync(ct);
             await audit.RecordAsync("edit", "drawing", id.ToString(), $"Added revision {rev} to drawing {d.DrawingNumber}");
+            await approvals.NoteSubjectSavedAsync("drawings", "drawing", id, seq, new Actor(me.Id, me.DisplayName), ct);
             return Results.Ok(new { id });
         }).RequireAny(Permissions.DrawingsRevise);
 

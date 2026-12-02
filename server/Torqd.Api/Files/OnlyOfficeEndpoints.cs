@@ -93,7 +93,7 @@ public static class OnlyOfficeEndpoints
             };
             config["token"] = Jwt.Sign(config, o.JwtSecret);
             return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config });
-        }).RequireAny(Permissions.FilesView, Permissions.WoView, Permissions.FormsView);
+        }).RequireAny(Permissions.FilesView, Permissions.WoView, Permissions.FormsView, Permissions.EngView);
 
         // The document server fetches the file here. No cookie: the signed token is the permission.
         app.MapGet("/api/onlyoffice/content/{id:guid}", async (Guid id, string? t, TorqdDb db, IFileStore store, IOptions<DocumentServerOptions> opt, CancellationToken ct) =>

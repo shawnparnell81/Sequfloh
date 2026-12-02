@@ -22,6 +22,8 @@ import { DrawingRecord } from "./pages/eng/DrawingRecord";
 import { History } from "./pages/eng/History";
 import { WorkInstructions } from "./pages/eng/WorkInstructions";
 import { WiRecord } from "./pages/eng/WiRecord";
+import { Procedures, ProcedureFile } from "./pages/eng/Procedures";
+import { Calibration, MasterDocuments } from "./pages/eng/EngWorkbook";
 import { ProductLines } from "./pages/eng/ProductLines";
 import { ShopFloor } from "./pages/floor/ShopFloor";
 import { WorkOrders } from "./pages/wo/WorkOrders";
@@ -43,6 +45,7 @@ import { BuiltLibrary } from "./pages/forms/BuiltLibrary";
 import { BuiltEntry } from "./pages/forms/BuiltEntry";
 import { BuiltRecords } from "./pages/forms/BuiltRecords";
 import { SignInSettings } from "./pages/admin/SignInSettings";
+import { DocumentSettings } from "./pages/admin/DocumentSettings";
 import { Switchover } from "./pages/admin/Switchover";
 import { Traveler } from "./pages/view/Traveler";
 import { Projects } from "./pages/projects/Projects";
@@ -115,6 +118,7 @@ export function App() {
           {can("lines.manage") && <Route path="/admin/customers" element={<Customers />} />}
           {can("lines.manage") && <Route path="/admin/brands" element={<Brands />} />}
           {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
+          {can("settings.manage") && <Route path="/admin/documents" element={<DocumentSettings />} />}
           {can("settings.manage") && <Route path="/admin/switch-over" element={<Switchover />} />}
           {can("forms.view") && <Route path="/forms" element={<FormsLibrary />} />}
           {can("forms.view") && <Route path="/forms/filled" element={<FilledForms />} />}
@@ -129,7 +133,7 @@ export function App() {
           {can("files.view") && <Route path="/files" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/folder/:id" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/file/:id" element={<FileRecord />} />}
-          {can("files.view") && <Route path="/files/file/:id/edit" element={<Editor />} />}
+          {(can("files.view") || can("engineering.view")) && <Route path="/files/file/:id/edit" element={<Editor />} />}
           {can("engineering.view") && <Route path="/engineering" element={<PartMaster />} />}
           {can("engineering.view") && <Route path="/engineering/parts/:id" element={<PartRecord />} />}
           {can("engineering.view") && <Route path="/engineering/drawings" element={<Drawings />} />}
@@ -137,6 +141,10 @@ export function App() {
           {can("engineering.view") && <Route path="/engineering/history" element={<History />} />}
           {can("engineering.view") && <Route path="/engineering/wi" element={<WorkInstructions />} />}
           {can("engineering.view") && <Route path="/engineering/wi/:id" element={<WiRecord />} />}
+          {can("engineering.view") && <Route path="/engineering/procedures" element={<Procedures />} />}
+          {can("engineering.view") && <Route path="/engineering/procedures/:id" element={<ProcedureFile />} />}
+          {can("engineering.view") && <Route path="/engineering/calibration" element={<Calibration />} />}
+          {can("engineering.view") && <Route path="/engineering/master-documents" element={<MasterDocuments />} />}
           {(can("engineering.view") || can("lines.manage")) && <Route path="/engineering/lines" element={<ProductLines />} />}
           <Route path="/admin" element={<AdminHome />} />
           {(can("users.view") || can("users.manage")) && <Route path="/admin/users" element={<Users />} />}

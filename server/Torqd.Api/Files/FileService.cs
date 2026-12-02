@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
+using Torqd.Api.Engineering;
 using Torqd.Api.Services;
 
 namespace Torqd.Api.Files;
@@ -13,7 +14,7 @@ public enum AddMode { New, Version }
 /// <summary>Outcome of adding a file: created, versioned, conflict (same name already there), locked (checked out by someone else) or invalid.</summary>
 public record AddResult(string Outcome, StoredFile? File = null, string? Message = null);
 
-public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
+public class FileService(TorqdDb db, IFileStore store, AuditTrail audit, DocumentApproval approvals)
 {
     public async Task<string?> NameClashAsync(Guid? parentId, string name, Guid? exceptFolder = null, Guid? exceptFile = null)
     {
@@ -139,6 +140,7 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit)
             return new("locked", file, "Someone else saved a version at the same moment. Try again.");
         }
         await audit.RecordAsync("edit", "file", file.Id.ToString(), $"Added version {next} of {file.Name}");
+        await approvals.NoteSavedAsync(file, actor, ct);
         return new("versioned", file);
     }
 

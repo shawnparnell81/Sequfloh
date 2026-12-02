@@ -11,6 +11,7 @@ import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { fmtDateTime } from "../../lib/dates";
 import { EngFrame } from "./EngFrame";
+import { EditApproval } from "../../components/EditApproval";
 
 export function WiRecord() {
   const { id } = useParams();
@@ -63,6 +64,7 @@ export function WiRecord() {
         )}
         <div className="file-actions no-print">
           {cur && <a className="btn primary" href={`/api/eng/wi/revisions/${cur.id}/file`}>Download</a>}
+          {cur && <EditApproval area="work-instructions" subjectType="wi" subjectId={w.id} version={cur.seq} name={w.number} />}
           {can("wi.edit") && w.status !== "Archived" && <button className="btn dark" onClick={() => setRevising(true)}>Revise</button>}
           {can("wi.edit") && w.status === "Draft" && <button className="btn" onClick={() => post("submit")}>Submit for approval</button>}
           {can("wi.approve") && w.status === "In review" && <button className="btn approve" onClick={() => setSigning(true)}>Approve and sign</button>}

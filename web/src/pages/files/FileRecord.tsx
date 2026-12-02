@@ -8,6 +8,7 @@ import { ShareDialog } from "../../components/ShareDialog";
 import { fmtDate } from "../admin/AdminFrame";
 import { editable, fmtSize, kindName, typeBadge } from "../../lib/files";
 import { Preview } from "./Preview";
+import { EditApproval } from "../../components/EditApproval";
 
 type Detail = { file: FileRec; versions: VersionRec[]; breadcrumb: Crumb[] };
 
@@ -121,6 +122,7 @@ export function FileRecord() {
                 Open in editor{docServer === false && " · not configured"}
               </button>
             )}
+            <EditApproval area="policies-procedures" fileId={f.id} name={f.name} />
             {can("files.upload") && !f.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/checkout`, { method: "POST" }))}>Check out</button>}
             {mine && <button className="btn" onClick={() => setCheckin({ file: null, note: "" })}>Check in</button>}
             {(mine || (lockedByOther && can("files.release"))) && (

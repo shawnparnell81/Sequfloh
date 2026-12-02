@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
+using Torqd.Api.Engineering;
 using Torqd.Api.Services;
 
 namespace Torqd.Api.Endpoints;
@@ -18,12 +19,13 @@ public static class SystemEndpoints
     {
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
-        app.MapGet("/api/config", async (IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask, TorqdDb db) => new
+        app.MapGet("/api/config", async (IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask, TorqdDb db, DocumentApproval approvals) => new
         {
             appName = "TORQ'D",
             documentServer = new { configured = docs.Value.Configured },
             assistant = new { enabled = ask.Value.Enabled, dailyLimit = ask.Value.DailyLimit },
             tabRestoreMinutes = await TabRestoreMinutesAsync(db),
+            approvalAreas = await approvals.FlagsAsync(),
         }).RequireAny();
 
         // ---------- Sign-in: how long open tabs are kept for the next sign-in (Admin sets; default 30 minutes) ----------
