@@ -163,7 +163,7 @@ export function WoRecord() {
               w.validationForm
                 ? <button className="doc-tile form" onClick={() => full(`/view/wo/${w.id}/form`, `form-${w.id}`)}>
                     <span className="dt-kind">Validation form</span><b>{w.validationForm.title}</b>
-                    <span>{w.filledForm ? `Filled copy · ${w.filledForm.status} · version ${w.filledForm.version}` : `Blank ${w.validationForm.name} — opening starts this order's copy`}</span>
+                    <span>{w.filledForm ? `Filled copy · version ${w.filledForm.version}` : `Blank ${w.validationForm.name} — opening starts this order's copy`}</span>
                     <small>{w.filledForm?.updatedByName ? `Last saved by ${w.filledForm.updatedByName} · ${fmtDate(w.filledForm.updatedAt)}` : "The blank is never written to."}</small>
                     <em>{w.filledForm ? "Open filled copy ↗" : "Fill in full screen ↗"}</em></button>
                 : <div className="doc-tile empty"><span className="dt-kind">Validation form</span><b>None linked</b><small>{can("wo.edit") ? "Edit the order to pick one." : "None was picked."}</small></div>

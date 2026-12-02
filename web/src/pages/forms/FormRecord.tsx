@@ -10,7 +10,7 @@ import { RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { FormsFrame } from "./FormsFrame";
-import { FillDialog, StatusStamp } from "./Shared";
+import { FillDialog } from "./Shared";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for TORQ'D and click again.";
 
@@ -84,11 +84,10 @@ export function FormRecord() {
       <div className="section-label">Filled copies · saved alongside this blank <span className="count">{d.filled.length}</span></div>
       {d.filled.length === 0 ? <div className="muted">No filled copies yet.</div> : (
         <table className="grid-table">
-          <thead><tr><th>Reference</th><th>Status</th><th>Work order</th><th>Version</th><th>From blank</th><th>Last saved</th></tr></thead>
+          <thead><tr><th>Reference</th><th>Work order</th><th>Version</th><th>From blank</th><th>Last saved</th></tr></thead>
           <tbody>{d.filled.map((x) => (
             <tr key={x.id} onClick={() => navigate(`/forms/filled/${x.id}`)}>
               <td className="b"><Link to={`/forms/filled/${x.id}`}>{x.reference ?? <span className="muted">No reference</span>}</Link></td>
-              <td><StatusStamp status={x.status} /></td>
               <td className="mono">{x.workOrderNumber ?? "—"}</td><td className="mono">v{x.version}</td><td className="mono">v{x.templateVersion}</td>
               <td>{fmtDate(x.updatedAt)}{x.updatedByName && ` · ${x.updatedByName}`}</td>
             </tr>))}</tbody>
