@@ -14,7 +14,7 @@ export type FormDetail = { template: FormRow; description: string | null; versio
 export type FilledDetail = { filled: FilledRow; versions: Version[]; signOffNote: string | null; copiedFrom: { id: string; reference: string | null } | null; savedTo: { id: string; name: string; folderId: string | null; folderName: string | null } | null };
 export type LineAssignments = { lineId: string; lineName: string; isHidden: boolean; forms: { id: string; title: string; kind: string; isRetired: boolean; assignedByName: string | null; assignedAt: string }[] };
 
-export const FORM_KINDS: [string, string][] = [["general", "General"], ["validation", "Validation"], ["fai", "FAI"], ["development", "Development"], ["ncr", "NCR/CAR"]];
+export const FORM_KINDS: [string, string][] = [["general", "General"], ["validation", "Validation"], ["fai", "FAI"], ["development", "Development"], ["salt-spray", "Salt Spray Test Reports"], ["supplier", "Supplier Comparisons"]];
 export const kindLabel = (k: string) => FORM_KINDS.find(([v]) => v === k)?.[1] ?? k;
 export const assignable = (k: string) => k === "validation" || k === "fai";
 export const filledTone = (s: string) => (s === "Signed off" ? "ok" : s === "Submitted" ? "warn" : "draft");

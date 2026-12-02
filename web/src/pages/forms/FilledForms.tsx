@@ -9,7 +9,7 @@ import { StatusStamp } from "./Shared";
 
 const STATUSES = ["", "Draft", "Submitted", "Signed off"];
 /** The sections filled forms are kept in, by what their blank is for. */
-const SECTIONS: [string, string][] = [["", "All"], ["validation", "Validation"], ["development", "Development"], ["ncr", "NCR/CAR"]];
+const SECTIONS: [string, string][] = [["", "All"], ["validation", "Validation"], ["development", "Development"], ["salt-spray", "Salt Spray Test Reports"], ["supplier", "Supplier Comparisons"]];
 
 export function FilledForms() {
   const navigate = useNavigate();

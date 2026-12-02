@@ -8,9 +8,11 @@ public static class FormKind
     public const string Fai = "fai";
     /// <summary>Development documents. Like General, not assigned to product lines or work orders.</summary>
     public const string Development = "development";
-    /// <summary>NCR and CAR forms. Like General, not assigned to product lines or work orders.</summary>
-    public const string Ncr = "ncr";
-    public static readonly string[] All = [General, Validation, Fai, Development, Ncr];
+    /// <summary>Salt spray test reports. Like General, not assigned to product lines or work orders.</summary>
+    public const string SaltSpray = "salt-spray";
+    /// <summary>Supplier comparisons. Like General, not assigned to product lines or work orders.</summary>
+    public const string Supplier = "supplier";
+    public static readonly string[] All = [General, Validation, Fai, Development, SaltSpray, Supplier];
     public static bool Assignable(string k) => k is Validation or Fai;
 }
 
