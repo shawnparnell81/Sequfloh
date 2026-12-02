@@ -210,9 +210,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 select { font: inherit; font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); padding: 7px 10px; outline: none; }
 select:focus { border-color: var(--brand-2); box-shadow: 0 0 0 3px rgba(45, 106, 120, .15); }
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-bottom: 14px; font-family: var(--sans); font-weight: 600; font-size: 14px; }
-.crumbs a { text-decoration: none; padding: 3px 8px; border: 1px dashed transparent; border-radius: var(--radius); color: var(--ink-2); }
-.crumbs a:hover { background: var(--yellow); }
-.crumbs span:last-child a { background: var(--brand-tint); color: var(--brand); }
+.crumbs a, .crumbs button { text-decoration: none; padding: 3px 8px; border: 1px dashed transparent; border-radius: var(--radius); color: var(--ink-2); background: none; font: inherit; font-weight: 600; cursor: pointer; }
+.crumbs a:hover, .crumbs button:hover { background: var(--yellow); }
+.crumbs span:last-child a, .crumbs span:last-child button, .crumbs button.here { background: var(--brand-tint); color: var(--brand); }
 .crumbs i { font-style: normal; color: var(--ink-3); font-weight: 400; padding: 0 2px; }
 .crumbs a.drop { border-color: var(--orange); background: var(--sky); color: var(--ink); }
 .explorer-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }

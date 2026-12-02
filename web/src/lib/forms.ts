@@ -34,3 +34,46 @@ export function reorder(ids: string[], moving: string, before: string): string[]
   out.splice(i < 0 ? out.length : i, 0, moving);
   return out;
 }
+
+/** The File Room folder the filled-form copies came from. References that start with this are source folder paths (joined with " / "). */
+export const TEST_DATA_ROOT = "06_Test_Data_Projects";
+/** The folder under Test Data Projects for each Filled Forms Kind, named exactly as in the File Room. */
+export const FILLED_KIND_FOLDERS: Record<string, string> = {
+  validation: "Validation Documents",
+  development: "Development_Documents",
+  "salt-spray": "Salt_Spray_Test Reports",
+  supplier: "Supplier_Comparisions",
+};
+
+/** Folder names under the current Kind, from a form's source path. Null means no source folder under that Kind (a form filled in the app, or a file that sat at the Test Data Projects root). */
+export function filledFolderParts(reference: string | null | undefined, kind: string): string[] | null {
+  if (!reference) return null;
+  const parts = reference.split(" / ");
+  if (parts[0] !== TEST_DATA_ROOT) return null;
+  if (!kind) return parts.slice(1);
+  const section = FILLED_KIND_FOLDERS[kind];
+  if (!section) return parts.slice(1);
+  if (parts.length >= 2 && parts[1] === section) return parts.slice(2);
+  return null;
+}
+
+/** Subfolders and forms at one place in the Kind's folder tree. Folder counts cover every form in or under that folder. */
+export function filledAtFolder<T extends { reference: string | null }>(rows: T[], kind: string, folder: string[]): { folders: { name: string; count: number }[]; forms: T[] } {
+  const counts = new Map<string, number>();
+  const forms: T[] = [];
+  for (const r of rows) {
+    const parts = filledFolderParts(r.reference, kind);
+    if (parts === null) {
+      if (folder.length === 0) forms.push(r);
+      continue;
+    }
+    if (parts.length < folder.length || folder.some((s, i) => parts[i] !== s)) continue;
+    if (parts.length === folder.length) forms.push(r);
+    else {
+      const name = parts[folder.length];
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+  }
+  const folders = [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }));
+  return { folders, forms };
+}
