@@ -9,6 +9,8 @@ import { StatusStamp } from "./Shared";
 
 const STATUSES = ["", "Draft", "Submitted", "Signed off"];
 /** The sections filled forms are kept in, by what their blank is for. */
+/** Rows drawn at a time; Show more draws the next lot. Counts always cover every row. */
+const PAGE = 500;
 const SECTIONS: [string, string][] = [["", "All"], ["validation", "Validation"], ["development", "Development"], ["salt-spray", "Salt Spray Test Reports"], ["supplier", "Supplier Comparisons"]];
 
 export function FilledForms() {
@@ -18,7 +20,8 @@ export function FilledForms() {
   const [kind, setKind] = useState("");
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback(() => api<FilledRow[]>(`/api/forms/filled?status=${encodeURIComponent(status)}&kind=${kind}&q=${encodeURIComponent(q)}`).then(setRows).catch((e) => setError(e.message)), [status, kind, q]);
+  const [shown, setShown] = useState(PAGE);
+  const load = useCallback(() => api<FilledRow[]>(`/api/forms/filled?status=${encodeURIComponent(status)}&kind=${kind}&q=${encodeURIComponent(q)}`).then((r) => { setRows(r); setShown(PAGE); }).catch((e) => setError(e.message)), [status, kind, q]);
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
   const counts = { draft: rows?.filter((r) => r.status === "Draft").length ?? 0, sub: rows?.filter((r) => r.status === "Submitted").length ?? 0 };
   return (
@@ -33,7 +36,7 @@ export function FilledForms() {
       {rows && rows.length > 0 && (
         <table className="grid-table">
           <thead><tr><th>Form</th><th>Reference</th><th>Status</th><th>Work order</th><th>File</th><th>Last saved</th><th>Signed</th></tr></thead>
-          <tbody>{rows.map((r) => (
+          <tbody>{rows.slice(0, shown).map((r) => (
             <tr key={r.id} onClick={() => navigate(`/forms/filled/${r.id}`)}>
               <td className="b"><Link to={`/forms/filled/${r.id}`}>{r.templateTitle}</Link> <span className="muted small">{kindLabel(r.templateKind)}</span></td>
               <td>{r.reference ?? <span className="muted">—</span>}</td>
@@ -44,6 +47,9 @@ export function FilledForms() {
               <td>{r.signedOffAt ? `${r.signedOffByName} · ${fmtDate(r.signedOffAt)}` : ""}</td>
             </tr>))}</tbody>
         </table>
+      )}
+      {rows && rows.length > shown && (
+        <div className="no-print"><button className="btn" onClick={() => setShown(shown + PAGE)}>Show {Math.min(PAGE, rows.length - shown)} more</button> <span className="muted small">Showing {shown} of {rows.length}</span></div>
       )}
       {rows?.length === 0 && <div className="drop-empty"><b>No filled forms{status ? ` ${status.toLowerCase()}` : ""}</b><span>Open a blank in the library and use Fill a new copy, or open a validation form on an FAI order.</span></div>}
     </FormsFrame>

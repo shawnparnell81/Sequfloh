@@ -5,13 +5,25 @@ export class ApiError extends Error {
   }
 }
 
+/** The build this page runs (its bundle name). The server tells a page running an older build to reload. */
+export const BUILD = import.meta.url.match(/index-[^/?#]+\.js/)?.[0] ?? "dev";
+export function checkBuild(res: Response) {
+  const live = res.headers.get("X-Torqd-Build");
+  if (!live || BUILD === "dev" || live === BUILD) return;
+  const key = `torqd-reloaded-${live}`;
+  if (sessionStorage.getItem(key)) return;
+  sessionStorage.setItem(key, "1");
+  location.reload();
+}
+
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(path, {
     method: init.method ?? "GET",
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", "X-Torqd": "1" },
+    headers: { "Content-Type": "application/json", "X-Torqd": "1", "X-Torqd-Build": BUILD },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
+  checkBuild(res);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   const data = text ? JSON.parse(text) : undefined;
@@ -30,7 +42,8 @@ export type AppConfig = { appName: string; documentServer: { configured: boolean
 
 /** Sends a form (files) with the same write header; the browser sets the multipart boundary. */
 export async function upload<T = unknown>(path: string, form: FormData, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "X-Torqd": "1" }, body: form, signal });
+  const res = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "X-Torqd": "1", "X-Torqd-Build": BUILD }, body: form, signal });
+  checkBuild(res);
   const text = await res.text();
   const data = text ? JSON.parse(text) : undefined;
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Upload failed (${res.status}).`, data);

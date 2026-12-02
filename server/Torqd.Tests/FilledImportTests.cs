@@ -60,4 +60,26 @@ public class FilledImportTests(TestApp app) : IAsyncLifetime
         Assert.Equal(0, (await Json(await c.GetAsync("/api/forms"))).GetArrayLength());
         Assert.Equal(4, await db.FormTemplates.CountAsync(t => t.IsRetired && t.Title.StartsWith("Imported – ")));
     }
+
+    [Fact]
+    public async Task Filled_forms_list_returns_every_row_past_two_thousand()
+    {
+        var c = await app.SetupAdminAsync();
+        var up = new MultipartFormDataContent { { new ByteArrayContent(Encoding.UTF8.GetBytes("a")), "file", "Test Blank.csv" }, { new StringContent("Test Blank"), "title" }, { new StringContent("development"), "kind" } };
+        var tid = (await Json(await c.PostAsync("/api/forms", up))).GetProperty("id").GetGuid();
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TorqdDb>();
+            for (var i = 0; i < 2005; i++)
+            {
+                var ff = new Torqd.Api.Domain.FilledForm { TemplateId = tid, TemplateVersion = 1, Reference = $"Test {i}" };
+                var file = new Torqd.Api.Domain.StoredFile { Scope = "filled", OwnerId = ff.Id, Name = $"Test {i}.csv", NameKey = $"test {i}.csv", CurrentVersion = 1 };
+                ff.FileId = file.Id;
+                db.Files.Add(file); db.FilledForms.Add(ff);
+            }
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(2005, (await Json(await c.GetAsync("/api/forms/filled"))).GetArrayLength());
+        Assert.Equal(2005, (await Json(await c.GetAsync("/api/forms/filled?kind=development"))).GetArrayLength());
+    }
 }

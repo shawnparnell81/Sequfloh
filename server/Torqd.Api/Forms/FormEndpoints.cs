@@ -162,7 +162,7 @@ public static class FormEndpoints
                     || db.FormTemplates.Any(t2 => t2.Id == x.TemplateId && EF.Functions.ILike(t2.Title, like, "\\"))
                     || db.WorkOrders.Any(w2 => w2.Id == x.WorkOrderId && EF.Functions.ILike(w2.Number, like, "\\")));
             }
-            return Results.Ok(await FilledQuery(db, f).Take(2000).ToListAsync());
+            return Results.Ok(await FilledQuery(db, f).ToListAsync());
         }).RequireAny(Permissions.FormsView);
 
         g.MapGet("/filled/{id:guid}", async (Guid id, TorqdDb db) =>

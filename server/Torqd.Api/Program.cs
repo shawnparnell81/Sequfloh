@@ -83,6 +83,22 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// The build being served is the bundle named in index.html. Every API reply says which it is; a page that sends an older
+// build (or none, as pages from before this check do) is told to drop its cache, so its next load gets the current build.
+var indexHtml = Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html");
+var build = File.Exists(indexHtml) ? System.Text.RegularExpressions.Regex.Match(File.ReadAllText(indexHtml), @"index-[^""/]+\.js").Value : "";
+if (build != "")
+    app.Use(async (ctx, next) =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api"))
+        {
+            ctx.Response.Headers["X-Torqd-Build"] = build;
+            if (ctx.Request.Headers.ContainsKey("X-Torqd") && ctx.Request.Headers["X-Torqd-Build"].ToString() != build)
+                ctx.Response.Headers["Clear-Site-Data"] = "\"cache\"";
+        }
+        await next();
+    });
+
 app.UseDefaultFiles();
 // index.html must never be cached, or a browser keeps loading the old build after a deploy.
 var noCacheIndex = new StaticFileOptions
