@@ -25,7 +25,7 @@ public static class FilledImport
 
     public record Item(StoredFile File, string Folder, string Kind, string Label);
 
-    public static async Task<int> RunAsync(IServiceProvider services, bool dryRun, string authorEmail = "sparnell@dm-access.com", int batch = 50)
+    public static async Task<int> RunAsync(IServiceProvider services, bool dryRun, string authorEmail = "sparnell@dm-access.com", int batch = 50, int retries = 20, int retryWaitMs = 15000)
     {
         using var scope = services.CreateScope();
         var sp = scope.ServiceProvider;
@@ -75,6 +75,7 @@ public static class FilledImport
             templates[kind] = await PlaceholderAsync(sp, kind, label, actor);
 
         int done = 0, failed = 0;
+        var retryWait = TimeSpan.FromMilliseconds(retryWaitMs);
         foreach (var chunk in todo.Chunk(batch))
         {
             using var s2 = services.CreateScope();
@@ -83,21 +84,31 @@ public static class FilledImport
             var files = s2.ServiceProvider.GetRequiredService<FileService>();
             foreach (var p in chunk)
             {
-                try
+                // The same filled form id on every try, so a retry after a lost connection picks up the file already saved instead of leaving a stray copy.
+                var filled = new FilledForm { TemplateId = templates[p.Kind], Reference = p.Folder, TemplateVersion = 1, CreatedByName = actor.Name, UpdatedByName = actor.Name };
+                for (var attempt = 1; ; attempt++)
                 {
-                    var v = await db2.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == p.File.Id && x.Number == p.File.CurrentVersion);
-                    var ms = new MemoryStream();
-                    await using (var src = await store.OpenReadAsync(v.StorageKey, default)) await src.CopyToAsync(ms);
-                    ms.Position = 0;
-                    var filled = new FilledForm { TemplateId = templates[p.Kind], Reference = p.Folder, TemplateVersion = 1, CreatedByName = actor.Name, UpdatedByName = actor.Name };
-                    var r = await files.AddOwnedAsync(FileScope.Filled, filled.Id, null, p.File.Name, ms, actor, $"Copied from the File Room: {p.Folder}", default);
-                    if (r.File is null) { failed++; Console.WriteLine($"FAIL {p.Folder} / {p.File.Name}: {r.Message}"); continue; }
-                    filled.FileId = r.File.Id;
-                    db2.FilledForms.Add(filled);
-                    await db2.SaveChangesAsync();
-                    done++;
+                    try
+                    {
+                        db2.ChangeTracker.Clear();
+                        var v = await db2.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == p.File.Id && x.Number == p.File.CurrentVersion);
+                        var ms = new MemoryStream();
+                        await using (var src = await store.OpenReadAsync(v.StorageKey, default)) await src.CopyToAsync(ms);
+                        ms.Position = 0;
+                        var r = await files.AddOwnedAsync(FileScope.Filled, filled.Id, null, p.File.Name, ms, actor, $"Copied from the File Room: {p.Folder}", default);
+                        if (r.File is null) { failed++; Console.WriteLine($"FAIL {p.Folder} / {p.File.Name}: {r.Message}"); break; }
+                        filled.FileId = r.File.Id;
+                        if (!await db2.FilledForms.AnyAsync(x => x.Id == filled.Id)) { db2.FilledForms.Add(filled); await db2.SaveChangesAsync(); }
+                        done++;
+                        break;
+                    }
+                    catch (Exception e) when (attempt < retries)
+                    {
+                        Console.WriteLine($"RETRY {attempt} {p.Folder} / {p.File.Name}: {e.GetType().Name}");
+                        await Task.Delay(retryWait);
+                    }
+                    catch (Exception e) { failed++; Console.WriteLine($"FAIL {p.Folder} / {p.File.Name}: {e.GetType().Name}: {e.Message}"); break; }
                 }
-                catch (Exception e) { failed++; Console.WriteLine($"FAIL {p.Folder} / {p.File.Name}: {e.GetType().Name}: {e.Message}"); }
             }
             Console.WriteLine($"Progress {done + failed}/{todo.Count} (copied {done}, failed {failed})");
         }
