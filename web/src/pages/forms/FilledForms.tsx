@@ -8,14 +8,17 @@ import { FormsFrame } from "./FormsFrame";
 import { StatusStamp } from "./Shared";
 
 const STATUSES = ["", "Draft", "Submitted", "Signed off"];
+/** The sections filled forms are kept in, by what their blank is for. */
+const SECTIONS: [string, string][] = [["", "All"], ["validation", "Validation"], ["development", "Development"], ["ncr", "NCR/CAR"]];
 
 export function FilledForms() {
   const navigate = useNavigate();
   const [rows, setRows] = useState<FilledRow[] | null>(null);
   const [status, setStatus] = useState("");
+  const [kind, setKind] = useState("");
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback(() => api<FilledRow[]>(`/api/forms/filled?status=${encodeURIComponent(status)}&q=${encodeURIComponent(q)}`).then(setRows).catch((e) => setError(e.message)), [status, q]);
+  const load = useCallback(() => api<FilledRow[]>(`/api/forms/filled?status=${encodeURIComponent(status)}&kind=${kind}&q=${encodeURIComponent(q)}`).then(setRows).catch((e) => setError(e.message)), [status, kind, q]);
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
   const counts = { draft: rows?.filter((r) => r.status === "Draft").length ?? 0, sub: rows?.filter((r) => r.status === "Submitted").length ?? 0 };
   return (
@@ -23,6 +26,7 @@ export function FilledForms() {
       {error && <div className="error">{error}</div>}
       <div className="pm-tools no-print">
         <input type="search" className="pm-search" placeholder="Search reference, form or work order" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="chips-filter">{SECTIONS.map(([k, l]) => <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>{l}</button>)}</div>
         <div className="chips-filter">{STATUSES.map((s) => <button key={s} className={status === s ? "on" : ""} onClick={() => setStatus(s)}>{s || "All"}</button>)}</div>
         <span className="spacer" /><PrintButton />
       </div>

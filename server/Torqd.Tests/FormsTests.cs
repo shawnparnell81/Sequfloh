@@ -41,6 +41,14 @@ public class FormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = dev })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "validation", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "development", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
+        var ncr = await Blank(c, "Test NCR Form", "ncr", "Test NCR Form.csv");
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync($"/api/forms/{dev}/fill", new { workOrderId = (Guid?)null, reference = "Test Dev 1" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync($"/api/forms/{ncr}/fill", new { workOrderId = (Guid?)null, reference = "Test NCR 1" })).StatusCode);
+        Assert.Equal("Test Dev 1", (await Json(await c.GetAsync("/api/forms/filled?kind=development"))).EnumerateArray().Single().GetProperty("reference").GetString());
+        Assert.Equal("Test NCR 1", (await Json(await c.GetAsync("/api/forms/filled?kind=ncr"))).EnumerateArray().Single().GetProperty("reference").GetString());
+        Assert.Equal(0, (await Json(await c.GetAsync("/api/forms/filled?kind=validation"))).GetArrayLength());
+        Assert.Equal(2, (await Json(await c.GetAsync("/api/forms/filled?kind="))).GetArrayLength());
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = ncr })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "dev", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
     }
 

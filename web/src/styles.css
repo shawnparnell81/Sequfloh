@@ -743,7 +743,7 @@ tr.dragging { opacity: .4; }
 
 /* ---------- Forms (Phase 5) ---------- */
 .k-form { color: #0d7f6f; } .k-filled { color: #7b3fa0; } .k-wo { color: var(--orange); }
-.k-general { --kc: var(--navy); --kc-ink: #fff; } .k-validation { --kc: var(--green); --kc-ink: #fff; } .k-fai { --kc: var(--orange); --kc-ink: var(--carbon); } .k-development { --kc: var(--sky); --kc-ink: var(--carbon); }
+.k-general { --kc: var(--navy); --kc-ink: #fff; } .k-validation { --kc: var(--green); --kc-ink: #fff; } .k-fai { --kc: var(--orange); --kc-ink: var(--carbon); } .k-development { --kc: var(--sky); --kc-ink: var(--carbon); } .k-ncr { --kc: var(--mint); --kc-ink: var(--carbon); }
 .inline-check { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; font-size: 12.5px; }
 .ok-box { border: 1px solid var(--green); background: var(--ok-tint); color: var(--ok); font-weight: 600; padding: 10px 12px; margin-bottom: 12px; }
 .line-chip { display: inline-block; font-weight: 600; font-size: 12px; padding: 2px 9px; margin: 0 5px 5px 0; background: var(--lilac); color: #4b4277; border-radius: 999px; }

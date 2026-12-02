@@ -148,10 +148,11 @@ public static class FormEndpoints
         }).RequireAny(Permissions.FormsFill);
 
         // ---------- Filled forms ----------
-        g.MapGet("/filled", async (Guid? templateId, string? status, Guid? workOrderId, string? q, TorqdDb db) =>
+        g.MapGet("/filled", async (Guid? templateId, string? status, Guid? workOrderId, string? q, string? kind, TorqdDb db) =>
         {
             var f = db.FilledForms.AsNoTracking().AsQueryable();
             if (templateId is { } t) f = f.Where(x => x.TemplateId == t);
+            if (!string.IsNullOrWhiteSpace(kind)) f = f.Where(x => db.FormTemplates.Any(t3 => t3.Id == x.TemplateId && t3.Kind == kind));
             if (workOrderId is { } w) f = f.Where(x => x.WorkOrderId == w);
             if (!string.IsNullOrWhiteSpace(status)) f = f.Where(x => x.Status == status);
             if (!string.IsNullOrWhiteSpace(q))
