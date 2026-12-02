@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PrioritiesEditor } from "../../lib/floor";
 import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -89,6 +90,7 @@ export function WoTypes() {
         </Modal>
       )}
       {plan && <PlanTypes onClose={() => setPlan(false)} onDone={() => { setPlan(false); load(); }} />}
+      <PrioritiesEditor canEdit={manage} />
     </AdminFrame>
   );
 }

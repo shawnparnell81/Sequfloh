@@ -12,6 +12,7 @@ import { useWoActions } from "./actions";
 import { FormSelect, PartPicker, WiSelect } from "./Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
 import { CrewSessions } from "../../components/CrewSessions";
+import { PauseButtons, clockChanged, usePriorities } from "../../lib/floor";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -25,7 +26,8 @@ export function WoRecord() {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [f, setF] = useState({ title: "", customer: "", quantity: "", notes: "", signOff: false, wi: "", form: "" });
+  const [f, setF] = useState({ title: "", customer: "", quantity: "", notes: "", signOff: false, wi: "", form: "", priority: "Normal", findings: "", include8D: false });
+  const priorities = usePriorities();
   const [part, setPart] = useState<PartPick | null>(null);
   const [partCleared, setPartCleared] = useState(false);
   const [lines, setLines] = useState<WoPartLine[] | null>(null);
@@ -38,10 +40,10 @@ export function WoRecord() {
   const load = useCallback(() => api<WoDetail>(`/api/wo/${id}`).then(setW).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); const t = setInterval(() => setNow(Date.now()), 1000); const p = setInterval(load, 15000); return () => { clearInterval(t); clearInterval(p); }; }, [load]);
   useEffect(() => { if (can("wo.edit")) api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => undefined); }, [can]);
-  const { ask, post, dialog } = useWoActions(() => load(), setError);
+  const { ask, post, dialog } = useWoActions(() => { load(); clockChanged(); }, setError);
 
   const startEdit = useCallback((d: WoDetail) => {
-    setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "" });
+    setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "", priority: d.priority, findings: d.findings ?? "", include8D: d.include8D });
     setPart(null); setPartCleared(false); setEditing(true);
   }, []);
   useEffect(() => { if (w && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
@@ -57,7 +59,7 @@ export function WoRecord() {
     setSaving(true);
     try {
       const partId = part ? part.id : partCleared ? null : w.partId;
-      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, partNumber: part?.partNumber ?? null, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null } });
+      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, partNumber: part?.partNumber ?? null, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null, priority: f.priority, findings: f.findings.trim() || null, include8D: f.include8D } });
       setEditing(false); setError(""); await load();
     } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   };
@@ -106,8 +108,9 @@ export function WoRecord() {
         {w.status === "Closed" && <div className="banner closed">Closed by <b>{w.closedByName}</b> · {w.closedAt && fmtDate(w.closedAt)}{w.closeNote && ` · ${w.closeNote}`}</div>}
 
         <div className="wo-actions no-print">
-          {can("wo.work") && ["New", "In work"].includes(w.status) && !mineRunning && <button className="btn primary" onClick={() => post(w, "start")}>{w.card.crew.length === 0 ? "Claim" : onCrew ? "Clock on" : "Join"}</button>}
-          {can("wo.work") && mineRunning && <button className="btn stop" onClick={() => post(w, "stop")}>Clock off</button>}
+          {["New", "In work"].includes(w.status) && !mineRunning && <button className="btn primary" onClick={() => post(w, "start")}>{w.card.crew.length === 0 || onCrew ? "Clock on job" : "Join"}</button>}
+          {mineRunning && <PauseButtons onDone={load} onError={setError} />}
+          {mineRunning && <button className="btn stop" onClick={() => post(w, "stop")}>Clock off job</button>}
           {w.status === "On hold" && (can("wo.work") || can("wo.edit")) && <button className="btn primary" onClick={() => post(w, "resume")}>Resume</button>}
           {["New", "In work"].includes(w.status) && (can("wo.work") || can("wo.edit")) && <button className="btn" onClick={() => ask("hold", w)}>Hold</button>}
           {w.signOffRequired && !w.signedOffAt && open && can("wo.signoff") && <button className="btn approve" onClick={() => ask("signoff", w)}>Sign off</button>}
@@ -131,7 +134,10 @@ export function WoRecord() {
             <label>Quantity<input type="number" min="0" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
             {w.kind === "repair" && <label>Work instruction<WiSelect value={f.wi} onChange={(v) => setF({ ...f, wi: v })} /></label>}
             {w.kind === "fai" && <label>Validation form<FormSelect value={f.form} onChange={(v) => setF({ ...f, form: v })} partId={part ? part.id : partCleared ? null : w.partId} /></label>}
+            <label>Priority<select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>{(priorities.length ? priorities : [f.priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
             <label className="span2">Notes<textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
+            <label className="span2">Findings <small>optional</small><textarea rows={3} value={f.findings} onChange={(e) => setF({ ...f, findings: e.target.value })} /></label>
+            {w.kind !== "fai" && <label className="switch-row span2"><input type="checkbox" checked={f.include8D} onChange={(e) => setF({ ...f, include8D: e.target.checked })} /><span className="switch" aria-hidden /><span><b>Include 8D Report</b><small>Attach the Excel, Word or PDF file in this order's files, now or later.</small></span></label>}
             <label className="switch-row span2"><input type="checkbox" checked={f.signOff} onChange={(e) => setF({ ...f, signOff: e.target.checked })} /><span className="switch" aria-hidden /><span><b>Include sign-off on this order</b><small>Off unless turned on.</small></span></label>
           </div>
         ) : (
@@ -140,10 +146,13 @@ export function WoRecord() {
             <dt>Project</dt><dd>{w.project ? (can("projects.view") ? <Link to={`/projects/${w.project.id}`}>{w.project.name}</Link> : w.project.name) : "—"}</dd>
             <dt>Customer</dt><dd>{w.customer ?? "—"}</dd>
             <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
+            <dt>Priority</dt><dd><span className={`prio p-${w.priority.toLowerCase()}`}>{w.priority}</span></dd>
+            {w.include8D && <><dt>8D Report</dt><dd>{w.files.filter((x) => /8d/i.test(x.name)).map((x) => <Link key={x.id} to={`/files/file/${x.id}`} className="mono">{x.name} </Link>)}{!w.files.some((x) => /8d/i.test(x.name)) && "Included · attach it in Files below"}</dd></>}
             <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
             {w.startedAt && <><dt>Started</dt><dd>{fmtDate(w.startedAt)}</dd></>}
             <dt>Sign-off</dt><dd>{!w.signOffRequired && w.signedOffAt ? <span className="sig">Completed and signed off by {w.signedOffByName} · {fmtDate(w.signedOffAt)}</span> : !w.signOffRequired && w.status === "Closed" && w.closedByName ? <span className="sig">Completed by {w.closedByName}{w.closedAt ? ` · ${fmtDate(w.closedAt)}` : ""}</span> : !w.signOffRequired ? "Signed off by the person who closes the order" : w.signedOffAt ? <span className="sig">Signed by {w.signedOffByName} · {fmtDate(w.signedOffAt)}{w.signOffNote && ` · ${w.signOffNote}`}</span> : "Needed before closing"}</dd>
             {w.notes && <><dt>Notes</dt><dd className="pre">{w.notes}</dd></>}
+            {w.findings && <><dt>Findings</dt><dd className="pre">{w.findings}</dd></>}
           </dl>
         )}
       </article>

@@ -5,6 +5,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { clock, HAS_TIME, hours, initials, totalSeconds, type Board, type WoCard, type WoType } from "../../lib/wo";
 import { useWoActions } from "../wo/actions";
+import { NewInspectionButton, clockChanged } from "../../lib/floor";
 
 const POLL_MS = 10_000;
 
@@ -36,7 +37,7 @@ export function ShopFloor() {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => { clearInterval(p); clearInterval(t); };
   }, [load]);
-  const { ask, post, dialog } = useWoActions(() => load(), setError);
+  const { ask, post, dialog } = useWoActions(() => { load(); clockChanged(); }, setError);
 
   const at = now + skew.current;
   const orders = useMemo(() => {
@@ -65,6 +66,7 @@ export function ShopFloor() {
         </div>
         <div className="floor-side">
           {can("wo.create") && <button className="btn primary big" onClick={() => navigate("/work-orders/new")}>+ New work order</button>}
+          <NewInspectionButton />
           <div className="counters">
             <Counter n={board?.counts.inWork} label="In work now" tone="orange" />
             <Counter n={board?.counts.unclaimed} label="Unclaimed" tone="yellow" />
@@ -119,8 +121,8 @@ export function ShopFloor() {
                       {sel === o.id && (
                         <div className="t-actions no-print" onClick={(e) => e.stopPropagation()}>
                           <div className="t-row">
-                            {can("wo.work") && open && !mineRunning && <button className="go" onClick={() => post(o, "start")}>{o.crew.length === 0 ? "Claim" : onCrew ? "Clock on" : "Join"}</button>}
-                            {can("wo.work") && mineRunning && <button className="stop" onClick={() => post(o, "stop")}>Clock off</button>}
+                            {open && !mineRunning && <button className="go" onClick={() => post(o, "start")}>{o.crew.length === 0 || onCrew ? "Clock on job" : "Join"}</button>}
+                            {mineRunning && <button className="stop" onClick={() => post(o, "stop")}>Clock off job</button>}
                             {o.status === "On hold" && (can("wo.work") || can("wo.edit")) && <button className="go" onClick={() => post(o, "resume")}>Resume</button>}
                             {open && (can("wo.work") || can("wo.edit")) && <button onClick={() => ask("hold", o)}>Hold</button>}
                             {can("wo.close") && ["New", "In work", "On hold"].includes(o.status) && <button className="close" onClick={() => ask("close", o)}>Close</button>}

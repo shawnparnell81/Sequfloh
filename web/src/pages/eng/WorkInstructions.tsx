@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { NewInspectionButton } from "../../lib/floor";
 import { Link, useNavigate } from "react-router-dom";
 import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -25,7 +26,7 @@ export function WorkInstructions() {
   useEffect(() => { api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, []);
 
   return (
-    <EngFrame title="Work Instructions" actions={can("wi.edit") && <button className="btn primary" onClick={() => setAdding(true)}>+ New work instruction</button>}>
+    <EngFrame title="Work Instructions" actions={<><NewInspectionButton />{can("wi.edit") && <button className="btn primary" onClick={() => setAdding(true)}>+ New work instruction</button>}</>}>
       {error && <div className="error">{error}</div>}
       <div className="pm-tools no-print">
         <input type="search" className="pm-search" placeholder="Search number or title" value={q} onChange={(e) => setQ(e.target.value)} />

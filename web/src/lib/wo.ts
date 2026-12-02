@@ -6,7 +6,7 @@ export type Running = Person & { startedAt: string };
 export type WoType = { id: string; name: string; prefix: string; kind: "standard" | "repair" | "fai"; color: string; isActive: boolean; sortOrder: number; nextNumber: number; orders: number };
 
 export type WoCard = {
-  id: string; number: string; title: string; status: string; typeId: string; typeName: string; typeColor: string; kind: string;
+  id: string; number: string; title: string; status: string; priority: string; typeId: string; typeName: string; typeColor: string; kind: string;
   partNumber: string | null; customer: string | null; productLineId: string | null; lineName: string | null;
   signOffRequired: boolean; signedOff: boolean; holdReason: string | null; hasTime: boolean;
   createdAt: string; createdByName: string | null; closedAt: string | null; closedByName: string | null; cancelledAt: string | null;
@@ -22,7 +22,7 @@ export type WoTime = { id: string; userId: string; userName: string; startedAt: 
 
 export type WoDetail = {
   card: WoCard; typeName: string; kind: "standard" | "repair" | "fai"; typeColor: string;
-  id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null;
+  id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null; priority: string; findings: string | null; include8D: boolean;
   partId: string | null; partNumber: string | null; partDescription: string | null; productLineId: string | null;
   drawing: { id: string | null; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null } | null;
   workInstruction: { id: string; number: string; title: string; status: string; revision: string | null; fileName: string | null } | null;

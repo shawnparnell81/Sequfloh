@@ -42,6 +42,9 @@ public static class Permissions
     public const string WoSignOff = "wo.signoff";
     public const string WoTypes = "wo.types";
     public const string TimeLog = "time.log";
+    public const string InspView = "inspections.view";
+    public const string InspCreate = "inspections.create";
+    public const string InspManage = "inspections.manage";
     public const string TimeManage = "time.manage";
     public const string FormsView = "forms.view";
     public const string FormsManage = "forms.manage";
@@ -108,6 +111,9 @@ public static class Permissions
         new(WoDelete, "Work orders", "Delete work orders", "Delete a work order with its parts list, filled forms and time."),
         new(WoSignOff, "Work orders", "Sign off", "Sign off orders that were made with sign-off turned on."),
         new(WoTypes, "Work orders", "Manage work order types", "Add work order types, set prefixes and numbers, turn types on and off, and pick the validation forms folder."),
+        new(InspView, "Inspection requests", "See inspection requests", "Open the inspection request list and each request."),
+        new(InspCreate, "Inspection requests", "Make inspection requests", "Fill in a new inspection request."),
+        new(InspManage, "Inspection requests", "Manage inspection requests", "Edit, assign, change status, turn a request into a work order, and delete requests."),
         new(TimeLog, "Time", "Track my time", "Clock on and off, add past time for yourself and ask for corrections."),
         new(TimeManage, "Time", "Manage everyone's time", "See everyone's time, edit and delete entries, and approve or reject corrections."),
         new(FormsView, "Forms", "See forms", "Open the forms library, blank and filled forms, and download them."),

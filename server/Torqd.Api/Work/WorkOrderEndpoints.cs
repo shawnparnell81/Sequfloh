@@ -14,9 +14,10 @@ public record WoPartLine(string PartNumber, string? Description, decimal Quantit
 /// <summary>PartNumber: the number the part was found by (an OR #, NAPA or other number of that part); it goes on the order instead of the
 /// Part Master number, as in QualGuard IQ. Left out, or not one of the part's numbers, the Part Master number is used.</summary>
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null, string? PartNumber = null);
+    Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null, string? PartNumber = null,
+    string? Priority = null, string? Findings = null, bool Include8D = false);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null);
+    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, bool Include8D = false);
 public record WoNumber(string? Number);
 public record WoReason(string? Reason);
 public record WoCrewAdd(Guid UserId);
@@ -187,7 +188,7 @@ public static class WorkOrderEndpoints
             }
             var me = (await current.GetAsync())!;
             var w = new WorkOrder { TypeId = type.Id, ProjectId = req.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber), true) is { } aerr)
+            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.Include8D), true) is { } aerr)
                 return Validate.Problem(aerr);
 
             await using var tx = await db.Database.BeginTransactionAsync();
@@ -290,14 +291,14 @@ public static class WorkOrderEndpoints
             await StartAsync(db, id, me, how);
             await audit.RecordAsync("edit", "work-order", id.ToString(), $"{me.DisplayName} started on {w.Number}");
             return Results.Ok(new { id });
-        }).RequireAny(Permissions.WoWork);
+        }).RequireAny();
 
         g.MapPost("/{id:guid}/stop", async (Guid id, TorqdDb db, CurrentUser current) =>
         {
             var me = (await current.GetAsync())!;
             var n = await WorkClock.StopMineAsync(db, me.Id, id);
             return Results.Ok(new { id, stopped = n });
-        }).RequireAny(Permissions.WoWork);
+        }).RequireAny();
 
         g.MapPost("/{id:guid}/hold", async (Guid id, WoReason req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
@@ -554,6 +555,8 @@ public static class WorkOrderEndpoints
         if ((r.Customer?.Length ?? 0) > 200) return "Customer is too long.";
         if ((r.Notes?.Length ?? 0) > 4000) return "Notes are too long.";
         if (r.Quantity is < 0 or > 10_000_000) return "Quantity must be zero or more.";
+        if ((r.Findings?.Length ?? 0) > 4000) return "Findings are too long.";
+        if (await InspectionEndpoints.CheckPriorityAsync(db, r.Priority) is { } prErr) return prErr;
         var partChanged = creating || r.PartId != w.PartId;
         if (partChanged)
         {
@@ -581,10 +584,30 @@ public static class WorkOrderEndpoints
         w.Title = r.Title.Trim();
         w.Customer = Clean(r.Customer) ?? (partChanged && w.PartId is { } p2 ? await db.Parts.Where(x => x.Id == p2).Select(x => x.Customer).FirstOrDefaultAsync() : null);
         w.Quantity = r.Quantity; w.Notes = Clean(r.Notes); w.SignOffRequired = r.SignOffRequired;
+        w.Priority = string.IsNullOrWhiteSpace(r.Priority) ? "Normal" : r.Priority.Trim();
+        w.Findings = Clean(r.Findings);
+        w.Include8D = type.Kind != WoKind.Fai && r.Include8D;
         return null;
     }
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>Makes an order the same way the New work order page does (used when an inspection request becomes a work order).</summary>
+    public static async Task<(WorkOrder? Order, string? Error)> CreateAsync(TorqdDb db, User me, Guid typeId, string title, Guid? partId, int? quantity, string? notes,
+        Guid? workInstructionId, Guid? projectId, string? priority, bool include8D, string? partNumber)
+    {
+        var type = await db.WorkOrderTypes.FirstOrDefaultAsync(t => t.Id == typeId);
+        if (type is null || !type.IsActive) return (null, "Pick a work order type that is turned on.");
+        if (projectId is { } pid && !await db.Projects.AnyAsync(p => p.Id == pid && p.Status == ProjectStatus.Open)) projectId = null;
+        var w = new WorkOrder { TypeId = type.Id, ProjectId = projectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
+        if (await ApplyAsync(db, w, type, new WoSave(title, partId, null, quantity, notes, false, workInstructionId, null, partNumber, priority, null, include8D), true) is { } err) return (null, err);
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await NumberAsync(db, w, type);
+        db.WorkOrders.Add(w);
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        return (w, null);
+    }
 
     /// <summary>The numbers a picker can put on an order, in the order they are preferred when several match. NAPA PN, NAPA US # and NAPA CA # count as one NAPA number.</summary>
     static readonly (string Key, string Label)[] PickNumbers = [("orNumber", "OR #"), ("napaPn", "NAPA"), ("napaUs", "NAPA"), ("napaCa", "NAPA"), ("nissanVa", "Nissan VA #"), ("dmaPn", "DMA PN"), ("cross", "Cross"), ("jhPn", "JH PN")];
@@ -704,7 +727,7 @@ public static class WorkOrderEndpoints
             var entries = time[w.Id].ToList();
             return (object)new
             {
-                w.Id, w.Number, w.Title, w.Status, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
+                w.Id, w.Number, w.Title, w.Status, w.Priority, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
                 w.PartNumber, w.Customer, w.ProductLineId, lineName = w.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null,
                 w.SignOffRequired, signedOff = w.SignedOffAt != null, w.HoldReason, w.CreatedAt, w.CreatedByName, w.ClosedAt, w.ClosedByName, w.CancelledAt,
                 crew = crew[w.Id].Select(c => new { c.UserId, c.UserName }),
@@ -739,7 +762,7 @@ public static class WorkOrderEndpoints
         return new
         {
             card, typeName = type.Name, kind = type.Kind, typeColor = type.Color,
-            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
+            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.Findings, w.Include8D, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
             drawing = w.DrawingNumber is null ? null : new { id = w.DrawingId, number = w.DrawingNumber, revision = w.DrawingRevision, revisionId = w.DrawingRevisionId, title = drawingTitle, fileName = drawingFile?.FileName, status = drawingFile?.Status },
             workInstruction = wi, validationForm = blank, filledForm = filled,
             w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,

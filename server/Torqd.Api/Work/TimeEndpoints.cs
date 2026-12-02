@@ -12,6 +12,7 @@ public record ClockStart(string? Activity, Guid? ProjectId = null);
 public record TimeSave(Guid? WorkOrderId, string? Activity, DateTime StartedAt, DateTime EndedAt, string? Note, Guid? UserId, Guid? ProjectId = null);
 public record CorrectionSave(DateTime StartedAt, DateTime EndedAt, string Reason);
 public record Decision(string? Note);
+public record PauseStart(string Reason);
 
 /// <summary>Clocks, timesheets, past time and correction requests.</summary>
 public static class TimeEndpoints
@@ -24,10 +25,11 @@ public static class TimeEndpoints
         {
             var me = (await current.GetAsync())!;
             var t = await db.TimeEntries.AsNoTracking().Where(x => x.UserId == me.Id && x.EndedAt == null)
-                .Select(x => new { x.Id, x.WorkOrderId, x.ProjectId, x.Activity, x.StartedAt, workOrderNumber = db.WorkOrders.Where(w => w.Id == x.WorkOrderId).Select(w => w.Number).FirstOrDefault(), projectName = db.Projects.Where(p => p.Id == x.ProjectId).Select(p => p.Name).FirstOrDefault() })
+                .Select(x => new { x.Id, x.WorkOrderId, x.ProjectId, x.Activity, x.StartedAt, x.Source, x.ResumeWorkOrderId,
+                    resumeWorkOrderNumber = db.WorkOrders.Where(w => w.Id == x.ResumeWorkOrderId).Select(w => w.Number).FirstOrDefault(), workOrderNumber = db.WorkOrders.Where(w => w.Id == x.WorkOrderId).Select(w => w.Number).FirstOrDefault(), projectName = db.Projects.Where(p => p.Id == x.ProjectId).Select(p => p.Name).FirstOrDefault() })
                 .FirstOrDefaultAsync();
             return Results.Ok(new { running = t, serverNow = DateTime.UtcNow });
-        }).RequireAny(Permissions.TimeLog, Permissions.WoWork);
+        }).RequireAny();
 
         // General work or a project (not on an order). Order clocks start from the order itself.
         g.MapPost("/clock/start", async (ClockStart req, TorqdDb db, CurrentUser current) =>
@@ -43,13 +45,40 @@ public static class TimeEndpoints
             var me = (await current.GetAsync())!;
             var t = await WorkClock.StartAsync(db, me, null, Clean(req.Activity), req.ProjectId);
             return Results.Ok(new { t.Id });
-        }).RequireAny(Permissions.TimeLog);
+        }).RequireAny();
 
         g.MapPost("/clock/stop", async (TorqdDb db, CurrentUser current) =>
         {
             var me = (await current.GetAsync())!;
             return Results.Ok(new { stopped = await WorkClock.StopMineAsync(db, me.Id) });
-        }).RequireAny(Permissions.TimeLog, Permissions.WoWork);
+        }).RequireAny();
+
+        // Pause job (Break) or (Lunch): the job clock stops and a pause runs, which is never job time. Resume goes back to the same job.
+        g.MapPost("/pause", async (PauseStart req, TorqdDb db, CurrentUser current) =>
+        {
+            if (req.Reason is not ("Break" or "Lunch")) return Validate.Problem("Pick Break or Lunch.");
+            var me = (await current.GetAsync())!;
+            var running = await db.TimeEntries.FirstOrDefaultAsync(t => t.UserId == me.Id && t.EndedAt == null);
+            if (running?.WorkOrderId is not { } wo) return Validate.Problem("You're not clocked on a job.", 409);
+            var now = DateTime.UtcNow;
+            running.EndedAt = now; running.UpdatedAt = now;
+            db.TimeEntries.Add(new TimeEntry { UserId = me.Id, UserName = me.DisplayName, Activity = req.Reason, StartedAt = now, Source = "pause", ResumeWorkOrderId = wo });
+            await db.SaveChangesAsync();
+            return Results.Ok();
+        }).RequireAny();
+
+        g.MapPost("/resume", async (TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var p = await db.TimeEntries.FirstOrDefaultAsync(t => t.UserId == me.Id && t.EndedAt == null && t.Source == "pause");
+            if (p is null) return Validate.Problem("You're not on a pause.", 409);
+            var now = DateTime.UtcNow;
+            p.EndedAt = now; p.UpdatedAt = now;
+            await db.SaveChangesAsync();
+            if (p.ResumeWorkOrderId is { } wo && await db.WorkOrders.AnyAsync(w => w.Id == wo && (w.Status == WoStatus.New || w.Status == WoStatus.InWork)))
+                await WorkClock.StartAsync(db, me, wo, null);
+            return Results.Ok();
+        }).RequireAny();
 
         g.MapGet("/entries", async (DateTime? from, DateTime? to, Guid? userId, Guid? workOrderId, TorqdDb db, CurrentUser current) =>
         {
@@ -68,7 +97,7 @@ public static class TimeEndpoints
                     pendingCorrection = db.TimeCorrections.Any(c => c.TimeEntryId == t.Id && c.Status == CorrectionStatus.Pending),
                 }).ToListAsync();
             return Results.Ok(list);
-        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+        }).RequireAny();
 
         g.MapGet("/export", async (DateTime? from, DateTime? to, Guid? userId, TorqdDb db, CurrentUser current) =>
         {
@@ -84,7 +113,7 @@ public static class TimeEndpoints
                     Csv(r.t.EndedAt is { } e ? Services.DateFormats.DateTime(e) : "running"), (WorkClock.Minutes(r.t, now) / 60).ToString("0.00", CultureInfo.InvariantCulture),
                     Csv(r.t.Source), Csv(r.t.Note))).Append("\r\n");
             return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "time.csv");
-        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+        }).RequireAny();
 
         // Past time: for yourself with Track my time; for someone else with Manage everyone's time.
         g.MapPost("/entries", async (TimeSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
@@ -108,7 +137,7 @@ public static class TimeEndpoints
             await db.SaveChangesAsync();
             await audit.RecordAsync("create", "time", t.Id.ToString(), $"Added past time for {user.DisplayName}");
             return Results.Created($"/api/time/entries/{t.Id}", new { id = t.Id });
-        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+        }).RequireAny();
 
         g.MapPut("/entries/{id:guid}", async (Guid id, TimeSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
@@ -148,7 +177,7 @@ public static class TimeEndpoints
             db.TimeCorrections.Add(c);
             await db.SaveChangesAsync();
             return Results.Created($"/api/time/corrections/{c.Id}", new { id = c.Id });
-        }).RequireAny(Permissions.TimeLog);
+        }).RequireAny();
 
         g.MapGet("/corrections", async (string? status, TorqdDb db, CurrentUser current) =>
         {
@@ -161,7 +190,7 @@ public static class TimeEndpoints
                 c.Id, c.TimeEntryId, c.UserId, c.UserName, c.StartedAt, c.EndedAt, c.OldStartedAt, c.OldEndedAt, c.Reason, c.Status, c.DecidedByName, c.DecidedAt, c.DecisionNote, c.CreatedAt,
                 workOrderNumber = db.TimeEntries.Where(t => t.Id == c.TimeEntryId).Join(db.WorkOrders, t => t.WorkOrderId, w => w.Id, (t, w) => w.Number).FirstOrDefault(),
             }).ToListAsync());
-        }).RequireAny(Permissions.TimeLog, Permissions.TimeManage);
+        }).RequireAny();
 
         g.MapPost("/corrections/{id:guid}/approve", async (Guid id, Decision req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {

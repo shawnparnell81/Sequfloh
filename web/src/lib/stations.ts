@@ -4,6 +4,7 @@ export type Station = { path: string; label: string; title: string; phase?: numb
 export const stations: Station[] = [
   { path: "/", label: "Floor", title: "Shop Floor", blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
   { path: "/work-orders", label: "Work Orders", title: "Work Orders", blurb: "Every work order type, with optional sign-off, repair parts lists and FAI links." },
+  { path: "/inspections", label: "Inspections", title: "Inspection Requests", blurb: "Requests to have parts inspected, highest priority first." },
   { path: "/projects", label: "Projects", title: "Projects", blurb: "Projects roll up every work order created under them and feed chargebacks." },
   { path: "/engineering", label: "Engineering", title: "Engineering", blurb: "Part Master by product line, drawings, revisions and work instructions." },
   { path: "/files", label: "Files", title: "Files", blurb: "File Explorer-style storage. Names are always exactly what you type." },
@@ -24,7 +25,6 @@ export const adminPages = [
   { path: "/forms/assign", label: "Form assignments", perms: ["forms.assign"] },
   { path: "/admin/sign-in", label: "Sign-in", perms: ["admin.signin"] },
   { path: "/admin/documents", label: "Document settings", perms: ["settings.manage"] },
-  { path: "/admin/switch-over", label: "Switch-over", perms: ["settings.manage"] },
 ];
 
 export function titleFor(path: string): string {

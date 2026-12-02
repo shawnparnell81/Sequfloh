@@ -82,7 +82,7 @@ public static class ReportBuilder
         var to = DateTime.SpecifyKind(r.PeriodEnd, DateTimeKind.Utc);
         var zone = Zone(r.TimeZone);
 
-        var timeAll = await db.TimeEntries.AsNoTracking().Where(t => t.StartedAt < to && (t.EndedAt == null || t.EndedAt > pFrom))
+        var timeAll = await db.TimeEntries.AsNoTracking().Where(t => t.Source != "pause" && t.StartedAt < to && (t.EndedAt == null || t.EndedAt > pFrom))
             .Select(t => new TimeRow(t.Id, t.UserId, t.UserName, t.WorkOrderId, t.ProjectId, t.StartedAt, t.EndedAt, t.UpdatedAt, t.Source)).ToListAsync();
         var crewAll = await db.CrewSessions.AsNoTracking().Where(c => c.StartedAt >= pFrom && c.StartedAt < to)
             .Select(c => new CrewRow(c.Id, c.WorkOrderId, c.ProjectId, c.StartedAt, c.EndedAt, c.PausedMinutes, c.CrewSize, c.Lead, c.Note)).ToListAsync();

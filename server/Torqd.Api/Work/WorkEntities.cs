@@ -49,6 +49,12 @@ public class WorkOrder
     public string? Customer { get; set; }
     public int? Quantity { get; set; }
     public string? Notes { get; set; }
+    /// <summary>One of the Admin's priority list. Normal when not picked.</summary>
+    public string Priority { get; set; } = "Normal";
+    /// <summary>What was found, in the tech's own words. Optional; feeds the chargeback Findings section.</summary>
+    public string? Findings { get; set; }
+    /// <summary>The order carries an 8D report (attached in its files). Not offered on Validation or FAI orders.</summary>
+    public bool Include8D { get; set; }
 
     public Guid? PartId { get; set; }
     /// <summary>The part number as it was when the order was made, so the record stays true if the part changes later.</summary>
@@ -129,8 +135,10 @@ public class TimeEntry
     public DateTime StartedAt { get; set; }
     public DateTime? EndedAt { get; set; }
     public string? Note { get; set; }
-    /// <summary>"clock" or "manual" (added after the fact).</summary>
+    /// <summary>"clock", "manual" (added after the fact) or "pause" (Break or Lunch off a job; never job time).</summary>
     public string Source { get; set; } = "clock";
+    /// <summary>On a pause: the job to go back to when the pause ends.</summary>
+    public Guid? ResumeWorkOrderId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? UpdatedByName { get; set; }

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Torqd.Api.Engineering;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Domain;
+using Torqd.Api.Work;
 
 namespace Torqd.Api.Data;
 
@@ -21,6 +22,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<WorkOrderCrew> WorkOrderCrew => Set<WorkOrderCrew>();
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
+    public DbSet<InspectionRequest> InspectionRequests => Set<InspectionRequest>();
+    public DbSet<DayClockEntry> DayClock => Set<DayClockEntry>();
     public DbSet<TimeCorrection> TimeCorrections => Set<TimeCorrection>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectCost> ProjectCosts => Set<ProjectCost>();
@@ -213,6 +216,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Status).HasMaxLength(20);
             e.Property(x => x.Customer).HasMaxLength(200);
             e.Property(x => x.Notes).HasMaxLength(4000);
+            e.Property(x => x.Priority).HasMaxLength(50).HasDefaultValue("Normal");
+            e.Property(x => x.Findings).HasMaxLength(4000);
             e.Property(x => x.PartNumber).HasMaxLength(100);
             e.Property(x => x.PartDescription).HasMaxLength(500);
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
@@ -251,6 +256,24 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Quantity).HasPrecision(12, 3);
             e.HasIndex(x => new { x.WorkOrderId, x.Seq });
             e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<InspectionRequest>(e =>
+        {
+            e.ToTable("inspection_requests");
+            e.Property(x => x.Number).HasMaxLength(200);
+            e.Property(x => x.NumberKey).HasMaxLength(200);
+            e.Property(x => x.PartNumber).HasMaxLength(200);
+            e.Property(x => x.Reason).HasMaxLength(300);
+            e.Property(x => x.Requirement).HasMaxLength(2000);
+            e.Property(x => x.Priority).HasMaxLength(50);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.HasIndex(x => x.NumberKey).IsUnique();
+        });
+        b.Entity<DayClockEntry>(e =>
+        {
+            e.ToTable("day_clock");
+            e.Property(x => x.UserName).HasMaxLength(200);
+            e.HasIndex(x => new { x.UserId, x.InAt });
         });
         b.Entity<TimeEntry>(e =>
         {

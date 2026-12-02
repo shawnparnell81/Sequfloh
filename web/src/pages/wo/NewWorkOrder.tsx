@@ -7,6 +7,7 @@ import type { PartPick, WoPartLine, WoType } from "../../lib/wo";
 import { Hero } from "../../components/Hero";
 import { FormSelect, PartPicker, WiSelect } from "./Pickers";
 import { PartsListEditor, cleanLines } from "./PartsList";
+import { usePriorities } from "../../lib/floor";
 
 export function NewWorkOrder() {
   const { can } = useAuth();
@@ -20,6 +21,9 @@ export function NewWorkOrder() {
   const [quantity, setQuantity] = useState("");
   const [notes, setNotes] = useState("");
   const [signOff, setSignOff] = useState(false);
+  const [priority, setPriority] = useState("Normal");
+  const [include8D, setInclude8D] = useState(false);
+  const priorities = usePriorities();
   const [wi, setWi] = useState("");
   const [form, setForm] = useState("");
   const [lines, setLines] = useState<WoPartLine[]>([]);
@@ -40,7 +44,7 @@ export function NewWorkOrder() {
         method: "POST", body: {
           typeId, title, partId: part?.id ?? null, partNumber: part?.partNumber ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
           signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
-          parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow, projectId: projectId || null,
+          parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow, projectId: projectId || null, priority, include8D: type?.kind !== "fai" && include8D,
         },
       });
       navigate(`/work-orders/${r.id}`, { replace: true });
@@ -71,6 +75,7 @@ export function NewWorkOrder() {
               <label>Part <small>optional</small><PartPicker value={part} onPick={(p) => { setPart(p); if (p?.customer && !customer) setCustomer(p.customer); }} /></label>
               <label>Customer <small>optional</small><input value={customer} onChange={(e) => setCustomer(e.target.value)} /></label>
               <label>Quantity <small>optional</small><input type="number" min="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></label>
+              <label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value)}>{(priorities.length ? priorities : [priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
               {projects.length > 0 && <label className="span2">Project <small>optional · the order's time rolls up to it</small><select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
               <label className="span2">Notes <small>optional</small><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
             </div>
@@ -108,9 +113,17 @@ export function NewWorkOrder() {
               <span><b>Include sign-off on this order</b><small>Off unless you turn it on. When on, the order can't close until someone with sign-off permission signs it.</small></span>
             </label>
 
+            {type.kind !== "fai" && (
+              <label className="switch-row">
+                <input type="checkbox" checked={include8D} onChange={(e) => setInclude8D(e.target.checked)} />
+                <span className="switch" aria-hidden />
+                <span><b>Include 8D Report</b><small>Attach the file on the order, now or later.</small></span>
+              </label>
+            )}
+
             <div className="form-actions">
               <button className="btn primary" disabled={busy || !title.trim()} onClick={() => create(false)}>{busy ? "Creating…" : "Create work order"}</button>
-              {can("wo.work") && <button className="btn dark" disabled={busy || !title.trim()} onClick={() => create(true)}>Create and claim it</button>}
+              {<button className="btn dark" disabled={busy || !title.trim()} onClick={() => create(true)}>Create and claim it</button>}
               <button className="btn ghost" onClick={() => navigate(-1)}>Cancel</button>
             </div>
           </>

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { MyDay } from "../lib/floor";
 import { api } from "../lib/api";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
@@ -68,7 +69,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ))}
       </div>
 
-      <main className="page">{children}</main>
+      <main className="page"><MyDay />{children}</main>
 
       <nav className="dock no-print" aria-label="Stations">
         {stations.filter((s) => ["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => (

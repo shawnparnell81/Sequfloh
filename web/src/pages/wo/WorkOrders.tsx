@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { hours, initials, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
 import { Hero } from "../../components/Hero";
+import { NewInspectionButton } from "../../lib/floor";
 import { fmtDate } from "../admin/AdminFrame";
 
 const STATUSES = [["open", "Open"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
@@ -30,7 +31,7 @@ export function WorkOrders() {
 
   return (
     <>
-      <Hero compact title="Work Orders" kicker="Every type · every status" actions={can("wo.create") && <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button>} />
+      <Hero compact title="Work Orders" kicker="Every type · every status" actions={<><NewInspectionButton />{can("wo.create") && <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button>}</>} />
       <section className="content">
         {error && <div className="error">{error}</div>}
         <div className="pm-tools no-print">
@@ -46,7 +47,7 @@ export function WorkOrders() {
         {rows && rows.length === 0 && <div className="empty-board">No work orders match.</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
+            <thead><tr><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Priority</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
             <tbody>{rows.map((o) => (
               <tr key={o.id} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="strong mono">{o.number}</td>
@@ -54,6 +55,7 @@ export function WorkOrders() {
                 <td>{o.title}</td>
                 <td className="mono">{o.partNumber ?? "—"}</td>
                 <td>{o.lineName ?? "—"}</td>
+                <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>
                 <td><span className={`wstat s-${o.status.replace(" ", "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
                 <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}>{initials(c.userName)}</i>)}</span></td>
                 <td className="num mono">{hours(totalSeconds(o, Date.now()))}</td>

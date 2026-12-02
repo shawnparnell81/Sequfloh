@@ -30,6 +30,8 @@ import { WorkOrders } from "./pages/wo/WorkOrders";
 import { NewWorkOrder } from "./pages/wo/NewWorkOrder";
 import { WoRecord } from "./pages/wo/WoRecord";
 import { Time } from "./pages/time/Time";
+import { Inspections } from "./pages/inspections/Inspections";
+import { InspectionRecord } from "./pages/inspections/InspectionRecord";
 import { WoTypes } from "./pages/admin/WoTypes";
 import { Customers } from "./pages/admin/Customers";
 import { Brands } from "./pages/admin/Brands";
@@ -46,7 +48,6 @@ import { BuiltEntry } from "./pages/forms/BuiltEntry";
 import { BuiltRecords } from "./pages/forms/BuiltRecords";
 import { SignInSettings } from "./pages/admin/SignInSettings";
 import { DocumentSettings } from "./pages/admin/DocumentSettings";
-import { Switchover } from "./pages/admin/Switchover";
 import { Traveler } from "./pages/view/Traveler";
 import { Projects } from "./pages/projects/Projects";
 import { NewProject, ProjectRecord } from "./pages/projects/ProjectRecord";
@@ -98,7 +99,9 @@ export function App() {
           {can("wo.view") && <Route path="/work-orders" element={<WorkOrders />} />}
           {can("wo.create") && <Route path="/work-orders/new" element={<NewWorkOrder />} />}
           {can("wo.view") && <Route path="/work-orders/:id" element={<WoRecord />} />}
-          {(can("time.log") || can("time.manage")) && <Route path="/time" element={<Time />} />}
+          <Route path="/time" element={<Time />} />
+          {can("inspections.view") && <Route path="/inspections" element={<Inspections />} />}
+          {can("inspections.view") && <Route path="/inspections/:id" element={<InspectionRecord />} />}
           {can("projects.view") && <Route path="/projects" element={<Projects />} />}
           {can("projects.edit") && <Route path="/projects/new" element={<NewProject />} />}
           {can("projects.view") && <Route path="/projects/:id" element={<ProjectRecord />} />}
@@ -119,7 +122,6 @@ export function App() {
           {can("lines.manage") && <Route path="/admin/brands" element={<Brands />} />}
           {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
           {can("settings.manage") && <Route path="/admin/documents" element={<DocumentSettings />} />}
-          {can("settings.manage") && <Route path="/admin/switch-over" element={<Switchover />} />}
           {can("forms.view") && <Route path="/forms" element={<FormsLibrary />} />}
           {can("forms.view") && <Route path="/forms/filled" element={<FilledForms />} />}
           {can("forms.view") && <Route path="/forms/filled/:id" element={<FilledRecord />} />}

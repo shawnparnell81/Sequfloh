@@ -20,7 +20,8 @@ export function Time() {
   const { can, state } = useAuth();
   const me = state.status === "signedIn" ? state.me : null;
   const manage = can("time.manage");
-  const [tab, setTab] = useState<"sheet" | "corr">("sheet");
+  const [tab, setTab] = useState<"sheet" | "corr" | "day">("sheet");
+  const [team, setTeam] = useState<{ id: string; userName: string; inAt: string; outAt: string | null }[]>([]);
   const [week, setWeek] = useState(weekStart(new Date()));
   const [person, setPerson] = useState<string>("me");
   const [people, setPeople] = useState<{ id: string; displayName: string }[]>([]);
@@ -53,7 +54,7 @@ export function Time() {
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const byDay = (d: Date) => (rows ?? []).filter((r) => new Date(r.startedAt).toDateString() === d.toDateString());
-  const total = (rows ?? []).reduce((a, r) => a + hrs(r, now), 0);
+  const total = (rows ?? []).filter((r) => r.source !== "pause").reduce((a, r) => a + hrs(r, now), 0);
   const pending = corr.filter((c) => c.status === "Pending").length;
 
   return (
@@ -68,7 +69,7 @@ export function Time() {
                 <span className="mono big">{clock((now - Date.parse(running.startedAt)) / 1000)}</span>
                 <button className="btn stop" onClick={() => act(() => api("/api/time/clock/stop", { method: "POST" }))}>Clock off</button>
               </>
-            ) : can("time.log") ? (
+            ) : true ? (
               <>
                 <small>Not clocked on. Order clocks start from the order.</small>
                 <div className="row">
@@ -84,6 +85,7 @@ export function Time() {
         <nav className="substrip inpage no-print">
           <a className={tab === "sheet" ? "on" : ""} onClick={() => setTab("sheet")}>Timesheet</a>
           <a className={tab === "corr" ? "on" : ""} onClick={() => setTab("corr")}>Corrections{pending > 0 && <b className="badge">{pending}</b>}</a>
+          {manage && <a className={tab === "day" ? "on" : ""} onClick={() => { setTab("day"); api<typeof team>(`/api/day/team?${new URLSearchParams(range)}`).then(setTeam).catch((e) => setError(e.message)); }}>Day clock</a>}
         </nav>
 
         {tab === "sheet" && (
@@ -101,25 +103,25 @@ export function Time() {
               )}
               <span className="count">{total.toFixed(2)} h this week</span>
               <span className="spacer" />
-              {(can("time.log") || manage) && <button className="btn primary" onClick={() => setAdding("new")}>+ Add past time</button>}
+              <button className="btn primary" onClick={() => setAdding("new")}>+ Add past time</button>
               <a className="btn ghost" href={`/api/time/export?${new URLSearchParams({ ...range, ...(userParam && { userId: userParam }) })}`}>Export CSV</a>
               <button className="btn ghost" onClick={() => window.print()}>Print</button>
             </div>
-            <div className="week-strip">{days.map((d) => { const h = byDay(d).reduce((a, r) => a + hrs(r, now), 0); return <div key={d.toISOString()} className={`day${d.toDateString() === new Date().toDateString() ? " today" : ""}`}><small>{fmtWeekdayDay(d, true)}</small><b>{h ? h.toFixed(1) : "–"}</b><span className="mono">{h ? "h" : ""}</span></div>; })}</div>
+            <div className="week-strip">{days.map((d) => { const h = byDay(d).filter((r) => r.source !== "pause").reduce((a, r) => a + hrs(r, now), 0); return <div key={d.toISOString()} className={`day${d.toDateString() === new Date().toDateString() ? " today" : ""}`}><small>{fmtWeekdayDay(d, true)}</small><b>{h ? h.toFixed(1) : "–"}</b><span className="mono">{h ? "h" : ""}</span></div>; })}</div>
             <table className="grid-table">
               <thead><tr><th>Person</th><th>On</th><th>Start</th><th>End</th><th className="num">Hours</th><th>Note</th><th /></tr></thead>
               <tbody>
                 {rows?.length === 0 && <tr className="static"><td colSpan={7} className="muted">No time this week.</td></tr>}
                 {rows?.map((r) => (
                   <tr key={r.id} className="static">
-                    <td>{r.userName}{r.source === "manual" && <small className="tagm">added</small>}</td>
+                    <td>{r.userName}{r.source === "manual" && <small className="tagm">added</small>}{r.source === "pause" && <small className="tagm">pause · not job time</small>}</td>
                     <td>{r.workOrderId ? <Link to={`/work-orders/${r.workOrderId}`} className="mono b">{r.workOrderNumber}</Link> : r.projectId ? <><Link to={`/projects/${r.projectId}`} className="b">Project: {r.projectName}</Link>{r.activity && <i> · {r.activity}</i>}</> : <i>{r.activity}</i>}{r.workOrderTitle && <small className="muted"> · {r.workOrderTitle}</small>}</td>
                     <td>{fmtDate(r.startedAt)}</td>
                     <td>{r.endedAt ? fmtDate(r.endedAt) : <b className="live-t">running</b>}</td>
                     <td className="num mono">{hrs(r, now).toFixed(2)}</td>
                     <td>{r.note}{r.pendingCorrection && <span className="so">Correction asked</span>}</td>
                     <td className="nowrap">
-                      {r.userId === me?.id && r.endedAt && !r.pendingCorrection && can("time.log") && <button className="mini" onClick={() => setCorrecting(r)}>Request correction</button>}
+                      {r.userId === me?.id && r.endedAt && !r.pendingCorrection && r.source !== "pause" && <button className="mini" onClick={() => setCorrecting(r)}>Request correction</button>}
                       {manage && r.endedAt && <> <button className="mini" onClick={() => setAdding(r)}>Edit</button> <button className="mini ghost" onClick={() => { if (confirm("Delete this time entry?")) act(() => api(`/api/time/entries/${r.id}`, { method: "DELETE" })); }}>Delete</button></>}
                     </td>
                   </tr>
@@ -127,6 +129,16 @@ export function Time() {
               </tbody>
             </table>
           </>
+        )}
+
+        {tab === "day" && (
+          <table className="grid-table">
+            <thead><tr><th>Person</th><th>Clocked in</th><th>Clocked out</th><th className="num">Hours</th></tr></thead>
+            <tbody>
+              {team.length === 0 && <tr className="static"><td colSpan={4} className="muted">No day clock this week.</td></tr>}
+              {team.map((d) => <tr key={d.id} className="static"><td>{d.userName}</td><td>{fmtDate(d.inAt)}</td><td>{d.outAt ? fmtDate(d.outAt) : <b className="live-t">in</b>}</td><td className="num mono">{hrs({ startedAt: d.inAt, endedAt: d.outAt }, now).toFixed(2)}</td></tr>)}
+            </tbody>
+          </table>
         )}
 
         {tab === "corr" && (
