@@ -84,7 +84,12 @@ app.Use(async (ctx, next) =>
 });
 
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// index.html must never be cached, or a browser keeps loading the old build after a deploy.
+var noCacheIndex = new StaticFileOptions
+{
+    OnPrepareResponse = c => { if (c.File.Name == "index.html") c.Context.Response.Headers.CacheControl = "no-cache"; },
+};
+app.UseStaticFiles(noCacheIndex);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -111,7 +116,13 @@ Torqd.Api.Switchover.SwitchoverEndpoints.MapSwitchover(app);
 Torqd.Api.Sharing.ShareEndpoints.MapSharing(app);
 Torqd.Api.Endpoints.InviteEndpoints.MapInvites(app);
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", noCacheIndex);
+
+if (args.Contains("--import-filled"))
+{
+    Environment.ExitCode = await Torqd.Api.Forms.FilledImport.RunAsync(app.Services, args.Contains("--dry-run"));
+    return;
+}
 
 app.Run();
 
