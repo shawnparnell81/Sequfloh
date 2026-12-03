@@ -3,7 +3,7 @@ namespace Torqd.Api.Endpoints;
 public record SetupRequest(string DisplayName, string Email, string Password, string RoleName);
 public record LoginRequest(string Email, string Password);
 public record UserSaveRequest(string DisplayName, string Email, bool IsActive, List<Guid>? RoleIds, string? Password);
-public record RoleSaveRequest(string Name, string? Description, List<string>? Permissions);
+public record RoleSaveRequest(string Name, string? Description, List<string>? Permissions, List<Guid>? TimeManagedRoleIds = null);
 public record RoleCopyRequest(string Name, string? Description);
 public record AuditSettingsRequest(bool Enabled);
 public record AskRequest(string Question);

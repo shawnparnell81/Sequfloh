@@ -1633,6 +1633,21 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("role_permissions", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.RoleTimeScope", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TargetRoleId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("RoleId", "TargetRoleId");
+
+                    b.HasIndex("TargetRoleId");
+
+                    b.ToTable("role_time_scopes", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.SavedReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3628,6 +3643,25 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.RoleTimeScope", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.Role", "Role")
+                        .WithMany("TimeScopes")
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torqd.Api.Domain.Role", "TargetRole")
+                        .WithMany()
+                        .HasForeignKey("TargetRoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Role");
+
+                    b.Navigation("TargetRole");
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.StoredFile", b =>
                 {
                     b.HasOne("Torqd.Api.Domain.Folder", null)
@@ -3853,6 +3887,8 @@ namespace Torqd.Api.Data.Migrations
             modelBuilder.Entity("Torqd.Api.Domain.Role", b =>
                 {
                     b.Navigation("Permissions");
+
+                    b.Navigation("TimeScopes");
 
                     b.Navigation("Users");
                 });

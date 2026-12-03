@@ -7,7 +7,7 @@ import { RecordBar } from "../../components/RecordBar";
 import { AdminFrame, fmtDate } from "./AdminFrame";
 import { CopyRoleDialog } from "./CopyRoleDialog";
 
-type Form = { name: string; description: string; permissions: string[] };
+type Form = { name: string; description: string; permissions: string[]; timeManagedRoleIds: string[] };
 
 export function RoleRecord() {
   const { id = "new" } = useParams();
@@ -15,19 +15,21 @@ export function RoleRecord() {
   const { can, refresh } = useAuth();
   const navigate = useNavigate();
   const [role, setRole] = useState<RoleRec | null>(null);
+  const [roles, setRoles] = useState<RoleRec[]>([]);
   const [catalog, setCatalog] = useState<PermissionDef[]>([]);
   const [editing, setEditing] = useState(isNew);
-  const [form, setForm] = useState<Form>({ name: "", description: "", permissions: [] });
+  const [form, setForm] = useState<Form>({ name: "", description: "", permissions: [], timeManagedRoleIds: [] });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [copying, setCopying] = useState(false);
   useTabTitle(isNew ? "New role" : role?.name);
 
-  const toForm = (r: RoleRec): Form => ({ name: r.name, description: r.description ?? "", permissions: r.permissions });
+  const toForm = (r: RoleRec): Form => ({ name: r.name, description: r.description ?? "", permissions: r.permissions, timeManagedRoleIds: r.timeManagedRoleIds ?? [] });
   const groups = useMemo(() => [...new Set(catalog.map((p) => p.group))], [catalog]);
 
   useEffect(() => {
     api<PermissionDef[]>("/api/permissions").then(setCatalog).catch(() => undefined);
+    api<RoleRec[]>("/api/roles").then(setRoles).catch(() => undefined);
     if (!isNew) api<RoleRec>(`/api/roles/${id}`).then((r) => { setRole(r); setForm(toForm(r)); }).catch((e) => setError(e.message));
   }, [id, isNew]);
 
@@ -82,6 +84,9 @@ export function RoleRecord() {
       return { ...f, permissions: f.permissions.filter((k) => !keys.includes(k)) };
     });
   };
+
+  const toggleTimeRole = (roleId: string) =>
+    setForm((f) => ({ ...f, timeManagedRoleIds: f.timeManagedRoleIds.includes(roleId) ? f.timeManagedRoleIds.filter((k) => k !== roleId) : [...f.timeManagedRoleIds, roleId] }));
 
   if (!isNew && !role && !error) return <AdminFrame title="Role"><></></AdminFrame>;
 
@@ -146,6 +151,23 @@ export function RoleRecord() {
             </div>
             );
           })}
+        </div>
+
+        <h3 className="section-label">Can see and manage time for these roles</h3>
+        <p className="muted section-help">People with Manage everyone's time already see and manage all time. Tick the roles this role should see and manage time for.</p>
+        <div className="perm-groups">
+          <div className="perm-group">
+            {roles.filter((r) => r.id !== role?.id).map((r) => {
+              const on = form.timeManagedRoleIds.includes(r.id);
+              return (
+                <label key={r.id} className={`perm ${on ? "on" : ""} ${editing ? "" : "readonly"}`}>
+                  <input type="checkbox" checked={on} disabled={!editing} onChange={() => toggleTimeRole(r.id)} />
+                  <span className="perm-text"><b>{r.name}</b></span>
+                </label>
+              );
+            })}
+            {roles.filter((r) => r.id !== role?.id).length === 0 && <p className="muted">Add other roles first, then come back and tick the ones this role can manage time for.</p>}
+          </div>
         </div>
       </div>
       {copying && role && <CopyRoleDialog source={role} onClose={() => setCopying(false)} onCopied={(id) => navigate(`/admin/roles/${id}`)} />}

@@ -37,7 +37,10 @@ public class RolesCopyTests(TestApp app) : IAsyncLifetime
     public async Task Copy_creates_a_role_with_the_same_permissions_under_a_new_name()
     {
         var admin = await app.SetupAdminAsync();
-        var sourceId = await CreateRole(admin, "Quality Manager", "users.view", "wo.view");
+        var techId = await CreateRole(admin, "Quality Lab Tech", "time.log");
+        var made = await admin.PostAsJsonAsync("/api/roles", new { name = "Quality Manager", description = "test role", permissions = new[] { "users.view", "wo.view" }, timeManagedRoleIds = new[] { techId } });
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        var sourceId = (await Json(made)).GetProperty("id").GetGuid();
         await CreateUser(admin, "test.qm@example.test", sourceId);
 
         var copy = await admin.PostAsJsonAsync($"/api/roles/{sourceId}/copy", new { name = "Engineering Manager", description = "Same permissions" });
@@ -51,10 +54,13 @@ public class RolesCopyTests(TestApp app) : IAsyncLifetime
         Assert.Equal(0, created.GetProperty("userCount").GetInt32());
         var perms = created.GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).OrderBy(p => p).ToArray();
         Assert.Equal(new[] { "users.view", "wo.view" }, perms);
+        var scopes = created.GetProperty("timeManagedRoleIds").EnumerateArray().Select(x => x.GetGuid()).ToArray();
+        Assert.Equal(new[] { techId }, scopes);
 
         var source = await Json(await admin.GetAsync($"/api/roles/{sourceId}"));
         Assert.Equal(1, source.GetProperty("userCount").GetInt32());
         Assert.Equal("Quality Manager", source.GetProperty("name").GetString());
+        Assert.Equal(new[] { techId }, source.GetProperty("timeManagedRoleIds").EnumerateArray().Select(x => x.GetGuid()).ToArray());
     }
 
     [Fact]

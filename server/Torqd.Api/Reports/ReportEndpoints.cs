@@ -35,25 +35,31 @@ public static class ReportEndpoints
             }).ToListAsync());
         }).RequireAny(Permissions.ReportsView);
 
-        g.MapGet("/filters", async (TorqdDb db) => Results.Ok(new
+        g.MapGet("/filters", async (TorqdDb db, CurrentUser current) =>
+        {
+            var access = await TimeAccess.ForAsync(db, current);
+            var people = db.Users.AsNoTracking().Where(u => u.IsActive || db.TimeEntries.Any(t => t.UserId == u.Id));
+            if (!access.All) people = people.Where(u => u.Id == access.MeId || access.ManagedUserIds.Contains(u.Id));
+            return Results.Ok(new
         {
             types = await db.WorkOrderTypes.AsNoTracking().OrderBy(t => t.SortOrder).Select(t => new { t.Id, t.Name }).ToListAsync(),
             lines = await db.ProductLines.AsNoTracking().OrderBy(l => l.NameKey).Select(l => new { l.Id, l.Name }).ToListAsync(),
             projects = await db.Projects.AsNoTracking().OrderBy(p => p.NameKey).Select(p => new { p.Id, p.Name, p.Status }).ToListAsync(),
-            people = await db.Users.AsNoTracking().Where(u => u.IsActive || db.TimeEntries.Any(t => t.UserId == u.Id)).OrderBy(u => u.DisplayName).Select(u => new { u.Id, name = u.DisplayName }).ToListAsync(),
+            people = await people.OrderBy(u => u.DisplayName).Select(u => new { u.Id, name = u.DisplayName }).ToListAsync(),
             statuses = new[] { WoStatus.New, WoStatus.InWork, WoStatus.OnHold, WoStatus.Closed, WoStatus.Cancelled },
             sections = ReportSections.ByKind,
-        })).RequireAny(Permissions.ReportsView, Permissions.ReportsEdit);
+        });
+        }).RequireAny(Permissions.ReportsView, Permissions.ReportsEdit);
 
-        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db, CurrentUser current) =>
         {
             var r = await db.SavedReports.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
-            return r is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, r));
+            return r is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, r, await TimeUsersAsync(db, current, r.Kind)));
         }).RequireAny(Permissions.ReportsView);
 
         g.MapPost("", async (ReportSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
-            if (await CheckAsync(db, req) is { } err) return Validate.Problem(err);
+            if (await CheckAsync(db, req, current) is { } err) return Validate.Problem(err);
             var me = (await current.GetAsync())!;
             var r = new SavedReport { Kind = req.Kind, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
             Apply(r, req);
@@ -73,7 +79,7 @@ public static class ReportEndpoints
             if (r is null) return Results.NotFound();
             if (r.Status == ChargebackStatus.Cancelled) return Validate.Problem("Reopen the report before editing it.", 409);
             if (req.Kind != r.Kind) return Validate.Problem("A report's kind can't change. Make a new report instead.");
-            if (await CheckAsync(db, req) is { } err) return Validate.Problem(err);
+            if (await CheckAsync(db, req, current) is { } err) return Validate.Problem(err);
             Apply(r, req);
             r.UpdatedAt = DateTime.UtcNow; r.UpdatedByName = (await current.GetAsync())?.DisplayName;
             await db.SaveChangesAsync();
@@ -116,11 +122,11 @@ public static class ReportEndpoints
             return Results.NoContent();
         }).RequireAny(Permissions.ReportsDelete);
 
-        g.MapGet("/{id:guid}/export", async (Guid id, string? format, TorqdDb db) =>
+        g.MapGet("/{id:guid}/export", async (Guid id, string? format, TorqdDb db, CurrentUser current) =>
         {
             var r = await db.SavedReports.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (r is null) return Results.NotFound();
-            var (bytes, type, name) = await ExportAsync(db, r, format == "csv" ? "csv" : "xlsx");
+            var (bytes, type, name) = await ExportAsync(db, r, format == "csv" ? "csv" : "xlsx", await TimeUsersAsync(db, current, r.Kind));
             return Results.File(bytes, type, name);
         }).RequireAny(Permissions.ReportsView);
 
@@ -144,7 +150,7 @@ public static class ReportEndpoints
         if (req.Sections is not null) r.Sections = string.Join(",", req.Sections.Where(s => ReportSections.Valid(r.Kind, s)).Distinct());
     }
 
-    static async Task<string?> CheckAsync(TorqdDb db, ReportSave req)
+    static async Task<string?> CheckAsync(TorqdDb db, ReportSave req, CurrentUser current)
     {
         if (!ReportKind.All.Contains(req.Kind)) return "Pick monthly, time or work order report.";
         if (Validate.Required(req.Title, "Title", 300) is { } e) return e;
@@ -154,7 +160,12 @@ public static class ReportEndpoints
         if (req.FilterTypeId is { } t && !await db.WorkOrderTypes.AnyAsync(x => x.Id == t)) return "That work order type doesn't exist.";
         if (req.FilterLineId is { } l && !await db.ProductLines.AnyAsync(x => x.Id == l)) return "That product line doesn't exist.";
         if (req.FilterProjectId is { } p && !await db.Projects.AnyAsync(x => x.Id == p)) return "That project doesn't exist.";
-        if (req.FilterUserId is { } u && !await db.Users.AnyAsync(x => x.Id == u)) return "That person doesn't exist.";
+        if (req.FilterUserId is { } u)
+        {
+            if (!await db.Users.AnyAsync(x => x.Id == u)) return "That person doesn't exist.";
+            if (req.Kind == ReportKind.Time && !(await TimeAccess.ForAsync(db, current)).CanSee(u))
+                return "You can only report on people whose time you can see.";
+        }
         if (ProjectEndpoints.Clean(req.FilterStatus) is { } s && !new[] { WoStatus.New, WoStatus.InWork, WoStatus.OnHold, WoStatus.Closed, WoStatus.Cancelled }.Contains(s)) return "That status doesn't exist.";
         return null;
     }
@@ -171,9 +182,15 @@ public static class ReportEndpoints
         r.FilterUserId is null ? null : await db.Users.Where(x => x.Id == r.FilterUserId).Select(x => x.DisplayName).FirstOrDefaultAsync(),
         r.FilterStatus);
 
-    internal static async Task<object> DetailAsync(TorqdDb db, SavedReport r)
+    static async Task<HashSet<Guid>?> TimeUsersAsync(TorqdDb db, CurrentUser current, string kind)
     {
-        var d = await ReportBuilder.BuildAsync(db, r);
+        if (kind != ReportKind.Time) return null;
+        return (await TimeAccess.ForAsync(db, current)).VisibleUserIdsOrNull();
+    }
+
+    internal static async Task<object> DetailAsync(TorqdDb db, SavedReport r, HashSet<Guid>? visibleUserIds = null)
+    {
+        var d = await ReportBuilder.BuildAsync(db, r, visibleUserIds);
         var names = await FilterNamesAsync(db, r);
         return new
         {
@@ -262,9 +279,9 @@ public static class ReportEndpoints
     }
 
     /// <summary>The report as Excel or CSV, worked out from the records now. Shared by the download, share links and schedules.</summary>
-    public static async Task<(byte[] Bytes, string ContentType, string FileName)> ExportAsync(TorqdDb db, SavedReport r, string format)
+    public static async Task<(byte[] Bytes, string ContentType, string FileName)> ExportAsync(TorqdDb db, SavedReport r, string format, HashSet<Guid>? visibleUserIds = null)
     {
-        var d = await ReportBuilder.BuildAsync(db, r);
+        var d = await ReportBuilder.BuildAsync(db, r, visibleUserIds);
         var tables = Tables(r, d, await FilterNamesAsync(db, r));
         var baseName = $"{ReportKind.Label(r.Kind)} {r.Seq} - {ProjectEndpoints.SafeName(r.Title)}";
         return format == "csv"

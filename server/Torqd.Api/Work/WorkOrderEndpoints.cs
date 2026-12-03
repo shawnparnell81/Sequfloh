@@ -170,10 +170,10 @@ public static class WorkOrderEndpoints
         }).RequireAny(Permissions.WoView);
 
         // ---------- One order ----------
-        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db, CurrentUser current) =>
         {
             var w = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
-            return w is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, w));
+            return w is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, w, current));
         }).RequireAny(Permissions.WoView);
 
         g.MapPost("", async (WoCreate req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
@@ -774,13 +774,16 @@ public static class WorkOrderEndpoints
         }).ToList();
     }
 
-    private static async Task<object> DetailAsync(TorqdDb db, WorkOrder w)
+    private static async Task<object> DetailAsync(TorqdDb db, WorkOrder w, CurrentUser current)
     {
         var card = (await Cards(db, [w]))[0];
         var type = await db.WorkOrderTypes.AsNoTracking().FirstAsync(t => t.Id == w.TypeId);
         var parts = await db.WorkOrderParts.AsNoTracking().Where(p => p.WorkOrderId == w.Id).OrderBy(p => p.Seq)
             .Select(p => new { p.Id, p.Seq, p.PartNumber, p.Description, p.Quantity, p.Notes }).ToListAsync();
-        var time = await db.TimeEntries.AsNoTracking().Where(t => t.WorkOrderId == w.Id).OrderByDescending(t => t.StartedAt)
+        var access = await TimeAccess.ForAsync(db, current);
+        var timeQ = db.TimeEntries.AsNoTracking().Where(t => t.WorkOrderId == w.Id);
+        timeQ = access.Entries(timeQ, null);
+        var time = await timeQ.OrderByDescending(t => t.StartedAt)
             .Select(t => new { t.Id, t.UserId, t.UserName, t.StartedAt, t.EndedAt, t.Note, t.Source }).ToListAsync();
         var files = await db.Files.AsNoTracking().Where(f => f.WorkOrderId == w.Id).OrderBy(f => f.NameKey).ToListAsync();
         var wi = w.WorkInstructionId is { } wid ? await db.WorkInstructions.AsNoTracking().Where(x => x.Id == wid)

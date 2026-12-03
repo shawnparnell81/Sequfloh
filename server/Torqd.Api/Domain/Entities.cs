@@ -21,6 +21,7 @@ public class Role
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public List<RolePermission> Permissions { get; set; } = new();
     public List<UserRole> Users { get; set; } = new();
+    public List<RoleTimeScope> TimeScopes { get; set; } = new();
 }
 
 public class RolePermission
@@ -35,6 +36,15 @@ public class UserRole
     public User? User { get; set; }
     public Guid RoleId { get; set; }
     public Role? Role { get; set; }
+}
+
+/// <summary>A role can see and manage time for people who have these other roles. Anyone with Manage everyone's time still sees all time.</summary>
+public class RoleTimeScope
+{
+    public Guid RoleId { get; set; }
+    public Role? Role { get; set; }
+    public Guid TargetRoleId { get; set; }
+    public Role? TargetRole { get; set; }
 }
 
 public class AppSetting

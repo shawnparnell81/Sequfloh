@@ -69,10 +69,10 @@ public static class ProjectEndpoints
             return Results.Ok(await w.OrderByDescending(x => x.CreatedAt).Take(30).Select(x => new { x.Id, x.Number, x.Title, x.Status, x.PartNumber }).ToListAsync());
         }).RequireAny(Permissions.ProjectsEdit);
 
-        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db, CurrentUser current) =>
         {
             var p = await db.Projects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
-            return p is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, p));
+            return p is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, p, current));
         }).RequireAny(Permissions.ProjectsView);
 
         g.MapPost("", async (ProjectSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
@@ -287,7 +287,7 @@ public static class ProjectEndpoints
         return new ProjectData(time, crew, orders.ToDictionary(o => o.Id, o => o.P));
     }
 
-    private static async Task<object> DetailAsync(TorqdDb db, Project p)
+    private static async Task<object> DetailAsync(TorqdDb db, Project p, CurrentUser current)
     {
         var data = await LoadAsync(db, [p.Id]);
         var r = Rollup.Compute(data.Time, data.Crew);
@@ -295,7 +295,10 @@ public static class ProjectEndpoints
         var cards = await WorkOrderEndpoints.Cards(db, wos);
         var orderHours = wos.ToDictionary(w => w.Id, w => Rollup.Compute(data.Time.Where(t => t.WorkOrderId == w.Id), data.Crew.Where(c => c.WorkOrderId == w.Id)).TotalHours);
         var projectOnly = Rollup.Compute(data.Time.Where(t => t.WorkOrderId == null), data.Crew.Where(c => c.WorkOrderId == null));
-        var time = await db.TimeEntries.AsNoTracking().Where(t => t.ProjectId == p.Id).OrderByDescending(t => t.StartedAt)
+        var access = await TimeAccess.ForAsync(db, current);
+        var timeQ = db.TimeEntries.AsNoTracking().Where(t => t.ProjectId == p.Id);
+        timeQ = access.Entries(timeQ, null);
+        var time = await timeQ.OrderByDescending(t => t.StartedAt)
             .Select(t => new { t.Id, t.UserId, t.UserName, t.Activity, t.StartedAt, t.EndedAt, t.Note, t.Source }).ToListAsync();
         var costs = await db.ProjectCosts.AsNoTracking().Where(c => c.ProjectId == p.Id).OrderBy(c => c.Seq).Select(c => new { c.Id, c.Description, c.Amount, c.Note }).ToListAsync();
         var woIds = wos.Select(w => w.Id).ToList();
@@ -306,7 +309,7 @@ public static class ProjectEndpoints
             p.Id, p.Name, p.Reference, p.Customer, p.Description, p.Notes, p.Status, p.ClosedAt, p.ClosedByName, p.CancelledAt, p.CancelledByName, p.CancelReason,
             p.CreatedAt, p.CreatedByName, p.UpdatedAt, p.UpdatedByName,
             totals = new { r.TotalHours, r.PeopleHours, r.CrewHours, r.Personnel, r.DateFrom, r.DateTo, r.Running, projectHours = projectOnly.TotalHours, costTotal = costs.Sum(c => c.Amount) },
-            people = r.People,
+            people = access.All ? r.People : r.People.Where(x => access.CanSee(x.UserId)).ToList(),
             orders = cards, orderHours, time, costs, reports,
         };
     }

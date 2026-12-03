@@ -117,7 +117,7 @@ a { color: inherit; }
 .record-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; padding: 18px 20px; border-bottom: 1px solid var(--line); border-top: 3px solid var(--brand); background: linear-gradient(180deg, var(--sky) 0%, var(--surface) 100%); }
 .record-kind { font-family: var(--mono); font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
 .record-title { font-family: var(--sans); font-weight: 600; font-size: 24px; margin: 2px 0 0; }
-.record > .error, .record > .props, .record > .fields, .record > .section-label, .record > .perm-groups { margin: 18px 20px; }
+.record > .error, .record > .props, .record > .fields, .record > .section-label, .record > .muted, .record > .perm-groups { margin: 18px 20px; }
 .record-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .recordbar { display: flex; flex-wrap: wrap; border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden; }
 .rb { background: var(--surface); border: 0; border-right: 1px solid var(--line); padding: 8px 14px; font-weight: 600; font-size: 13px; color: var(--ink); }

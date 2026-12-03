@@ -76,13 +76,15 @@ public static class ReportBuilder
 
     static bool In(DateTime? t, DateTime pFrom, DateTime to) => t is { } x && x >= pFrom && x < to;
 
-    public static async Task<ReportData> BuildAsync(TorqdDb db, SavedReport r)
+    public static async Task<ReportData> BuildAsync(TorqdDb db, SavedReport r, HashSet<Guid>? visibleUserIds = null)
     {
         var pFrom = DateTime.SpecifyKind(r.PeriodStart, DateTimeKind.Utc);
         var to = DateTime.SpecifyKind(r.PeriodEnd, DateTimeKind.Utc);
         var zone = Zone(r.TimeZone);
 
-        var timeAll = await db.TimeEntries.AsNoTracking().Where(t => t.Source != "pause" && t.StartedAt < to && (t.EndedAt == null || t.EndedAt > pFrom))
+        var timeQ = db.TimeEntries.AsNoTracking().Where(t => t.Source != "pause" && t.StartedAt < to && (t.EndedAt == null || t.EndedAt > pFrom));
+        if (visibleUserIds is not null) timeQ = timeQ.Where(t => visibleUserIds.Contains(t.UserId));
+        var timeAll = await timeQ
             .Select(t => new TimeRow(t.Id, t.UserId, t.UserName, t.WorkOrderId, t.ProjectId, t.StartedAt, t.EndedAt, t.UpdatedAt, t.Source)).ToListAsync();
         var crewAll = await db.CrewSessions.AsNoTracking().Where(c => c.StartedAt >= pFrom && c.StartedAt < to)
             .Select(c => new CrewRow(c.Id, c.WorkOrderId, c.ProjectId, c.StartedAt, c.EndedAt, c.PausedMinutes, c.CrewSize, c.Lead, c.Note)).ToListAsync();

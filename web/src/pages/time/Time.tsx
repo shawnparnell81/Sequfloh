@@ -19,7 +19,9 @@ const hrs = (t: { startedAt: string; endedAt: string | null }, now: number) => (
 export function Time() {
   const { can, state } = useAuth();
   const me = state.status === "signedIn" ? state.me : null;
-  const manage = can("time.manage");
+  const manageAll = can("time.manage");
+  const manageTeam = manageAll || !!me?.canManageTeamTime;
+  const canEdit = (userId: string) => manageAll || people.some((p) => p.id === userId);
   const [tab, setTab] = useState<"sheet" | "corr" | "day">("sheet");
   const [team, setTeam] = useState<{ id: string; userName: string; inAt: string; outAt: string | null }[]>([]);
   const [week, setWeek] = useState(weekStart(new Date()));
@@ -49,7 +51,7 @@ export function Time() {
   }, [range, userParam]);
   useEffect(() => { load(); const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [load]);
   useEffect(() => { api<ProjectPick[]>("/api/projects/pick?open=true").then(setProjects).catch(() => setProjects([])); }, []);
-  useEffect(() => { if (manage) api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => setPeople([])); }, [manage]);
+  useEffect(() => { if (manageTeam) api<{ id: string; displayName: string }[]>("/api/time/people").then(setPeople).catch(() => setPeople([])); }, [manageTeam]);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
@@ -85,7 +87,7 @@ export function Time() {
         <nav className="substrip inpage no-print">
           <a className={tab === "sheet" ? "on" : ""} onClick={() => setTab("sheet")}>Timesheet</a>
           <a className={tab === "corr" ? "on" : ""} onClick={() => setTab("corr")}>Corrections{pending > 0 && <b className="badge">{pending}</b>}</a>
-          {manage && <a className={tab === "day" ? "on" : ""} onClick={() => { setTab("day"); api<typeof team>(`/api/day/team?${new URLSearchParams(range)}`).then(setTeam).catch((e) => setError(e.message)); }}>Day clock</a>}
+          {manageTeam && <a className={tab === "day" ? "on" : ""} onClick={() => { setTab("day"); api<typeof team>(`/api/day/team?${new URLSearchParams(range)}`).then(setTeam).catch((e) => setError(e.message)); }}>Day clock</a>}
         </nav>
 
         {tab === "sheet" && (
@@ -95,9 +97,9 @@ export function Time() {
               <b className="weeklabel">{fmtDay(week)} – {fmtDay(addDays(week, 6))}</b>
               <button className="btn ghost" onClick={() => setWeek(addDays(week, 7))}>Week →</button>
               <button className="btn ghost" onClick={() => setWeek(weekStart(new Date()))}>This week</button>
-              {manage && (
+              {manageTeam && (
                 <select value={person} onChange={(e) => setPerson(e.target.value)} aria-label="Person">
-                  <option value="me">My time</option><option value="all">Everyone</option>
+                  <option value="me">My time</option>{manageAll ? <option value="all">Everyone</option> : <option value="all">Everyone I can see</option>}
                   {people.filter((p) => p.id !== me?.id).map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
                 </select>
               )}
@@ -122,7 +124,7 @@ export function Time() {
                     <td>{r.note}{r.pendingCorrection && <span className="so">Correction asked</span>}</td>
                     <td className="nowrap">
                       {r.userId === me?.id && r.endedAt && !r.pendingCorrection && r.source !== "pause" && <button className="mini" onClick={() => setCorrecting(r)}>Request correction</button>}
-                      {manage && r.endedAt && <> <button className="mini" onClick={() => setAdding(r)}>Edit</button> <button className="mini ghost" onClick={() => { if (confirm("Delete this time entry?")) act(() => api(`/api/time/entries/${r.id}`, { method: "DELETE" })); }}>Delete</button></>}
+                      {canEdit(r.userId) && r.endedAt && <> <button className="mini" onClick={() => setAdding(r)}>Edit</button> <button className="mini ghost" onClick={() => { if (confirm("Delete this time entry?")) act(() => api(`/api/time/entries/${r.id}`, { method: "DELETE" })); }}>Delete</button></>}
                     </td>
                   </tr>
                 ))}
@@ -153,7 +155,7 @@ export function Time() {
                   <td className="small b">{fmtDate(c.startedAt)} → {fmtDate(c.endedAt)}</td>
                   <td>{c.reason}</td>
                   <td><span className={`wstat s-${c.status.toLowerCase()}`}>{c.status}</span>{c.decidedByName && <small className="muted"> · {c.decidedByName}{c.decisionNote && `: ${c.decisionNote}`}</small>}</td>
-                  <td className="nowrap">{manage && c.status === "Pending" && <><button className="mini save" onClick={() => setDeciding({ c, approve: true })}>Approve</button> <button className="mini ghost" onClick={() => setDeciding({ c, approve: false })}>Reject</button></>}</td>
+                  <td className="nowrap">{canEdit(c.userId) && c.status === "Pending" && <><button className="mini save" onClick={() => setDeciding({ c, approve: true })}>Approve</button> <button className="mini ghost" onClick={() => setDeciding({ c, approve: false })}>Reject</button></>}</td>
                 </tr>
               ))}
             </tbody>
@@ -161,7 +163,7 @@ export function Time() {
         )}
       </section>
 
-      {adding && <EntryDialog entry={adding === "new" ? null : adding} manage={manage} people={people} meId={me?.id ?? ""} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); load(); }} />}
+      {adding && <EntryDialog entry={adding === "new" ? null : adding} manage={manageTeam} people={people} meId={me?.id ?? ""} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); load(); }} />}
       {correcting && <CorrectionDialog entry={correcting} onClose={() => setCorrecting(null)} onSaved={() => { setCorrecting(null); load(); }} />}
       {deciding && <DecideDialog {...deciding} onClose={() => setDeciding(null)} onDone={() => { setDeciding(null); load(); }} />}
     </>

@@ -31,6 +31,15 @@ public static class TimeEndpoints
             return Results.Ok(new { running = t, serverNow = DateTime.UtcNow });
         }).RequireAny();
 
+        // People whose time the signed-in person can manage (everyone, or the roles listed on their role).
+        g.MapGet("/people", async (TorqdDb db, CurrentUser current) =>
+        {
+            var access = await TimeAccess.ForAsync(db, current);
+            var q = db.Users.AsNoTracking().Where(u => u.IsActive);
+            if (!access.All) q = q.Where(u => access.ManagedUserIds.Contains(u.Id));
+            return Results.Ok(await q.OrderBy(u => u.DisplayName).Select(u => new { u.Id, u.DisplayName }).ToListAsync());
+        }).RequireAny();
+
         // General work or a project (not on an order). Order clocks start from the order itself.
         g.MapPost("/clock/start", async (ClockStart req, TorqdDb db, CurrentUser current) =>
         {
@@ -82,8 +91,9 @@ public static class TimeEndpoints
 
         g.MapGet("/entries", async (DateTime? from, DateTime? to, Guid? userId, Guid? workOrderId, TorqdDb db, CurrentUser current) =>
         {
-            var q = await ScopeAsync(db, current, userId);
-            if (q is null) return Validate.Problem("You can only see your own time.", 403);
+            var access = await TimeAccess.ForAsync(db, current);
+            if (userId is { } uid && !access.CanSee(uid)) return Validate.Problem("You can only see your own time.", 403);
+            var q = access.Entries(db.TimeEntries.AsNoTracking(), userId);
             if (from is { } f) q = q.Where(t => (t.EndedAt ?? DateTime.UtcNow) >= f.ToUniversalTime());
             if (to is { } tt) q = q.Where(t => t.StartedAt < tt.ToUniversalTime());
             if (workOrderId is { } w) q = q.Where(t => t.WorkOrderId == w);
@@ -101,8 +111,9 @@ public static class TimeEndpoints
 
         g.MapGet("/export", async (DateTime? from, DateTime? to, Guid? userId, TorqdDb db, CurrentUser current) =>
         {
-            var q = await ScopeAsync(db, current, userId);
-            if (q is null) return Validate.Problem("You can only export your own time.", 403);
+            var access = await TimeAccess.ForAsync(db, current);
+            if (userId is { } uid && !access.CanSee(uid)) return Validate.Problem("You can only export your own time.", 403);
+            var q = access.Entries(db.TimeEntries.AsNoTracking(), userId);
             if (from is { } f) q = q.Where(t => (t.EndedAt ?? DateTime.UtcNow) >= f.ToUniversalTime());
             if (to is { } tt) q = q.Where(t => t.StartedAt < tt.ToUniversalTime());
             var rows = await q.OrderBy(t => t.StartedAt).Select(t => new { t, number = db.WorkOrders.Where(x => x.Id == t.WorkOrderId).Select(x => x.Number).FirstOrDefault(), project = db.Projects.Where(p => p.Id == t.ProjectId).Select(p => p.Name).FirstOrDefault() }).ToListAsync();
@@ -119,10 +130,10 @@ public static class TimeEndpoints
         g.MapPost("/entries", async (TimeSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
             var me = (await current.GetAsync())!;
-            var manage = await current.HasAsync(Permissions.TimeManage);
+            var access = await TimeAccess.ForAsync(db, current);
             var userId = req.UserId ?? me.Id;
-            if (userId != me.Id && !manage) return Validate.Problem("You can only add your own time.", 403);
-            if (userId == me.Id && !manage && !await current.HasAsync(Permissions.TimeLog)) return Validate.Problem("You can't add time.", 403);
+            if (userId != me.Id && !access.CanManage(userId)) return Validate.Problem("You can only add your own time.", 403);
+            if (userId == me.Id && !access.All && !await current.HasAsync(Permissions.TimeLog)) return Validate.Problem("You can't add time.", 403);
             var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
             if (user is null) return Validate.Problem("That person doesn't exist.");
             if (await CheckAsync(db, req, userId, null) is { } err) return Validate.Problem(err);
@@ -143,6 +154,7 @@ public static class TimeEndpoints
         {
             var t = await db.TimeEntries.FirstOrDefaultAsync(x => x.Id == id);
             if (t is null) return Results.NotFound();
+            if (!(await TimeAccess.ForAsync(db, current)).CanManage(t.UserId)) return Validate.Problem("You can only edit time for people whose roles you manage.", 403);
             if (t.EndedAt is null) return Validate.Problem("Stop the clock before editing this entry.", 409);
             if (await CheckAsync(db, req, t.UserId, id) is { } err) return Validate.Problem(err);
             t.WorkOrderId = req.WorkOrderId; t.ProjectId = req.WorkOrderId is null ? req.ProjectId : null; t.Activity = Clean(req.Activity); t.StartedAt = req.StartedAt.ToUniversalTime(); t.EndedAt = req.EndedAt.ToUniversalTime();
@@ -150,17 +162,18 @@ public static class TimeEndpoints
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "time", id.ToString(), $"Edited time for {t.UserName}");
             return Results.Ok(new { id });
-        }).RequireAny(Permissions.TimeManage);
+        }).RequireAny();
 
-        g.MapDelete("/entries/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        g.MapDelete("/entries/{id:guid}", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
             var t = await db.TimeEntries.FirstOrDefaultAsync(x => x.Id == id);
             if (t is null) return Results.NotFound();
+            if (!(await TimeAccess.ForAsync(db, current)).CanManage(t.UserId)) return Validate.Problem("You can only delete time for people whose roles you manage.", 403);
             db.TimeEntries.Remove(t);
             await db.SaveChangesAsync();
             await audit.RecordAsync("delete", "time", id.ToString(), $"Deleted time for {t.UserName}");
             return Results.NoContent();
-        }).RequireAny(Permissions.TimeManage);
+        }).RequireAny();
 
         // ---------- Corrections ----------
         g.MapPost("/entries/{id:guid}/corrections", async (Guid id, CorrectionSave req, TorqdDb db, CurrentUser current) =>
@@ -181,9 +194,14 @@ public static class TimeEndpoints
 
         g.MapGet("/corrections", async (string? status, TorqdDb db, CurrentUser current) =>
         {
-            var me = (await current.GetAsync())!;
+            var access = await TimeAccess.ForAsync(db, current);
             var q = db.TimeCorrections.AsNoTracking().AsQueryable();
-            if (!await current.HasAsync(Permissions.TimeManage)) q = q.Where(c => c.UserId == me.Id);
+            if (!access.All)
+            {
+                var me = access.MeId;
+                var ids = access.ManagedUserIds;
+                q = q.Where(c => c.UserId == me || ids.Contains(c.UserId));
+            }
             if (!string.IsNullOrWhiteSpace(status)) q = q.Where(c => c.Status == status);
             return Results.Ok(await q.OrderByDescending(c => c.CreatedAt).Take(500).Select(c => new
             {
@@ -196,6 +214,7 @@ public static class TimeEndpoints
         {
             var c = await db.TimeCorrections.FirstOrDefaultAsync(x => x.Id == id);
             if (c is null) return Results.NotFound();
+            if (!(await TimeAccess.ForAsync(db, current)).CanManage(c.UserId)) return Validate.Problem("You can only decide corrections for people whose roles you manage.", 403);
             if (c.Status != CorrectionStatus.Pending) return Validate.Problem("This request was already decided.", 409);
             var t = await db.TimeEntries.FirstOrDefaultAsync(x => x.Id == c.TimeEntryId);
             if (t is null) return Validate.Problem("The time entry is gone.", 404);
@@ -206,12 +225,13 @@ public static class TimeEndpoints
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "time", t.Id.ToString(), $"Approved a time correction for {c.UserName}");
             return Results.Ok(new { id });
-        }).RequireAny(Permissions.TimeManage);
+        }).RequireAny();
 
         g.MapPost("/corrections/{id:guid}/reject", async (Guid id, Decision req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
             var c = await db.TimeCorrections.FirstOrDefaultAsync(x => x.Id == id);
             if (c is null) return Results.NotFound();
+            if (!(await TimeAccess.ForAsync(db, current)).CanManage(c.UserId)) return Validate.Problem("You can only decide corrections for people whose roles you manage.", 403);
             if (c.Status != CorrectionStatus.Pending) return Validate.Problem("This request was already decided.", 409);
             if (Validate.Required(req.Note, "Reason", 1000) is { } err) return Validate.Problem(err);
             var me = (await current.GetAsync())!;
@@ -219,18 +239,9 @@ public static class TimeEndpoints
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "time", c.TimeEntryId.ToString(), $"Rejected a time correction for {c.UserName}");
             return Results.Ok(new { id });
-        }).RequireAny(Permissions.TimeManage);
+        }).RequireAny();
     }
 
-    private static async Task<IQueryable<TimeEntry>?> ScopeAsync(TorqdDb db, CurrentUser current, Guid? userId)
-    {
-        var me = (await current.GetAsync())!;
-        var manage = await current.HasAsync(Permissions.TimeManage);
-        var q = db.TimeEntries.AsNoTracking().AsQueryable();
-        if (manage) return userId is { } u ? q.Where(t => t.UserId == u) : q;
-        if (userId is { } other && other != me.Id) return null;
-        return q.Where(t => t.UserId == me.Id);
-    }
 
     private static async Task<string?> CheckAsync(TorqdDb db, TimeSave r, Guid userId, Guid? exceptId)
     {

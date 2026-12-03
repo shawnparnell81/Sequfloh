@@ -52,12 +52,13 @@ public static class AuthEndpoints
             return Results.Ok();
         });
 
-        app.MapGet("/api/me", async (CurrentUser current) =>
+        app.MapGet("/api/me", async (CurrentUser current, TorqdDb db) =>
         {
             var u = await current.GetAsync();
             if (u is null) return Results.Unauthorized();
             var perms = await current.PermissionsAsync();
-            return Results.Ok(new { u.Id, u.DisplayName, u.Email, permissions = perms.OrderBy(p => p) });
+            var time = await TimeAccess.ForAsync(db, current);
+            return Results.Ok(new { u.Id, u.DisplayName, u.Email, permissions = perms.OrderBy(p => p), canManageTeamTime = time.CanManageTeam });
         });
     }
 

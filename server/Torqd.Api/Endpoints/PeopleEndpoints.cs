@@ -89,13 +89,13 @@ public static class PeopleEndpoints
         var roles = app.MapGroup("/api/roles");
 
         roles.MapGet("/", async (TorqdDb db) =>
-            (await db.Roles.AsNoTracking().Include(r => r.Permissions).Include(r => r.Users)
+            (await db.Roles.AsNoTracking().Include(r => r.Permissions).Include(r => r.Users).Include(r => r.TimeScopes)
                 .OrderBy(r => r.Name).ToListAsync()).Select(RoleDto))
             .RequireAny(Permissions.RolesManage, Permissions.UsersManage, Permissions.UsersView);
 
         roles.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
         {
-            var r = await db.Roles.AsNoTracking().Include(x => x.Permissions).Include(x => x.Users).FirstOrDefaultAsync(x => x.Id == id);
+            var r = await db.Roles.AsNoTracking().Include(x => x.Permissions).Include(x => x.Users).Include(x => x.TimeScopes).FirstOrDefaultAsync(x => x.Id == id);
             return r is null ? Results.NotFound() : Results.Ok(RoleDto(r));
         }).RequireAny(Permissions.RolesManage, Permissions.UsersManage, Permissions.UsersView);
 
@@ -105,8 +105,11 @@ public static class PeopleEndpoints
             if (err is not null) return Validate.Problem(err);
             var name = req.Name.Trim();
             if (await db.Roles.AnyAsync(r => r.Name == name)) return Validate.Problem("A role with that name already exists.", 409);
+            var targets = await ValidTimeRoleIds(db, req.TimeManagedRoleIds);
+            if (targets is null) return Validate.Problem("One of the chosen roles for time doesn't exist.");
             var role = new Role { Name = name, Description = Clean(req.Description) };
             role.Permissions = (req.Permissions ?? new()).Distinct().Select(p => new RolePermission { RoleId = role.Id, Permission = p }).ToList();
+            role.TimeScopes = targets.Select(id => new RoleTimeScope { RoleId = role.Id, TargetRoleId = id }).ToList();
             db.Roles.Add(role);
             await db.SaveChangesAsync();
             await audit.RecordAsync("create", "role", role.Id.ToString(), $"Added role {role.Name}");
@@ -115,7 +118,7 @@ public static class PeopleEndpoints
 
         roles.MapPost("/{id:guid}/copy", async (Guid id, RoleCopyRequest req, TorqdDb db, AuditTrail audit) =>
         {
-            var source = await db.Roles.AsNoTracking().Include(r => r.Permissions).FirstOrDefaultAsync(r => r.Id == id);
+            var source = await db.Roles.AsNoTracking().Include(r => r.Permissions).Include(r => r.TimeScopes).FirstOrDefaultAsync(r => r.Id == id);
             if (source is null) return Results.NotFound();
             var err = Validate.Required(req.Name, "Role name", 80);
             if (err is not null) return Validate.Problem(err);
@@ -123,6 +126,7 @@ public static class PeopleEndpoints
             if (await db.Roles.AnyAsync(r => r.Name == name)) return Validate.Problem("A role with that name already exists.", 409);
             var role = new Role { Name = name, Description = Clean(req.Description) };
             role.Permissions = source.Permissions.Select(p => new RolePermission { RoleId = role.Id, Permission = p.Permission }).ToList();
+            role.TimeScopes = source.TimeScopes.Select(s => new RoleTimeScope { RoleId = role.Id, TargetRoleId = s.TargetRoleId }).ToList();
             db.Roles.Add(role);
             await db.SaveChangesAsync();
             await audit.RecordAsync("create", "role", role.Id.ToString(), $"Copied role {source.Name} as {role.Name}");
@@ -131,7 +135,7 @@ public static class PeopleEndpoints
 
         roles.MapPut("/{id:guid}", async (Guid id, RoleSaveRequest req, TorqdDb db, AuditTrail audit) =>
         {
-            var role = await db.Roles.Include(r => r.Permissions).FirstOrDefaultAsync(r => r.Id == id);
+            var role = await db.Roles.Include(r => r.Permissions).Include(r => r.TimeScopes).FirstOrDefaultAsync(r => r.Id == id);
             if (role is null) return Results.NotFound();
             var err = Validate.Required(req.Name, "Role name", 80) ?? BadPermissions(req.Permissions);
             if (err is not null) return Validate.Problem(err);
@@ -144,6 +148,15 @@ public static class PeopleEndpoints
             db.RolePermissions.RemoveRange(role.Permissions.Where(p => !wanted.Contains(p.Permission)));
             foreach (var p in wanted.Where(p => role.Permissions.All(x => x.Permission != p)))
                 db.RolePermissions.Add(new RolePermission { RoleId = role.Id, Permission = p });
+            if (req.TimeManagedRoleIds is not null)
+            {
+                var targets = await ValidTimeRoleIds(db, req.TimeManagedRoleIds);
+                if (targets is null) return Validate.Problem("One of the chosen roles for time doesn't exist.");
+                var set = targets.ToHashSet();
+                db.RoleTimeScopes.RemoveRange(role.TimeScopes.Where(s => !set.Contains(s.TargetRoleId)));
+                foreach (var tid in set.Where(tid => role.TimeScopes.All(s => s.TargetRoleId != tid)))
+                    db.RoleTimeScopes.Add(new RoleTimeScope { RoleId = role.Id, TargetRoleId = tid });
+            }
             var blocked = await SaveKeepingAnAdmin(db);
             if (blocked is not null) return blocked;
             await audit.RecordAsync("edit", "role", role.Id.ToString(), $"Edited role {role.Name}");
@@ -154,6 +167,7 @@ public static class PeopleEndpoints
         {
             var role = await db.Roles.FirstOrDefaultAsync(r => r.Id == id);
             if (role is null) return Results.NotFound();
+            db.RoleTimeScopes.RemoveRange(db.RoleTimeScopes.Where(s => s.RoleId == id || s.TargetRoleId == id));
             db.Roles.Remove(role);
             var blocked = await SaveKeepingAnAdmin(db);
             if (blocked is not null) return blocked;
@@ -187,6 +201,8 @@ public static class PeopleEndpoints
         return found.Count == wanted.Count ? wanted : null;
     }
 
+    static Task<List<Guid>?> ValidTimeRoleIds(TorqdDb db, List<Guid>? ids) => ValidRoleIds(db, ids ?? new());
+
     private static string? BadPermissions(List<string>? perms) =>
         (perms ?? new()).Any(p => !Permissions.Keys.Contains(p)) ? "One of the chosen permissions doesn't exist." : null;
 
@@ -202,6 +218,7 @@ public static class PeopleEndpoints
     {
         r.Id, r.Name, r.Description, r.CreatedAt, r.UpdatedAt,
         permissions = r.Permissions.Select(p => p.Permission).OrderBy(p => p),
+        timeManagedRoleIds = r.TimeScopes.Select(s => s.TargetRoleId).OrderBy(id => id),
         userCount = r.Users.Count,
     };
 }

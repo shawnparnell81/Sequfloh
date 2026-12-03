@@ -12,6 +12,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<UserRole> UserRoles => Set<UserRole>();
+    public DbSet<RoleTimeScope> RoleTimeScopes => Set<RoleTimeScope>();
     public DbSet<AppSetting> Settings => Set<AppSetting>();
     public DbSet<DocumentEditApproval> DocumentEditApprovals => Set<DocumentEditApproval>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -157,6 +158,13 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasKey(x => new { x.UserId, x.RoleId });
             e.HasOne(x => x.User).WithMany(u => u.Roles).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Role).WithMany(r => r.Users).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<RoleTimeScope>(e =>
+        {
+            e.ToTable("role_time_scopes");
+            e.HasKey(x => new { x.RoleId, x.TargetRoleId });
+            e.HasOne(x => x.Role).WithMany(r => r.TimeScopes).HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.TargetRole).WithMany().HasForeignKey(x => x.TargetRoleId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<AppSetting>(e =>
         {

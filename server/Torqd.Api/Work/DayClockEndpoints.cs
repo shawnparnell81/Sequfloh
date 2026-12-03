@@ -119,12 +119,21 @@ public static class DayClockEndpoints
             return Results.Ok(new { closesAt = DayClockRules.DeadlineFor(open, rule) });
         }).RequireAny();
 
-        // Everyone's day clock for a range, for whoever manages time.
-        g.MapGet("/team", async (DateTime? from, DateTime? to, TorqdDb db) =>
+        // Day clock for the people whose time the signed-in person can see.
+        g.MapGet("/team", async (DateTime? from, DateTime? to, TorqdDb db, CurrentUser current) =>
         {
+            var access = await TimeAccess.ForAsync(db, current);
+            if (!access.CanManageTeam) return Validate.Problem("You can only see your own day clock.", 403);
             await DayClockRules.CloseDueAsync(db);
             var f = (from ?? DateTime.UtcNow.Date.AddDays(-7)).ToUniversalTime(); var t = (to ?? DateTime.UtcNow.AddDays(1)).ToUniversalTime();
-            return Results.Ok(await db.DayClock.AsNoTracking().Where(x => x.InAt < t && (x.OutAt ?? DateTime.UtcNow) >= f).OrderBy(x => x.UserName).ThenBy(x => x.InAt).ToListAsync());
-        }).RequireAny(Permissions.TimeManage);
+            var q = db.DayClock.AsNoTracking().Where(x => x.InAt < t && (x.OutAt ?? DateTime.UtcNow) >= f);
+            if (!access.All)
+            {
+                var me = access.MeId;
+                var ids = access.ManagedUserIds;
+                q = q.Where(x => x.UserId == me || ids.Contains(x.UserId));
+            }
+            return Results.Ok(await q.OrderBy(x => x.UserName).ThenBy(x => x.InAt).ToListAsync());
+        }).RequireAny();
     }
 }
