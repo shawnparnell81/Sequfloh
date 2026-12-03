@@ -2289,6 +2289,13 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateOnly?>("DateDiscovered")
+                        .HasColumnType("date");
+
+                    b.Property<string>("DiscoveredBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<Guid?>("DrawingId")
                         .HasColumnType("uuid");
 
@@ -2352,8 +2359,23 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<Guid?>("ProjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("PurchaseOrder")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<int?>("QtyAffected")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("Quantity")
                         .HasColumnType("integer");
+
+                    b.Property<string>("RecallNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("RepairMethod")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("SignOffNote")
                         .HasMaxLength(1000)
@@ -2379,6 +2401,10 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("TestColumns")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(300)
@@ -2395,6 +2421,10 @@ namespace Torqd.Api.Data.Migrations
 
                     b.Property<Guid?>("ValidationFormId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("WarrantyClaim")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<Guid?>("WorkInstructionId")
                         .HasColumnType("uuid");
@@ -2514,6 +2544,59 @@ namespace Torqd.Api.Data.Migrations
                     b.HasIndex("WorkOrderId", "Seq");
 
                     b.ToTable("work_order_parts", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.WorkOrderTestFile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Batch")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("Failed")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("KeyValues")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int?>("Passed")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly?>("TestDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("Tested")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UploadedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileId");
+
+                    b.HasIndex("WorkOrderId");
+
+                    b.ToTable("work_order_test_files", (string)null);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.WorkOrderType", b =>
@@ -3670,6 +3753,15 @@ namespace Torqd.Api.Data.Migrations
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.WorkOrderPart", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.WorkOrderTestFile", b =>
                 {
                     b.HasOne("Torqd.Api.Domain.WorkOrder", null)
                         .WithMany()

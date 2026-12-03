@@ -22,6 +22,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<WorkOrderIssuedNumber> WorkOrderIssuedNumbers => Set<WorkOrderIssuedNumber>();
     public DbSet<WorkOrderCrew> WorkOrderCrew => Set<WorkOrderCrew>();
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
+    public DbSet<WorkOrderTestFile> WorkOrderTestFiles => Set<WorkOrderTestFile>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
     public DbSet<InspectionRequest> InspectionRequests => Set<InspectionRequest>();
     public DbSet<DayClockEntry> DayClock => Set<DayClockEntry>();
@@ -236,6 +237,12 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.Priority).HasMaxLength(50).HasDefaultValue("Normal");
             e.Property(x => x.Findings).HasMaxLength(4000);
+            e.Property(x => x.DiscoveredBy).HasMaxLength(200);
+            e.Property(x => x.PurchaseOrder).HasMaxLength(100);
+            e.Property(x => x.WarrantyClaim).HasMaxLength(100);
+            e.Property(x => x.RecallNumber).HasMaxLength(100);
+            e.Property(x => x.RepairMethod).HasMaxLength(1000);
+            e.Property(x => x.TestColumns).HasMaxLength(2000);
             e.Property(x => x.PartNumber).HasMaxLength(100);
             e.Property(x => x.PartDescription).HasMaxLength(500);
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
@@ -280,6 +287,16 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Notes).HasMaxLength(1000);
             e.Property(x => x.Quantity).HasPrecision(12, 3);
             e.HasIndex(x => new { x.WorkOrderId, x.Seq });
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WorkOrderTestFile>(e =>
+        {
+            e.ToTable("work_order_test_files");
+            e.Property(x => x.FileName).HasMaxLength(300);
+            e.Property(x => x.Batch).HasMaxLength(100);
+            e.Property(x => x.UploadedByName).HasMaxLength(200);
+            e.HasIndex(x => x.WorkOrderId);
+            e.HasIndex(x => x.FileId);
             e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<InspectionRequest>(e =>

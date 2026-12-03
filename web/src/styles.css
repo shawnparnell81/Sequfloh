@@ -848,6 +848,17 @@ tr.left-out td .inline-check { text-decoration: none; }
 .cb-money td { padding: 4px 6px; border-bottom: 1px solid #ccc; } .cb-money td:last-child { text-align: right; font-family: var(--mono); }
 .cb-money tr.sub td { color: #555; font-size: 12px; }
 .cb-money tr.grand td { border-top: 1px solid #000; border-bottom: 3px double #000; font-weight: 700; font-size: 15px; }
+.cb-photos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.cb-photos figure { margin: 0; break-inside: avoid; }
+.cb-photos img { max-width: 100%; max-height: 320px; object-fit: contain; border: 1px solid var(--line, #ccc); }
+.cb-photos figcaption { font-size: 11px; color: #444; margin-top: 2px; }
+.tester { margin: 6px 0 14px; }
+.tester table { width: 100%; }
+.tester .tester-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 8px 0; }
+.tester .tester-add label { display: grid; gap: 2px; font-size: 12px; }
+.tester .tester-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.tester .tester-cols label { display: grid; gap: 2px; font-size: 12px; }
+@media print { .cb-photos img { max-height: 260px; } }
 .cb-sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 26px; }
 .cb-sign div { border-top: 1.5px solid #000; padding-top: 4px; font-size: 11px; color: #444; }
 .cb-foot { margin-top: 18px; font: 11px var(--mono); color: #666; display: flex; justify-content: space-between; }

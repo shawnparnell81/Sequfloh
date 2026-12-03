@@ -6,6 +6,7 @@ describe("chargeback sections", () => {
     expect(DEFAULT_SECTIONS).toContain("signoff");
     expect(DEFAULT_SECTIONS).toContain("crew");
     expect(DEFAULT_SECTIONS).not.toContain("timelog");
+    for (const k of ["tests", "attachments", "photos"]) { expect(SECTIONS.some((x) => x.key === k)).toBe(true); expect(DEFAULT_SECTIONS).not.toContain(k); }
     expect(SECTIONS.filter((s) => s.group === "summaries").every((s) => !s.on)).toBe(true);
   });
 });

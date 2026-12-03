@@ -23,6 +23,7 @@ export type WoTime = { id: string; userId: string; userName: string; startedAt: 
 export type WoDetail = {
   card: WoCard; typeName: string; kind: "standard" | "repair" | "fai"; typeColor: string;
   id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null; priority: string; findings: string | null; include8D: boolean;
+  dateDiscovered: string | null; discoveredBy: string | null; purchaseOrder: string | null; qtyAffected: number | null; warrantyClaim: string | null; recallNumber: string | null; repairMethod: string | null;
   partId: string | null; partNumber: string | null; partDescription: string | null; productLineId: string | null;
   drawing: { id: string | null; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null } | null;
   workInstruction: { id: string; number: string; title: string; status: string; revision: string | null; fileName: string | null } | null;
@@ -130,3 +131,7 @@ export const HAS_TIME = "This order has time logged, so it can't be deleted. Can
 export function withMatch(p: PartPick): PartPick {
   return p.matched ? { ...p, partNumber: p.matched.number, masterPartNumber: p.partNumber, matchedOn: p.matched.label } : p;
 }
+
+export type TesterFile = { id: string; fileId: string; fileName: string; batch: string | null; testDate: string | null; tested: number | null; passed: number | null; failed: number | null; uploadedByName: string | null; createdAt: string };
+export type TesterColumns = { resultColumn: string | null; passValues: string; valueColumns: string; batchColumn: string | null; dateColumn: string | null };
+export type TesterFilesInfo = { files: TesterFile[]; columns: TesterColumns; defaultPassValues: string[] };

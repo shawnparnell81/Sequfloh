@@ -8,6 +8,8 @@ import { clock, HAS_TIME, hours, initials, openFull, totalSeconds, type PartPick
 import { RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
+import { fmtYmd } from "../../lib/dates";
+import { TesterFilesPanel } from "./TesterFilesPanel";
 import { useWoActions } from "./actions";
 import { FormSelect, PartPicker, WiSelect } from "./Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
@@ -26,7 +28,7 @@ export function WoRecord() {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [f, setF] = useState({ title: "", customer: "", quantity: "", notes: "", signOff: false, wi: "", form: "", priority: "Normal", findings: "", include8D: false });
+  const [f, setF] = useState({ title: "", customer: "", quantity: "", notes: "", signOff: false, wi: "", form: "", priority: "Normal", findings: "", include8D: false, dateDiscovered: "", discoveredBy: "", purchaseOrder: "", qtyAffected: "", warrantyClaim: "", recallNumber: "", repairMethod: "" });
   const priorities = usePriorities();
   const [part, setPart] = useState<PartPick | null>(null);
   const [partCleared, setPartCleared] = useState(false);
@@ -43,7 +45,7 @@ export function WoRecord() {
   const { ask, post, dialog } = useWoActions(() => { load(); clockChanged(); }, setError);
 
   const startEdit = useCallback((d: WoDetail) => {
-    setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "", priority: d.priority, findings: d.findings ?? "", include8D: d.include8D });
+    setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "", priority: d.priority, findings: d.findings ?? "", include8D: d.include8D, dateDiscovered: d.dateDiscovered ?? "", discoveredBy: d.discoveredBy ?? "", purchaseOrder: d.purchaseOrder ?? "", qtyAffected: d.qtyAffected?.toString() ?? "", warrantyClaim: d.warrantyClaim ?? "", recallNumber: d.recallNumber ?? "", repairMethod: d.repairMethod ?? "" });
     setPart(null); setPartCleared(false); setEditing(true);
   }, []);
   useEffect(() => { if (w && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
@@ -59,7 +61,7 @@ export function WoRecord() {
     setSaving(true);
     try {
       const partId = part ? part.id : partCleared ? null : w.partId;
-      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, partNumber: part?.partNumber ?? null, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null, priority: f.priority, findings: f.findings.trim() || null, include8D: f.include8D } });
+      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, partNumber: part?.partNumber ?? null, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null, priority: f.priority, findings: f.findings.trim() || null, include8D: f.include8D, found: { dateDiscovered: f.dateDiscovered || null, discoveredBy: f.discoveredBy.trim() || null, purchaseOrder: f.purchaseOrder.trim() || null, qtyAffected: f.qtyAffected ? Number(f.qtyAffected) : null, warrantyClaim: f.warrantyClaim.trim() || null, recallNumber: f.recallNumber.trim() || null, repairMethod: f.repairMethod.trim() || null } } });
       setEditing(false); setError(""); await load();
     } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   };
@@ -137,6 +139,13 @@ export function WoRecord() {
             <label>Priority<select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>{(priorities.length ? priorities : [f.priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
             <label className="span2">Notes<textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
             <label className="span2">Findings <small>optional</small><textarea rows={3} value={f.findings} onChange={(e) => setF({ ...f, findings: e.target.value })} /></label>
+            <label>Date discovered <small>optional</small><input type="date" value={f.dateDiscovered} onChange={(e) => setF({ ...f, dateDiscovered: e.target.value })} /></label>
+            <label>Discovered by <small>optional</small><input value={f.discoveredBy} maxLength={200} onChange={(e) => setF({ ...f, discoveredBy: e.target.value })} /></label>
+            <label>PO <small>optional</small><input value={f.purchaseOrder} maxLength={100} onChange={(e) => setF({ ...f, purchaseOrder: e.target.value })} /></label>
+            <label>Quantity affected <small>optional</small><input type="number" min="0" value={f.qtyAffected} onChange={(e) => setF({ ...f, qtyAffected: e.target.value })} /></label>
+            <label>Warranty claim # <small>optional</small><input value={f.warrantyClaim} maxLength={100} onChange={(e) => setF({ ...f, warrantyClaim: e.target.value })} /></label>
+            <label>Recall # <small>optional</small><input value={f.recallNumber} maxLength={100} onChange={(e) => setF({ ...f, recallNumber: e.target.value })} /></label>
+            <label className="span2">Repair method <small>optional</small><textarea rows={2} value={f.repairMethod} maxLength={1000} onChange={(e) => setF({ ...f, repairMethod: e.target.value })} /></label>
             {w.kind !== "fai" && <label className="switch-row span2"><input type="checkbox" checked={f.include8D} onChange={(e) => setF({ ...f, include8D: e.target.checked })} /><span className="switch" aria-hidden /><span><b>Include 8D Report</b><small>Attach the Excel, Word or PDF file in this order's files, now or later.</small></span></label>}
             <label className="switch-row span2"><input type="checkbox" checked={f.signOff} onChange={(e) => setF({ ...f, signOff: e.target.checked })} /><span className="switch" aria-hidden /><span><b>Include sign-off on this order</b><small>Off unless turned on.</small></span></label>
           </div>
@@ -153,6 +162,13 @@ export function WoRecord() {
             <dt>Sign-off</dt><dd>{!w.signOffRequired && w.signedOffAt ? <span className="sig">Completed and signed off by {w.signedOffByName} · {fmtDate(w.signedOffAt)}</span> : !w.signOffRequired && w.status === "Closed" && w.closedByName ? <span className="sig">Completed by {w.closedByName}{w.closedAt ? ` · ${fmtDate(w.closedAt)}` : ""}</span> : !w.signOffRequired ? "Signed off by the person who closes the order" : w.signedOffAt ? <span className="sig">Signed by {w.signedOffByName} · {fmtDate(w.signedOffAt)}{w.signOffNote && ` · ${w.signOffNote}`}</span> : "Needed before closing"}</dd>
             {w.notes && <><dt>Notes</dt><dd className="pre">{w.notes}</dd></>}
             {w.findings && <><dt>Findings</dt><dd className="pre">{w.findings}</dd></>}
+            {w.dateDiscovered && <><dt>Date discovered</dt><dd>{fmtYmd(w.dateDiscovered)}</dd></>}
+            {w.discoveredBy && <><dt>Discovered by</dt><dd>{w.discoveredBy}</dd></>}
+            {w.purchaseOrder && <><dt>PO</dt><dd>{w.purchaseOrder}</dd></>}
+            {w.qtyAffected !== null && w.qtyAffected !== undefined && <><dt>Quantity affected</dt><dd>{w.qtyAffected}</dd></>}
+            {w.warrantyClaim && <><dt>Warranty claim #</dt><dd>{w.warrantyClaim}</dd></>}
+            {w.recallNumber && <><dt>Recall #</dt><dd>{w.recallNumber}</dd></>}
+            {w.repairMethod && <><dt>Repair method</dt><dd className="pre">{w.repairMethod}</dd></>}
           </dl>
         )}
       </article>
@@ -239,6 +255,8 @@ export function WoRecord() {
           </table>
         </div>
       </div>
+
+      <TesterFilesPanel workOrderId={w.id} canAdd={can("wo.work")} canEdit={can("wo.edit")} onChange={load} />
 
       <CrewSessions workOrderId={w.id} canAdd={(can("wo.work") || can("wo.edit") || can("time.manage")) && open} onChange={load} />
 

@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { hrs, money, type Chargeback } from "../../lib/projects";
+import { hrs, money, type CbFileRef, type CbOrder, type Chargeback } from "../../lib/projects";
 import { fmtDate } from "../admin/AdminFrame";
 import { useCompany } from "../../lib/company";
+import { fmtYmd } from "../../lib/dates";
 
 const SCOPE: Record<string, (r: Chargeback) => string> = {
   wo: () => "One work order",
@@ -15,6 +16,15 @@ function Sec({ title, children }: { title: string; children: ReactNode }) {
 }
 function Kv({ rows }: { rows: [string, ReactNode][] }) {
   return <dl className="cb-kv">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v === null || v === undefined || v === "" ? "—" : v}</dd></div>)}</dl>;
+}
+function detailRows(o: CbOrder): [string, ReactNode][] {
+  const f = o.found; if (!f) return [];
+  const rows: [string, ReactNode][] = [["Date discovered", f.dateDiscovered ? fmtYmd(f.dateDiscovered) : null], ["Discovered by", f.discoveredBy], ["PO", f.purchaseOrder], ["Qty affected", f.qtyAffected], ["Warranty claim #", f.warrantyClaim], ["Recall #", f.recallNumber], ["Repair method", f.repairMethod ? <span className="pre">{f.repairMethod}</span> : null]];
+  return rows.filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => [`${o.number}: ${k}`, v]);
+}
+function Files({ rows, url, none }: { rows: CbFileRef[]; url: (f: { fileId: string }, inline?: boolean) => string; none: string }) {
+  return <table className="cb-table"><thead><tr><th>File</th><th>On</th><th>Added</th><th>By</th></tr></thead>
+    <tbody>{rows.length === 0 ? <tr><td colSpan={4}>{none}</td></tr> : rows.map((f) => <tr key={f.fileId}><td><a href={url(f)}>{f.name}</a></td><td className="mono">{f.on}</td><td>{fmtDate(f.at)}</td><td>{f.by ?? ""}</td></tr>)}</tbody></table>;
 }
 function Text({ v }: { v: string | null }) { return <p className="pre">{v ?? "—"}</p>; }
 
@@ -32,6 +42,9 @@ export function ChargebackDoc({ r }: { r: Chargeback }) {
     const x = (a[t.userName] ??= { userName: t.userName, on: [], hours: 0 }); if (!x.on.includes(t.on)) x.on.push(t.on); x.hours += t.hours; return a;
   }, {}));
   const found = included.filter((o) => o.findings && o.findings.trim());
+  const detail = included.filter((o) => o.found);
+  const eightD = r.eightD ?? [];
+  const fileUrl = (f: { fileId: string }, inline = false) => `/api/chargebacks/${r.id}/files/${f.fileId}${inline ? "?inline=true" : ""}`;
   return (
     <div className="cb-doc">
       <header className="cb-top">
@@ -57,7 +70,7 @@ export function ChargebackDoc({ r }: { r: Chargeback }) {
           <tbody>{r.parts.length === 0 ? <tr><td colSpan={5}>None.</td></tr> : r.parts.map((p, i) => <tr key={i}><td className="mono">{p.partNumber}</td><td>{p.description ?? ""}</td><td className="num mono">{p.quantity}</td><td className="num mono">{money(p.unitCost)}</td><td className="num mono">{money(p.lineCost ?? null)}</td></tr>)}</tbody>
           {r.parts.length > 0 && <tfoot><tr className="grand"><td>Total</td><td /><td className="num mono">{r.parts.reduce((a, p) => a + p.quantity, 0)}</td><td /><td /></tr></tfoot>}</table>
       </Sec>}
-      {on.has("findings") && <Sec title="Findings"><Kv rows={[["Discovery method", r.discoveryMethod], ["Supplier part number", r.supplierPartNumber], ["Lot or date codes", r.lotCodes], ...found.map((o): [string, ReactNode] => [`Found on ${o.number}`, <span className="pre">{o.findings}</span>])]} /></Sec>}
+      {on.has("findings") && <Sec title="Findings"><Kv rows={[["Discovery method", r.discoveryMethod], ["Supplier part number", r.supplierPartNumber], ["Lot or date codes", r.lotCodes], ...found.map((o): [string, ReactNode] => [`Found on ${o.number}`, <span className="pre">{o.findings}</span>]), ...detail.flatMap(detailRows)]} /></Sec>}
       {on.has("rootcause") && <Sec title="Supplier root cause"><Text v={r.rootCause} /></Sec>}
       {on.has("corrective") && <Sec title="Corrective action requested"><Text v={r.correctiveAction} /></Sec>}
       {on.has("workers") && <Sec title="Worker time summary">
@@ -74,6 +87,7 @@ export function ChargebackDoc({ r }: { r: Chargeback }) {
           <tbody>{techs.length === 0 ? <tr><td colSpan={3}>No registered time.</td></tr> : techs.map((t) => <tr key={t.userName}><td>{t.userName}</td><td className="mono">{t.on.join(", ")}</td><td className="num mono">{hrs(t.hours)}</td></tr>)}</tbody>
           {techs.length > 0 && <tfoot><tr className="grand"><td>Job total</td><td /><td className="num mono">{hrs(techs.reduce((a, t) => a + t.hours, 0))}</td></tr></tfoot>}</table>
       </Sec>}
+      {eightD.length > 0 && <Sec title="8D Report"><Files rows={eightD} url={fileUrl} none="None." /></Sec>}
       {on.has("notes") && <Sec title="Notes"><Text v={r.notes} /></Sec>}
       {on.has("summary") && <Sec title="Chargeback summary">
         <table className="cb-table cb-money"><tbody>
@@ -88,8 +102,19 @@ export function ChargebackDoc({ r }: { r: Chargeback }) {
       </Sec>}
       {on.has("signoff") && <Sec title="Sign-off and signatures"><div className="cb-sign">{["Prepared by", "Approved by", "Supplier acknowledgement"].map((x) => <div key={x}><span>{x}</span><i /><small>Signature · Date</small></div>)}</div></Sec>}
       {on.has("timelog") && <Sec title="Detailed time log">
-        <table className="cb-table"><thead><tr><th>Person</th><th>On</th><th>Start</th><th>End</th><th className="num">Hours</th></tr></thead>
-          <tbody>{r.timeLog.length === 0 ? <tr><td colSpan={5}>No registered time.</td></tr> : r.timeLog.map((t, i) => <tr key={i}><td>{t.userName}{t.source === "manual" && <small> (added)</small>}</td><td className="mono">{t.on}</td><td>{d(t.startedAt)}</td><td>{d(t.endedAt)}</td><td className="num mono">{hrs(t.hours)}</td></tr>)}</tbody></table>
+        <table className="cb-table"><thead><tr><th>When</th><th>Technician</th><th>On</th><th>Event</th></tr></thead>
+          <tbody>{(r.timeEvents ?? []).length === 0 ? <tr><td colSpan={4}>No registered time.</td></tr> : r.timeEvents.map((t, i) => <tr key={i}><td>{fmtDate(t.at)}</td><td>{t.who}</td><td className="mono">{t.on}</td><td>{t.event}</td></tr>)}</tbody></table>
+      </Sec>}
+      {on.has("tests") && <Sec title="Test results">
+        <Kv rows={[["Tested", r.tests.tested], ["Pass", r.tests.passed], ["Fail", r.tests.failed]]} />
+        <table className="cb-table"><thead><tr><th>On</th><th>Batch / test date</th><th className="num">Tested</th><th className="num">Pass</th><th className="num">Fail</th><th>Key values</th><th>Source file</th></tr></thead>
+          <tbody>{r.tests.files.length === 0 ? <tr><td colSpan={7}>No tester files.</td></tr> : r.tests.files.map((t) => (
+            <tr key={t.fileId}><td className="mono">{t.on}</td><td>{[t.batch, t.testDate && fmtYmd(t.testDate)].filter(Boolean).join(" / ")}</td><td className="num mono">{t.tested ?? ""}</td><td className="num mono">{t.passed ?? ""}</td><td className="num mono">{t.failed ?? ""}</td>
+              <td>{t.keyValues.map((k) => `${k.column}: min ${k.min}, avg ${k.average}, max ${k.max} (${k.count})`).join("; ")}</td><td><a href={fileUrl(t)}>{t.name}</a></td></tr>))}</tbody></table>
+      </Sec>}
+      {on.has("attachments") && <Sec title="Attachments"><Files rows={r.attachments} url={fileUrl} none="No attachments." /></Sec>}
+      {on.has("photos") && <Sec title="Photos and evidence">
+        {r.photos.length === 0 ? <p>No photos.</p> : <div className="cb-photos">{r.photos.map((f) => <figure key={f.fileId}><img src={fileUrl(f, true)} alt={f.name} loading="eager" /><figcaption>{f.on} · {f.name}</figcaption></figure>)}</div>}
       </Sec>}
       {on.has("p_hours") && <Sec title="Total hours"><Kv rows={[["Total hours", hrs(r.totalHours)], ["Registered people", hrs(r.peopleHours)], ["Crew and day-worker", hrs(r.crewHours)]]} /></Sec>}
       {on.has("p_type") && <Sec title="Hours by work order type"><Group rows={r.summaries.byType} /></Sec>}

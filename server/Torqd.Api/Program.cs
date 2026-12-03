@@ -123,6 +123,7 @@ app.MapDrawings();
 app.MapWorkInstructions();
 app.MapWorkOrderTypes();
 app.MapWorkOrders();
+app.MapTesterFiles();
 app.MapTime();
 app.MapInspections();
 app.MapImports();

@@ -23,7 +23,12 @@ export type CbScope = "wo" | "wos" | "project" | "period";
 export type CbLink = { workOrderId: string; excluded: boolean };
 export type CbPart = { partNumber: string; description: string | null; quantity: number; unitCost: number | null; lineCost?: number | null };
 export type CbCost = { description: string; amount: number };
-export type CbOrder = { id: string; number: string; title: string; status: string; typeName: string; lineName: string | null; partNumber: string | null; quantity: number | null; excluded: boolean; hours: number; peopleHours: number; crewHours: number; people: number; closedByName: string | null; findings?: string | null };
+export type CbFound = { dateDiscovered: string | null; discoveredBy: string | null; purchaseOrder: string | null; qtyAffected: number | null; warrantyClaim: string | null; recallNumber: string | null; repairMethod: string | null };
+export type CbKeyValue = { column: string; min: number; average: number; max: number; count: number };
+export type CbTestFile = { fileId: string; on: string; name: string; batch: string | null; testDate: string | null; tested: number | null; passed: number | null; failed: number | null; keyValues: CbKeyValue[] };
+export type CbFileRef = { fileId: string; on: string; name: string; at: string; by: string | null };
+export type CbTimeEvent = { at: string; who: string; on: string; event: string };
+export type CbOrder = { id: string; number: string; title: string; status: string; typeName: string; lineName: string | null; partNumber: string | null; quantity: number | null; excluded: boolean; hours: number; peopleHours: number; crewHours: number; people: number; closedByName: string | null; findings?: string | null; found?: CbFound | null };
 export type Chargeback = {
   id: string; seq: number; title: string; scope: CbScope; projectId: string | null; projectName: string | null; includeProjectTime: boolean;
   periodStart: string | null; periodEnd: string | null; periodLabel: string | null; filterTypeId: string | null; filterLineId: string | null; typeName: string | null; lineName: string | null;
@@ -37,6 +42,9 @@ export type Chargeback = {
   workers: { userName: string; entries: number; hours: number; first: string; last: string }[];
   byTech: { userName: string; on: string; hours: number }[];
   sessions: { on: string; startedAt: string; endedAt: string; pausedMinutes: number; crewSize: number; lead: string | null; note: string | null; laborHours: number }[];
+  timeEvents: CbTimeEvent[];
+  tests: { files: CbTestFile[]; tested: number; passed: number; failed: number };
+  attachments: CbFileRef[]; photos: CbFileRef[]; eightD: CbFileRef[];
   timeLog: { userName: string; on: string; startedAt: string; endedAt: string; source: string; hours: number }[];
   summaries: { byType: { name: string; orders: number; hours: number }[]; byLine: { name: string; orders: number; hours: number }[]; byStatus: { name: string; orders: number }[] };
 };
@@ -64,7 +72,10 @@ export const SECTIONS: { key: string; label: string; on: boolean; group: "report
   { key: "notes", label: "Notes", on: true, group: "report" },
   { key: "summary", label: "Chargeback summary (rate and costs)", on: true, group: "report" },
   { key: "signoff", label: "Sign-off and signatures", on: true, group: "report" },
-  { key: "timelog", label: "Detailed time log", on: false, group: "report" },
+  { key: "timelog", label: "Detailed time log (clock on, pause, resume, clock off)", on: false, group: "report" },
+  { key: "tests", label: "Test results", on: false, group: "report" },
+  { key: "attachments", label: "Attachments", on: false, group: "report" },
+  { key: "photos", label: "Photos and evidence", on: false, group: "report" },
   { key: "p_hours", label: "Total hours", on: false, group: "summaries" },
   { key: "p_type", label: "Hours by work order type", on: false, group: "summaries" },
   { key: "p_line", label: "Hours by product line", on: false, group: "summaries" },

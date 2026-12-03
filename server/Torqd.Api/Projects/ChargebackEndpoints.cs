@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
+using Torqd.Api.Files;
 using Torqd.Api.Services;
 
 namespace Torqd.Api.Projects;
@@ -24,8 +25,10 @@ public record CbReason(string? Reason);
 public static class CbSections
 {
     public static readonly string[] OnByDefault = ["details", "job", "part", "task", "result", "hours", "linked", "parts", "findings", "rootcause", "corrective", "workers", "crew", "bytech", "notes", "summary", "signoff"];
-    public static readonly string[] OffByDefault = ["timelog", "p_hours", "p_type", "p_line", "p_person", "p_counts", "p_detail"];
+    public static readonly string[] OffByDefault = ["timelog", "tests", "attachments", "photos", "p_hours", "p_type", "p_line", "p_person", "p_counts", "p_detail"];
     public static readonly HashSet<string> All = OnByDefault.Concat(OffByDefault).ToHashSet();
+    /// <summary>The order of the sections on screen, print and Excel. "eightd" has no tick box: like Sequfloh, the 8D report files show whenever the linked orders have them.</summary>
+    public static readonly string[] Order = [.. OnByDefault.TakeWhile(k => k != "notes"), "eightd", .. OnByDefault.SkipWhile(k => k != "notes"), .. OffByDefault];
 }
 
 /// <summary>Chargeback reports with Sequfloh's rules (docs/chargeback-rules.md).</summary>
@@ -185,6 +188,20 @@ public static class ChargebackEndpoints
             return Results.NoContent();
         }).RequireAny(Permissions.ChargebacksDelete);
 
+        // A photo, attachment, tester or 8D file of a linked order, for the chargeback screen and print. Only files of the report's own included orders.
+        g.MapGet("/{id:guid}/files/{fid:guid}", async (Guid id, Guid fid, bool? inline, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        {
+            var r = await db.Chargebacks.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (r is null) return Results.NotFound();
+            var saved = await db.ChargebackLinks.AsNoTracking().Where(l => l.ReportId == id).OrderBy(l => l.Seq).Select(l => new CbLinkSave(l.WorkOrderId, l.Excluded)).ToListAsync(ct);
+            var live = await GatherAsync(db, r, saved);
+            var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid && x.Scope == FileScope.WorkOrder && x.WorkOrderId != null && live.Included.Contains(x.WorkOrderId.Value) && x.ArchivedAt == null, ct);
+            if (f is null) return Results.NotFound();
+            var v = await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(x => x.FileId == fid && x.Number == f.CurrentVersion, ct);
+            if (v is null) return Results.NotFound();
+            return inline == true ? await FileServing.InlineAsync(f.Name, f.ContentType, v.StorageKey, store, response, ct) : Results.File(await store.OpenReadAsync(v.StorageKey, ct), f.ContentType, f.Name);
+        }).RequireAny(Permissions.ChargebacksView);
+
         g.MapGet("/{id:guid}/export", async (Guid id, TorqdDb db) =>
         {
             var r = await db.Chargebacks.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
@@ -337,7 +354,7 @@ public static class ChargebackEndpoints
 
     // ---------- Read-out (screen, print and Excel use the same data) ----------
 
-    public record OrderInfo(Guid Id, string Number, string Title, string Status, string TypeName, string? LineName, string? PartNumber, int? Quantity, bool Excluded, decimal Hours, decimal PeopleHours, decimal CrewHours, int People, string? ClosedByName, string? Findings = null);
+    public record OrderInfo(Guid Id, string Number, string Title, string Status, string TypeName, string? LineName, string? PartNumber, int? Quantity, bool Excluded, decimal Hours, decimal PeopleHours, decimal CrewHours, int People, string? ClosedByName, string? Findings = null, OrderFound? Found = null);
 
     public class Built
     {
@@ -350,6 +367,7 @@ public static class ChargebackEndpoints
         public string? TypeName { get; init; }
         public string? LineName { get; init; }
         public bool Stale { get; init; }
+        public required CbEvidence Evidence { get; init; }
     }
 
     public static async Task<Built> BuildAsync(TorqdDb db, ChargebackReport r)
@@ -367,13 +385,15 @@ public static class ChargebackEndpoints
             var w = wos[l.WorkOrderId];
             var rr = Rollup.Compute(live.Rollup.Counted.Where(t => t.WorkOrderId == w.Id), live.Rollup.Sessions.Where(c => c.WorkOrderId == w.Id));
             return new OrderInfo(w.Id, w.Number, w.Title, w.Status, types[w.TypeId], w.ProductLineId is { } pl && lines.TryGetValue(pl, out var ln) ? ln : null, w.PartNumber, w.Quantity, l.Excluded,
-                l.Excluded ? 0 : rr.TotalHours, l.Excluded ? 0 : rr.PeopleHours, l.Excluded ? 0 : rr.CrewHours, l.Excluded ? 0 : rr.Personnel, w.ClosedByName, w.Findings);
+                l.Excluded ? 0 : rr.TotalHours, l.Excluded ? 0 : rr.PeopleHours, l.Excluded ? 0 : rr.CrewHours, l.Excluded ? 0 : rr.Personnel, w.ClosedByName, w.Findings,
+                new OrderFound(w.DateDiscovered?.ToString("yyyy-MM-dd"), w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod) is { Any: true } f ? f : null);
         }).ToList();
         var allIds = live.Rollup.Counted.Select(t => t.WorkOrderId).Concat(live.Rollup.Sessions.Select(s => s.WorkOrderId)).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
         var numbers = await db.WorkOrders.AsNoTracking().Where(w => allIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Number);
+        var evidence = await ChargebackEvidence.LoadAsync(db, r, live.Included, numbers, live);
         return new Built
         {
-            Live = live, Orders = orders, Numbers = numbers,
+            Live = live, Orders = orders, Numbers = numbers, Evidence = evidence,
             Parts = await db.ChargebackParts.AsNoTracking().Where(p => p.ReportId == r.Id).OrderBy(p => p.Seq).ToListAsync(),
             Costs = await db.ChargebackCosts.AsNoTracking().Where(c => c.ReportId == r.Id).OrderBy(c => c.Seq).ToListAsync(),
             ProjectName = r.ProjectId is { } p ? await db.Projects.Where(x => x.Id == p).Select(x => x.Name).FirstOrDefaultAsync() : null,
@@ -406,6 +426,15 @@ public static class ChargebackEndpoints
             byTech = d.Live.Rollup.ByPersonAndOrder.Select(x => new { x.UserName, on = On(x.WorkOrderId), x.Hours }),
             sessions = d.Live.Rollup.Sessions.Select(s => new { on = On(s.WorkOrderId), s.StartedAt, s.EndedAt, s.PausedMinutes, s.CrewSize, s.Lead, s.Note, laborHours = Math.Round(Rollup.CrewHours(s), 2) }),
             timeLog = counted.Take(5000).Select(t => new { t.UserName, on = On(t.WorkOrderId), t.StartedAt, t.EndedAt, t.Source, hours = Math.Round((decimal)(t.EndedAt!.Value - t.StartedAt).TotalHours, 2) }),
+            timeEvents = d.Evidence.TimeEvents.Take(5000).Select(e => new { e.At, who = e.Who, on = e.On, e.Event }),
+            tests = new
+            {
+                files = d.Evidence.Tests.Select(t => new { t.FileId, t.On, t.Name, t.Batch, t.TestDate, t.Tested, t.Passed, t.Failed, t.KeyValues }),
+                tested = d.Evidence.Tests.Sum(t => t.Tested ?? 0), passed = d.Evidence.Tests.Sum(t => t.Passed ?? 0), failed = d.Evidence.Tests.Sum(t => t.Failed ?? 0),
+            },
+            attachments = d.Evidence.Attachments.Select(f => new { f.FileId, f.On, f.Name, f.At, f.By }),
+            photos = d.Evidence.Photos.Select(f => new { f.FileId, f.On, f.Name, f.At, f.By }),
+            eightD = d.Evidence.EightD.Select(f => new { f.FileId, f.On, f.Name, f.At, f.By }),
             summaries = new
             {
                 byType = orders.GroupBy(o => o.TypeName).Select(g => new { name = g.Key, orders = g.Count(), hours = g.Sum(o => o.Hours) }).OrderByDescending(x => x.hours),
@@ -425,7 +454,7 @@ public static class ChargebackEndpoints
         ["hours"] = "Total personnel and man hours", ["linked"] = "Linked work orders", ["parts"] = "Parts replaced", ["findings"] = "Findings",
         ["rootcause"] = "Supplier root cause", ["corrective"] = "Corrective action requested", ["workers"] = "Worker time summary", ["crew"] = "Crew time sessions",
         ["bytech"] = "Man hours by technician", ["notes"] = "Notes", ["summary"] = "Chargeback summary", ["signoff"] = "Sign-off and signatures",
-        ["timelog"] = "Detailed time log", ["p_hours"] = "Total hours", ["p_type"] = "Hours by work order type", ["p_line"] = "Hours by product line",
+        ["timelog"] = "Detailed time log", ["tests"] = "Test results", ["attachments"] = "Attachments", ["photos"] = "Photos and evidence", ["eightd"] = "8D Report", ["p_hours"] = "Total hours", ["p_type"] = "Hours by work order type", ["p_line"] = "Hours by product line",
         ["p_person"] = "Hours by person", ["p_counts"] = "Work order counts", ["p_detail"] = "Detail of every work order",
     };
 
@@ -456,7 +485,7 @@ public static class ChargebackEndpoints
             ChargebackScope.WorkOrders => "Several work orders",
             _ => "One work order",
         };
-        foreach (var key in CbSections.OnByDefault.Concat(CbSections.OffByDefault).Where(on.Contains))
+        foreach (var key in CbSections.Order.Where(k => on.Contains(k) || (k == "eightd" && d.Evidence.EightD.Count > 0)))
         {
             switch (key)
             {
@@ -468,7 +497,9 @@ public static class ChargebackEndpoints
                 case "hours": Head(key); Kv("Total personnel", r.Personnel); Kv("Total man hours", r.TotalHours); Kv("Crew and day-worker hours", r.CrewHours); Kv("Registered people hours", r.PeopleHours); Kv("Date from (UTC)", r.DateFrom); Kv("Date to (UTC)", r.DateTo); break;
                 case "linked": Head(key); Rows(["Number", "Type", "Description", "Status", "Hours", "Included"], d.Orders.Select(o => new object?[] { o.Number, o.TypeName, o.Title, o.Status, o.Hours, o.Excluded ? "Left out" : "Yes" }).Append(["Total", $"{d.Orders.Count(o => !o.Excluded)} work orders", "", "", d.Orders.Where(o => !o.Excluded).Sum(o => o.Hours), ""])); break;
                 case "parts": Head(key); Rows(["Part number", "Description", "Quantity", "Unit cost", "Line cost"], d.Parts.Select(p => new object?[] { p.PartNumber, p.Description, p.Quantity, p.UnitCost, p.UnitCost is { } u ? Math.Round(p.Quantity * u, 2) : null }).Append(["Total", "", d.Parts.Sum(p => p.Quantity), null, null])); break;
-                case "findings": Head(key); Kv("Discovery method", r.DiscoveryMethod); Kv("Supplier part number", r.SupplierPartNumber); Kv("Lot or date codes", r.LotCodes); foreach (var o in d.Orders.Where(o => !o.Excluded && !string.IsNullOrWhiteSpace(o.Findings))) Kv($"Found on {o.Number}", o.Findings); break;
+                case "findings": Head(key); Kv("Discovery method", r.DiscoveryMethod); Kv("Supplier part number", r.SupplierPartNumber); Kv("Lot or date codes", r.LotCodes); foreach (var o in d.Orders.Where(o => !o.Excluded && !string.IsNullOrWhiteSpace(o.Findings))) Kv($"Found on {o.Number}", o.Findings);
+                    foreach (var o in d.Orders.Where(o => !o.Excluded && o.Found is not null)) { var f = o.Found!; Kv($"{o.Number}: Date discovered", f.DateDiscovered); Kv($"{o.Number}: Discovered by", f.DiscoveredBy); Kv($"{o.Number}: PO", f.PurchaseOrder); Kv($"{o.Number}: Qty affected", f.QtyAffected); Kv($"{o.Number}: Warranty claim #", f.WarrantyClaim); Kv($"{o.Number}: Recall #", f.RecallNumber); Kv($"{o.Number}: Repair method", f.RepairMethod); }
+                    break;
                 case "rootcause": Head(key); Kv("Root cause", r.RootCause); break;
                 case "corrective": Head(key); Kv("Corrective action", r.CorrectiveAction); break;
                 case "workers": Head(key); Rows(["Person", "Entries", "Hours", "First (UTC)", "Last (UTC)"], d.Live.Rollup.People.Select(p => new object?[] { p.UserName, p.Entries, p.Hours, p.First, p.Last }).Append(["Total", d.Live.Rollup.People.Sum(p => p.Entries), d.Live.Rollup.People.Sum(p => p.Hours), null, null])); break;
@@ -480,7 +511,13 @@ public static class ChargebackEndpoints
                     foreach (var c in d.Costs) Kv($"  {c.Description}", c.Amount);
                     Kv("Total", r.Total); break;
                 case "signoff": Head(key); Kv("Prepared by", ""); Kv("Signature / date", ""); Kv("Approved by", ""); Kv("Signature / date", ""); break;
-                case "timelog": Head(key); Rows(["Person", "On", "Started (UTC)", "Ended (UTC)", "Hours"], d.Live.Rollup.Counted.Select(t => new object?[] { t.UserName, On(t.WorkOrderId), t.StartedAt, t.EndedAt, Math.Round((decimal)(t.EndedAt!.Value - t.StartedAt).TotalHours, 2) })); break;
+                case "timelog": Head(key); Rows(["When (UTC)", "Technician", "On", "Event"], d.Evidence.TimeEvents.Select(e => new object?[] { e.At, e.Who, e.On, e.Event })); break;
+                case "tests": Head(key); Kv("Tested", d.Evidence.Tests.Sum(t => t.Tested ?? 0)); Kv("Pass", d.Evidence.Tests.Sum(t => t.Passed ?? 0)); Kv("Fail", d.Evidence.Tests.Sum(t => t.Failed ?? 0));
+                    Rows(["On", "Batch / test date", "Tested", "Pass", "Fail", "Key values", "Source file"], d.Evidence.Tests.Select(t => new object?[] { t.On, string.Join(" / ", new[] { t.Batch, t.TestDate }.Where(x => x is not null)), t.Tested, t.Passed, t.Failed,
+                        string.Join("; ", t.KeyValues.Select(k => $"{k.Column} {k.Min}-{k.Max} (avg {k.Average})")), t.Name })); break;
+                case "attachments": Head(key); Rows(["File", "On", "Added (UTC)", "By"], d.Evidence.Attachments.Select(f => new object?[] { f.Name, f.On, f.At, f.By })); break;
+                case "photos": Head(key); Rows(["Photo", "On", "Added (UTC)", "By"], d.Evidence.Photos.Select(f => new object?[] { f.Name, f.On, f.At, f.By })); break;
+                case "eightd": Head(key); Rows(["8D Report", "On", "Added (UTC)", "By"], d.Evidence.EightD.Select(f => new object?[] { f.Name, f.On, f.At, f.By })); break;
                 case "p_hours": Head(key); Kv("Total hours", r.TotalHours); break;
                 case "p_type": Head(key); Rows(["Type", "Orders", "Hours"], d.Orders.Where(o => !o.Excluded).GroupBy(o => o.TypeName).Select(g2 => new object?[] { g2.Key, g2.Count(), g2.Sum(o => o.Hours) })); break;
                 case "p_line": Head(key); Rows(["Product line", "Orders", "Hours"], d.Orders.Where(o => !o.Excluded).GroupBy(o => o.LineName ?? "No product line").Select(g2 => new object?[] { g2.Key, g2.Count(), g2.Sum(o => o.Hours) })); break;

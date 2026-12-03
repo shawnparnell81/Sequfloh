@@ -55,6 +55,16 @@ public class WorkOrder
     public string? Findings { get; set; }
     /// <summary>The order carries an 8D report (attached in its files). Not offered on Validation or FAI orders.</summary>
     public bool Include8D { get; set; }
+    // Structured findings, like Sequfloh's: all optional and blank until someone types them. The Findings text above stays as it is.
+    public DateOnly? DateDiscovered { get; set; }
+    public string? DiscoveredBy { get; set; }
+    public string? PurchaseOrder { get; set; }
+    public int? QtyAffected { get; set; }
+    public string? WarrantyClaim { get; set; }
+    public string? RecallNumber { get; set; }
+    public string? RepairMethod { get; set; }
+    /// <summary>How this order's tester result files are read (JSON: result column and pass values), remembered once set. Blank means the defaults.</summary>
+    public string? TestColumns { get; set; }
 
     public Guid? PartId { get; set; }
     /// <summary>The part number as it was when the order was made, so the record stays true if the part changes later.</summary>
@@ -176,5 +186,25 @@ public class TimeCorrection
     public string? DecidedByName { get; set; }
     public DateTime? DecidedAt { get; set; }
     public string? DecisionNote { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+
+/// <summary>A tester result file on a work order (CSV, XLSX, PDF or TXT). The file itself is one of the order's files; this keeps what was read from it.
+/// CSV and XLSX files are read into tested, passed and failed counts; the others are kept without counts.</summary>
+public class WorkOrderTestFile
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid WorkOrderId { get; set; }
+    public Guid FileId { get; set; }
+    public string FileName { get; set; } = "";
+    public string? Batch { get; set; }
+    public DateOnly? TestDate { get; set; }
+    public int? Tested { get; set; }
+    public int? Passed { get; set; }
+    public int? Failed { get; set; }
+    /// <summary>JSON list of { column, min, average, max, count } read from the value columns.</summary>
+    public string KeyValues { get; set; } = "[]";
+    public string? UploadedByName { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
