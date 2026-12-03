@@ -67,7 +67,9 @@ var app = builder.Build();
 if (app.Configuration.GetValue("Database:MigrateOnStart", true))
 {
     using var scope = app.Services.CreateScope();
-    await scope.ServiceProvider.GetRequiredService<TorqdDb>().Database.MigrateAsync();
+    var migrateDb = scope.ServiceProvider.GetRequiredService<TorqdDb>();
+    await migrateDb.Database.MigrateAsync();
+    await Torqd.Api.Endpoints.DropdownListEndpoints.SeedAsync(migrateDb);
 }
 
 // Writes from the browser must carry this header; other sites can't add it, which blocks cross-site form posts.
@@ -125,6 +127,8 @@ app.MapTime();
 app.MapInspections();
 app.MapImports();
 app.MapCompany();
+app.MapAppSettings();
+app.MapDropdownLists();
 app.MapDayClock();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
 Torqd.Api.Forms.Built.BuiltFormEndpoints.MapBuiltForms(app);

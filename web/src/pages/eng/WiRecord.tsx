@@ -12,6 +12,10 @@ import { fmtDate } from "../admin/AdminFrame";
 import { fmtDateTime } from "../../lib/dates";
 import { EngFrame } from "./EngFrame";
 import { EditApproval } from "../../components/EditApproval";
+import { useDropdown } from "../../lib/dropdowns";
+
+/** The list's values, plus the record's own value if Admin has since turned it off, so editing never drops it. */
+const withCurrent = (list: string[], cur: string) => (cur && !list.includes(cur) ? [...list, cur] : list);
 
 export function WiRecord() {
   const { id } = useParams();
@@ -19,8 +23,10 @@ export function WiRecord() {
   const { can } = useAuth();
   const [w, setW] = useState<WiDetail | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
+  const types = useDropdown("work-instruction-types");
+  const docTypes = useDropdown("document-types");
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ number: "", title: "", productLineId: "" });
+  const [form, setForm] = useState({ number: "", title: "", productLineId: "", instructionType: "", documentType: "" });
   const [revising, setRevising] = useState(false);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -41,8 +47,8 @@ export function WiRecord() {
         <div className="record-head">
           <div><div className="record-kind">Work instruction · <span className={`stat t-${statusTone(w.status)}`}>{w.status}</span></div><h1 className="record-title mono">{w.number}</h1><div className="record-sub">{w.title}</div></div>
           <RecordBar editing={editing} canEdit={can("wi.edit")} canDelete={can("wi.delete")} recordName={`work instruction ${w.number} with every revision`}
-            onEdit={() => { setForm({ number: w.number, title: w.title, productLineId: w.productLineId ?? "" }); setEditing(true); }}
-            onSave={() => act(async () => { await api(`/api/eng/wi/${w.id}`, { method: "PUT", body: { ...form, productLineId: form.productLineId || null } }); setEditing(false); })}
+            onEdit={() => { setForm({ number: w.number, title: w.title, productLineId: w.productLineId ?? "", instructionType: w.instructionType ?? "", documentType: w.documentType ?? "" }); setEditing(true); }}
+            onSave={() => act(async () => { await api(`/api/eng/wi/${w.id}`, { method: "PUT", body: { ...form, productLineId: form.productLineId || null, instructionType: form.instructionType || null, documentType: form.documentType || null } }); setEditing(false); })}
             onCancel={() => (editing ? setEditing(false) : navigate("/engineering/wi"))}
             onDelete={async () => { try { await api(`/api/eng/wi/${w.id}`, { method: "DELETE" }); navigate("/engineering/wi"); } catch (e) { setError((e as Error).message); } }} />
         </div>
@@ -51,10 +57,14 @@ export function WiRecord() {
             <label>Number<input value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} /></label>
             <label>Title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
             <label>Product line<select value={form.productLineId} onChange={(e) => setForm({ ...form, productLineId: e.target.value })}><option value="">None</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+            <label>Work instruction type<select value={form.instructionType} onChange={(e) => setForm({ ...form, instructionType: e.target.value })}><option value="">Not set</option>{withCurrent(types, form.instructionType).map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+            <label>Document type<select value={form.documentType} onChange={(e) => setForm({ ...form, documentType: e.target.value })}><option value="">Not set</option>{withCurrent(docTypes, form.documentType).map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
           </div>
         ) : (
           <dl className="props">
             <dt>Product line</dt><dd>{w.lineName ?? "—"}</dd>
+            <dt>Work instruction type</dt><dd>{w.instructionType ?? "—"}</dd>
+            <dt>Document type</dt><dd>{w.documentType ?? "—"}</dd>
             <dt>Current revision</dt><dd className="mono">{cur?.revision} · {cur?.fileName}</dd>
             <dt>Approval</dt><dd>{w.approvedAt ? <span className="sig">Approved by {w.approvedByName} · {fmtDate(w.approvedAt)}</span> : w.status === "In review" ? "Waiting for approval" : "Not approved"}</dd>
             {w.approvedAt && w.approvalSignature && <><dt>Signature</dt><dd><div className="esig"><span className="esig-name">{w.approvalSignature}</span><span className="esig-meta">{w.approvalMeaning} · Rev <b className="mono">{w.approvedRevision}</b> · {fmtDateTime(w.approvedAt)} · password confirmed</span></div></dd></>}

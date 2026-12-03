@@ -56,6 +56,7 @@ export type LinkPreview = {
 };
 export type WiRow = { id: string; number: string; title: string; productLineId: string | null; lineName: string | null; status: string; updatedAt: string; approvedByName: string | null; approvedAt: string | null; revision: string | null; fileName: string | null };
 export type WiDetail = {
+  instructionType?: string | null; documentType?: string | null;
   id: string; number: string; title: string; productLineId: string | null; lineName: string | null; status: string;
   approvedByName: string | null; approvedAt: string | null; approvalSignature?: string | null; approvalMeaning?: string | null; approvedRevision?: string | null; rejectedByName: string | null; rejectReason: string | null;
   createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;

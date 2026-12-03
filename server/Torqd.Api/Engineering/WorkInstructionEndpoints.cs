@@ -8,7 +8,7 @@ using Torqd.Api.Services;
 
 namespace Torqd.Api.Engineering;
 
-public record WiSave(string Number, string Title, Guid? ProductLineId);
+public record WiSave(string Number, string Title, Guid? ProductLineId, string? InstructionType = null, string? DocumentType = null);
 public record WiReject(string Reason);
 /// <summary>Electronic signature on approval: the approver's password, their name typed as their signature, and what it means.</summary>
 public record WiApprove(string? Password, string? Signature, string? Meaning);
@@ -33,7 +33,7 @@ public static class WorkInstructionEndpoints
             }
             return Results.Ok(await w.OrderBy(x => x.NumberKey).Select(x => new
             {
-                x.Id, x.Number, x.Title, x.ProductLineId, x.Status, x.UpdatedAt, x.ApprovedByName, x.ApprovedAt,
+                x.Id, x.Number, x.Title, x.ProductLineId, x.InstructionType, x.DocumentType, x.Status, x.UpdatedAt, x.ApprovedByName, x.ApprovedAt,
                 lineName = db.ProductLines.Where(p => p.Id == x.ProductLineId).Select(p => p.Name).FirstOrDefault(),
                 revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
                 fileName = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault(),
@@ -49,7 +49,7 @@ public static class WorkInstructionEndpoints
             var lineName = w.ProductLineId is { } lid ? await db.ProductLines.Where(x => x.Id == lid).Select(x => x.Name).FirstOrDefaultAsync() : null;
             return Results.Ok(new
             {
-                w.Id, w.Number, w.Title, w.ProductLineId, lineName, w.Status, w.ApprovedByName, w.ApprovedAt, w.ApprovalSignature, w.ApprovalMeaning, w.ApprovedRevision, w.RejectedByName, w.RejectReason,
+                w.Id, w.Number, w.Title, w.ProductLineId, w.InstructionType, w.DocumentType, lineName, w.Status, w.ApprovedByName, w.ApprovedAt, w.ApprovalSignature, w.ApprovalMeaning, w.ApprovedRevision, w.RejectedByName, w.RejectReason,
                 w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName, revisions,
             });
         }).RequireAny(Permissions.EngView);
@@ -86,7 +86,10 @@ public static class WorkInstructionEndpoints
             var key = req.Number.Trim().ToLowerInvariant();
             if (await db.WorkInstructions.AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("Another work instruction already has that number.", 409);
             if (req.ProductLineId is { } l && !await db.ProductLines.AnyAsync(x => x.Id == l)) return Validate.Problem("That product line doesn't exist.");
+            if ((req.InstructionType?.Trim().Length ?? 0) > 120 || (req.DocumentType?.Trim().Length ?? 0) > 120) return Validate.Problem("Keep the type to 120 characters.");
             w.Number = req.Number.Trim(); w.NumberKey = key; w.Title = req.Title.Trim(); w.ProductLineId = req.ProductLineId;
+            w.InstructionType = string.IsNullOrWhiteSpace(req.InstructionType) ? null : req.InstructionType.Trim();
+            w.DocumentType = string.IsNullOrWhiteSpace(req.DocumentType) ? null : req.DocumentType.Trim();
             w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "work-instruction", id.ToString(), $"Edited work instruction {w.Number}");

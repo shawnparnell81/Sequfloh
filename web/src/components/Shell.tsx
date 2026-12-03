@@ -8,6 +8,8 @@ import { adminPages, stations } from "../lib/stations";
 import { SearchBar } from "./SearchBar";
 import { AskButton } from "./AskButton";
 import { UpdateBanner } from "./UpdateBanner";
+import { BackButton } from "./BackButton";
+import { useAppSettings } from "../lib/appSettings";
 import { logoUrl, useCompany } from "../lib/company";
 
 function isOn(path: string, current: string) {
@@ -41,6 +43,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const unread = useUnread(can("messages.use"));
   const badge = (path: string) => path === "/messages" && unread > 0 ? <span className="rail-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span> : null;
   const company = useCompany();
+  useAppSettings();
   const logo = logoUrl(company);
   const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
 
@@ -73,7 +76,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ))}
       </div>
 
-      <main className="page"><UpdateBanner /><MyDay />{children}</main>
+      <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
 
       <nav className="dock no-print" aria-label="Stations">
         {stations.filter((s) => ["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => (

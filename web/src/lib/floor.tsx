@@ -18,7 +18,9 @@ export function usePriorities(): string[] {
 export const forgetPriorities = () => { prioCache = null; };
 
 type Running = { workOrderId: string | null; source: string; activity: string | null; resumeWorkOrderId: string | null; resumeWorkOrderNumber: string | null; startedAt: string } | null;
-type Day = { open: { inAt: string } | null; entries: { inAt: string; outAt: string | null }[]; serverNow: string };
+type Day = { open: { inAt: string; workingLate?: boolean } | null; entries: { inAt: string; outAt: string | null; autoClosed?: boolean }[]; serverNow: string;
+  autoEnd: { endsAt: string; closesAt: string; warnMinutes: number; canWorkLate: boolean } | null };
+const clockTime = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 
 /** The strip at the top of every page: clock in or out for the day, and get back to the job after a break or lunch. */
 export function MyDay() {
@@ -42,11 +44,19 @@ export function MyDay() {
   if (!day) return null;
   const secs = day.entries.reduce((a, e) => a + ((e.outAt ? Date.parse(e.outAt) : now) - Date.parse(e.inAt)) / 1000, 0);
   const paused = running?.source === "pause" ? running : null;
+  // Only when Admin turned on "End the day automatically": a warning before the end time, with Working late.
+  const ae = day.open ? day.autoEnd : null;
+  const warn = ae && !day.open?.workingLate && ae.canWorkLate && now >= Date.parse(ae.endsAt) - ae.warnMinutes * 60000;
+  const autoClosed = !day.open && day.entries.length > 0 && day.entries[day.entries.length - 1].autoClosed ? day.entries[day.entries.length - 1] : null;
   return (
     <div className="myday no-print">
       {day.open
         ? <><span className="dot on" /><span>Clocked in for the day · <b className="mono">{clock(secs)}</b></span><button className="btn ghost" onClick={() => act("/api/day/out")}>Clock out for the day</button></>
         : <><span className="dot" /><span>Not clocked in for the day{secs > 0 && <> · <b className="mono">{clock(secs)}</b> today</>}</span><button className="btn primary" onClick={() => act("/api/day/in")}>Clock in for the day</button></>}
+      {ae && day.open?.workingLate && <span className="paused">Working late · the day clock closes at <b>{clockTime(ae.closesAt)}</b></span>}
+      {warn && ae && <span className="paused">The day clock ends at <b>{clockTime(ae.endsAt)}</b>
+        <button className="btn primary" onClick={() => act("/api/day/working-late")}>Working late</button></span>}
+      {autoClosed?.outAt && <span className="muted small">The day clock closed itself at {clockTime(autoClosed.outAt)}.</span>}
       {paused && <span className="paused">On {paused.activity?.toLowerCase()} · <b className="mono">{clock((now - Date.parse(paused.startedAt)) / 1000)}</b>
         {paused.resumeWorkOrderId && <> from <Link to={`/work-orders/${paused.resumeWorkOrderId}`}>{paused.resumeWorkOrderNumber}</Link></>}
         <button className="btn primary" onClick={() => act("/api/time/resume")}>Resume job</button></span>}

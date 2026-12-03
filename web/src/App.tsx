@@ -49,6 +49,8 @@ import { BuiltRecords } from "./pages/forms/BuiltRecords";
 import { SignInSettings } from "./pages/admin/SignInSettings";
 import { ImportsSettings } from "./pages/admin/ImportsSettings";
 import { CompanySettings } from "./pages/admin/CompanySettings";
+import { AppSettings } from "./pages/admin/AppSettings";
+import { DropdownLists } from "./pages/admin/DropdownLists";
 import { DocumentSettings } from "./pages/admin/DocumentSettings";
 import { Traveler } from "./pages/view/Traveler";
 import { Projects } from "./pages/projects/Projects";
@@ -126,6 +128,8 @@ export function App() {
           {can("settings.manage") && <Route path="/admin/documents" element={<DocumentSettings />} />}
           {can("settings.manage") && <Route path="/admin/imports" element={<ImportsSettings />} />}
           {can("settings.manage") && <Route path="/admin/company" element={<CompanySettings />} />}
+          {can("settings.manage") && <Route path="/admin/settings" element={<AppSettings />} />}
+          {can("settings.manage") && <Route path="/admin/dropdowns" element={<DropdownLists />} />}
           {can("forms.view") && <Route path="/forms" element={<FormsLibrary />} />}
           {can("forms.view") && <Route path="/forms/filled" element={<FilledForms />} />}
           {can("forms.view") && <Route path="/forms/filled/:id" element={<FilledRecord />} />}

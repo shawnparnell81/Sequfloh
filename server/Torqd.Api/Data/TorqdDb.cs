@@ -69,9 +69,26 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<UserInvite> UserInvites => Set<UserInvite>();
     public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
     public DbSet<ReportRun> ReportRuns => Set<ReportRun>();
+    public DbSet<Endpoints.DropdownList> DropdownLists => Set<Endpoints.DropdownList>();
+    public DbSet<Endpoints.DropdownValue> DropdownValues => Set<Endpoints.DropdownValue>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        b.Entity<Endpoints.DropdownList>(e =>
+        {
+            e.ToTable("dropdown_lists");
+            e.Property(x => x.Key).HasMaxLength(120);
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasIndex(x => x.Key).IsUnique();
+            e.HasMany(x => x.Values).WithOne().HasForeignKey(v => v.ListId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<Endpoints.DropdownValue>(e =>
+        {
+            e.ToTable("dropdown_values");
+            e.Property(x => x.Label).HasMaxLength(200);
+            e.HasIndex(x => new { x.ListId, x.Seq });
+        });
         b.Entity<DrawingFolder>(e =>
         {
             e.ToTable("drawing_folders");
@@ -677,6 +694,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Status).HasMaxLength(20);
             e.Property(x => x.StatusBeforeArchive).HasMaxLength(20);
             e.Property(x => x.RejectReason).HasMaxLength(500);
+            e.Property(x => x.InstructionType).HasMaxLength(120);
+            e.Property(x => x.DocumentType).HasMaxLength(120);
             e.HasIndex(x => x.NumberKey).IsUnique();
             e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(x => x.Revisions).WithOne().HasForeignKey(r => r.WorkInstructionId).OnDelete(DeleteBehavior.Cascade);

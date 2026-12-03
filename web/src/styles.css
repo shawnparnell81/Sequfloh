@@ -1083,3 +1083,23 @@ label.pick-row.person { cursor: pointer; }
   html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
   html[data-theme="dark"] .stations a.on, html[data-theme="dark"] .me { color: var(--ink); }
 }
+
+/* Back button (shared shell) */
+.backbar { padding: 8px 24px 0; }
+.back-btn { font-weight: 700; }
+@media (max-width: 900px) { .backbar { padding: 8px 12px 0; } }
+
+/* Admin · Dropdown lists */
+.dd-layout { display: grid; grid-template-columns: 260px 1fr; gap: 20px; align-items: start; }
+.dd-side { display: grid; gap: 4px; }
+.dd-item { text-align: left; background: var(--card); border: 1px solid var(--line); padding: 8px 12px; cursor: pointer; font: inherit; color: var(--ink); }
+.dd-item.on { border-color: var(--accent, var(--ink)); box-shadow: var(--shadow-md); font-weight: 700; }
+.dd-new { display: grid; gap: 6px; margin-top: 10px; }
+.dd-main { display: grid; gap: 12px; min-width: 0; }
+.dd-main td input:not([type]) , .dd-main td input[type="text"] { width: 100%; }
+.dd-row-actions { white-space: nowrap; }
+.dd-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 900px) { .dd-layout { grid-template-columns: 1fr; } }
+
+/* Display setting: Compact tables (off unless an Admin turns it on) */
+.compact-tables .grid-table td, .compact-tables .grid-table th { padding-top: 3px; padding-bottom: 3px; }

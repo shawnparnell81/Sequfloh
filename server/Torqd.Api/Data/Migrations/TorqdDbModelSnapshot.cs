@@ -2136,6 +2136,14 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<string>("CreatedByName")
                         .HasColumnType("text");
 
+                    b.Property<string>("DocumentType")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("InstructionType")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -2565,6 +2573,70 @@ namespace Torqd.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("work_order_types", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Endpoints.DropdownList", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("BuiltIn")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.ToTable("dropdown_lists", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Endpoints.DropdownValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("ListId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Seq")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ListId", "Seq");
+
+                    b.ToTable("dropdown_values", (string)null);
                 });
 
             modelBuilder.Entity("Torqd.Api.Engineering.DocumentEditApproval", b =>
@@ -3058,6 +3130,9 @@ namespace Torqd.Api.Data.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("AutoClosed")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("InAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -3071,6 +3146,9 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<bool>("WorkingLate")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -3600,6 +3678,15 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Torqd.Api.Endpoints.DropdownValue", b =>
+                {
+                    b.HasOne("Torqd.Api.Endpoints.DropdownList", null)
+                        .WithMany("Values")
+                        .HasForeignKey("ListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Torqd.Api.Forms.Built.FormDesignVersion", b =>
                 {
                     b.HasOne("Torqd.Api.Forms.Built.FormDesign", null)
@@ -3691,6 +3778,11 @@ namespace Torqd.Api.Data.Migrations
             modelBuilder.Entity("Torqd.Api.Domain.WorkInstruction", b =>
                 {
                     b.Navigation("Revisions");
+                });
+
+            modelBuilder.Entity("Torqd.Api.Endpoints.DropdownList", b =>
+                {
+                    b.Navigation("Values");
                 });
 #pragma warning restore 612, 618
         }

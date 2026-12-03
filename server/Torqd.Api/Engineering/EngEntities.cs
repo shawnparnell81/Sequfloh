@@ -193,6 +193,10 @@ public class WorkInstruction
     public Guid? ProductLineId { get; set; }
     public string Status { get; set; } = WiStatus.Draft;
     public string? StatusBeforeArchive { get; set; }
+    /// <summary>Optional, from the Admin dropdown list "Work instruction types". Blank unless someone picks one.</summary>
+    public string? InstructionType { get; set; }
+    /// <summary>Optional, from the Admin dropdown list "Document types". Blank unless someone picks one.</summary>
+    public string? DocumentType { get; set; }
     public string? ApprovedByName { get; set; }
     public DateTime? ApprovedAt { get; set; }
     /// <summary>The approver's electronic signature: their name as they typed it, after re-entering their password.</summary>
