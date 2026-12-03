@@ -29,7 +29,7 @@ public class FormsTests(TestApp app) : IAsyncLifetime
     static MultipartFormDataContent Upload(string text, string name) => new() { { new ByteArrayContent(Encoding.UTF8.GetBytes(text)), "file", name } };
 
     [Fact]
-    public async Task A_development_blank_has_its_own_filter_and_is_not_assigned_to_product_lines()
+    public async Task A_development_blank_has_its_own_filter_and_can_be_assigned_to_a_product_line()
     {
         var c = await app.SetupAdminAsync();
         var dev = await Blank(c, "Test Development Document", "development", "Test Development Document.xlsx");
@@ -38,7 +38,10 @@ public class FormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Test Development Document", only.EnumerateArray().Single().GetProperty("title").GetString());
         Assert.Equal(2, (await Json(await c.GetAsync("/api/forms"))).GetArrayLength());
         var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = dev })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = dev })).StatusCode);
+        var assigned = await Json(await c.GetAsync("/api/forms/assignments"));
+        Assert.Equal(dev, assigned[0].GetProperty("forms")[0].GetProperty("id").GetGuid());
+        Assert.Equal("development", assigned[0].GetProperty("forms")[0].GetProperty("kind").GetString());
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "validation", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/{dev}", new { title = "Test Development Document", kind = "development", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);
         var ncr = await Blank(c, "Test Salt Spray Report", "salt-spray", "Test Salt Spray Report.csv");
@@ -112,12 +115,13 @@ public class FormsTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Product_line_assignments_are_made_by_people_and_only_for_validation_and_FAI_forms()
+    public async Task Product_line_assignments_are_made_by_people_and_only_for_validation_FAI_and_development_forms()
     {
         var c = await app.SetupAdminAsync();
         var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
         var fai = await Blank(c, "Test FAI Form", "fai", "Test FAI.csv");
         var gen = await Blank(c, "Test General Form", "general", "Test General.csv");
+        var dev = await Blank(c, "Test Development Form", "development", "Test Development.csv");
 
         // Adding forms assigns nothing on its own.
         var map = await Json(await c.GetAsync("/api/forms/assignments"));
@@ -125,8 +129,12 @@ public class FormsTests(TestApp app) : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = gen })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = fai })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync("/api/forms/assignments", new { productLineId = line, templateId = dev })).StatusCode);
         map = await Json(await c.GetAsync("/api/forms/assignments"));
-        Assert.Equal(fai, map[0].GetProperty("forms")[0].GetProperty("id").GetGuid());
+        var ids = map[0].GetProperty("forms").EnumerateArray().Select(x => x.GetProperty("id").GetGuid()).ToHashSet();
+        Assert.Contains(fai, ids);
+        Assert.Contains(dev, ids);
+        Assert.Equal(2, ids.Count);
 
         // Can't quietly turn an assigned form into a general one.
         Assert.Equal(HttpStatusCode.Conflict, (await c.PutAsJsonAsync($"/api/forms/{fai}", new { title = "Test FAI Form", kind = "general", category = (string?)null, description = (string?)null, isRetired = false })).StatusCode);

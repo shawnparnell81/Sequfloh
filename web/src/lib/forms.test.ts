@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byCategory, filledAtFolder, filledFolderParts, reorder, type FormRow } from "./forms";
+import { assignmentFolder, assignable, byCategory, filledAtFolder, filledFolderParts, folderFormCount, formsInFolder, lineAssignmentsInFolder, reorder, type FormRow, type LineAssignments } from "./forms";
 
 const row = (title: string, category: string | null) => ({ id: title, title, category } as FormRow);
 
@@ -53,5 +53,36 @@ describe("filled form folders", () => {
     const csa = filledAtFolder(rows, "validation", ["Test CSA Validation"]);
     expect(csa.folders).toEqual([{ name: "Batch A", count: 1 }]);
     expect(csa.forms.map((r) => r.id)).toEqual(["1"]);
+  });
+});
+
+describe("product-line assignment folders", () => {
+  const line = (lineName: string, forms: { id: string; title: string; kind: string }[]): LineAssignments => ({
+    lineId: lineName, lineName, isHidden: false,
+    forms: forms.map((f) => ({ ...f, isRetired: false, assignedByName: null, assignedAt: "" })),
+  });
+
+  it("keeps FAI with Validation and keeps product line names exactly as they are", () => {
+    expect(assignable("validation")).toBe(true);
+    expect(assignable("fai")).toBe(true);
+    expect(assignable("development")).toBe(true);
+    expect(assignable("general")).toBe(false);
+    expect(assignmentFolder("validation")?.label).toBe("Validation");
+    expect(assignmentFolder("development")?.label).toBe("Development");
+    expect(assignmentFolder("fai")).toBeNull();
+    const lines = [
+      line("Test CSA Validation", [{ id: "1", title: "Test Val", kind: "validation" }, { id: "2", title: "Test FAI", kind: "fai" }, { id: "3", title: "Test Dev", kind: "development" }]),
+      line("Test Shock Development", [{ id: "4", title: "Test Dev 2", kind: "development" }]),
+    ];
+    const val = lineAssignmentsInFolder(lines, "validation");
+    expect(val.map((l) => l.lineName)).toEqual(["Test CSA Validation", "Test Shock Development"]);
+    expect(val[0].forms.map((f) => f.kind)).toEqual(["validation", "fai"]);
+    expect(val[1].forms).toEqual([]);
+    expect(folderFormCount(lines, "validation")).toBe(2);
+    const dev = lineAssignmentsInFolder(lines, "development");
+    expect(dev[0].forms.map((f) => f.title)).toEqual(["Test Dev"]);
+    expect(dev[1].forms.map((f) => f.title)).toEqual(["Test Dev 2"]);
+    expect(folderFormCount(lines, "development")).toBe(2);
+    expect(formsInFolder([{ kind: "general" }, { kind: "development" }, { kind: "fai" }], "development").map((f) => f.kind)).toEqual(["development"]);
   });
 });

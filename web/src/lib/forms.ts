@@ -16,8 +16,23 @@ export type LineAssignments = { lineId: string; lineName: string; isHidden: bool
 
 export const FORM_KINDS: [string, string][] = [["general", "General"], ["validation", "Validation"], ["fai", "FAI"], ["development", "Development"], ["salt-spray", "Salt Spray Test Reports"], ["supplier", "Supplier Comparisons"]];
 export const kindLabel = (k: string) => FORM_KINDS.find(([v]) => v === k)?.[1] ?? k;
-export const assignable = (k: string) => k === "validation" || k === "fai";
+export const assignable = (k: string) => k === "validation" || k === "fai" || k === "development";
 export const filledTone = (s: string) => (s === "Signed off" ? "ok" : s === "Submitted" ? "warn" : "draft");
+
+/** Product-line assignment folders. FAI forms sit with Validation, the way they always have. */
+export const ASSIGNMENT_FOLDERS = [
+  { id: "validation", label: "Validation", kinds: ["validation", "fai"] as const },
+  { id: "development", label: "Development", kinds: ["development"] as const },
+] as const;
+export type AssignmentFolderId = (typeof ASSIGNMENT_FOLDERS)[number]["id"];
+export const assignmentFolder = (id: string | undefined) => ASSIGNMENT_FOLDERS.find((f) => f.id === id) ?? null;
+export const assignableIn = (folderId: string, kind: string) => ((assignmentFolder(folderId)?.kinds as readonly string[] | undefined) ?? []).includes(kind);
+export const formsInFolder = <T extends { kind: string }>(forms: T[], folderId: string) => forms.filter((f) => assignableIn(folderId, f.kind));
+export function lineAssignmentsInFolder(lines: LineAssignments[], folderId: string): LineAssignments[] {
+  return lines.map((l) => ({ ...l, forms: formsInFolder(l.forms, folderId) }));
+}
+export const folderFormCount = (lines: LineAssignments[], folderId: string) =>
+  lineAssignmentsInFolder(lines, folderId).reduce((n, l) => n + l.forms.length, 0);
 
 /** Groups blanks by the company's own category; uncategorized ones go last under "Other forms". */
 export function byCategory(rows: FormRow[]): [string, FormRow[]][] {

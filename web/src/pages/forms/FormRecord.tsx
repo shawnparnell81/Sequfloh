@@ -66,9 +66,9 @@ export function FormRecord() {
           <dl className="props">
             <dt>Category</dt><dd>{t.category ?? "—"}</dd>
             <dt>Description</dt><dd>{d.description ?? "—"}</dd>
-            <dt>Product lines</dt><dd>{!assignable(t.kind) ? <span className="muted">General forms aren't assigned to product lines.</span>
+            <dt>Product lines</dt><dd>{!assignable(t.kind) ? <span className="muted">This kind of form isn't assigned to product lines.</span>
               : d.assignedLines.length ? d.assignedLines.map((l) => <span key={l.id} className="line-chip" title={`Assigned by ${l.assignedByName ?? "—"} · ${fmtDate(l.assignedAt)}`}>{l.name}</span>)
-                : <span className="muted">Not assigned. <Link to="/forms/assign">Assign it to product lines</Link></span>}</dd>
+                : <span className="muted">Not assigned. <Link to={`/forms/assign/${t.kind === "development" ? "development" : "validation"}`}>Assign it to product lines</Link></span>}</dd>
             <dt>Last change</dt><dd>{fmtDate(t.updatedAt)}{t.updatedByName && ` · ${t.updatedByName}`}</dd>
           </dl>
         )}

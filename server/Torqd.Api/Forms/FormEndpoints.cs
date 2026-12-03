@@ -296,7 +296,7 @@ public static class FormEndpoints
             var t = await db.FormTemplates.AsNoTracking().FirstOrDefaultAsync(x => x.Id == req.TemplateId);
             var l = await db.ProductLines.AsNoTracking().FirstOrDefaultAsync(x => x.Id == req.ProductLineId);
             if (t is null || l is null) return Results.NotFound();
-            if (!FormKind.Assignable(t.Kind)) return Validate.Problem("Only validation and FAI forms are assigned to product lines.");
+            if (!FormKind.Assignable(t.Kind)) return Validate.Problem("Only validation, FAI and development forms are assigned to product lines.");
             if (t.IsRetired) return Validate.Problem("This blank is retired.", 409);
             if (await db.FormAssignments.AnyAsync(a => a.ProductLineId == l.Id && a.TemplateId == t.Id)) return Results.Ok(new { lineId = l.Id, templateId = t.Id });
             db.FormAssignments.Add(new FormAssignment { ProductLineId = l.Id, TemplateId = t.Id, AssignedByName = (await current.GetAsync())?.DisplayName });

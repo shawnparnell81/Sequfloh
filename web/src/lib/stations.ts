@@ -22,7 +22,7 @@ export const adminPages = [
   { path: "/admin/customers", label: "Customers", perms: ["lines.manage"] },
   { path: "/admin/brands", label: "Brands", perms: ["lines.manage"] },
   { path: "/admin/wo-types", label: "Work order types", perms: ["wo.types"] },
-  { path: "/forms/assign", label: "Form assignments", perms: ["forms.assign"] },
+  { path: "/forms/assign", label: "Product-line assignments", perms: ["forms.assign"] },
   { path: "/admin/sign-in", label: "Sign-in", perms: ["admin.signin"] },
   { path: "/admin/documents", label: "Document settings", perms: ["settings.manage"] },
   { path: "/admin/imports", label: "Imports", perms: ["settings.manage"] },
@@ -43,7 +43,9 @@ export function titleFor(path: string): string {
     return sub[path.split("/")[2]] ?? "Engineering";
   }
   if (path === "/forms/filled") return "Filled forms";
-  if (path === "/forms/assign") return "Form assignments";
+  if (path === "/forms/assign") return "Product-line assignments";
+  if (path === "/forms/assign/validation") return "Validation assignments";
+  if (path === "/forms/assign/development") return "Development assignments";
   if (path.startsWith("/forms/filled/")) return "Filled form";
   if (path === "/forms/built") return "Built forms";
   if (path === "/forms/built/library") return "Template library";

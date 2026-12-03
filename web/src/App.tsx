@@ -134,6 +134,7 @@ export function App() {
           {can("forms.view") && <Route path="/forms/filled" element={<FilledForms />} />}
           {can("forms.view") && <Route path="/forms/filled/:id" element={<FilledRecord />} />}
           {(can("forms.view") || can("forms.assign")) && <Route path="/forms/assign" element={<Assignments />} />}
+          {(can("forms.view") || can("forms.assign")) && <Route path="/forms/assign/:folder" element={<Assignments />} />}
           {can("forms.view") && <Route path="/forms/built" element={<BuiltForms />} />}
           {can("forms.manage") && <Route path="/forms/built/library" element={<BuiltLibrary />} />}
           {can("forms.view") && <Route path="/forms/built/:id" element={<BuiltDesign />} />}

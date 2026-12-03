@@ -1,19 +1,19 @@
 namespace Torqd.Api.Domain;
 
-/// <summary>What a blank form is for. Validation and FAI forms can be assigned to product lines, by a person only.</summary>
+/// <summary>What a blank form is for. Validation, FAI and Development forms can be assigned to product lines, by a person only.</summary>
 public static class FormKind
 {
     public const string General = "general";
     public const string Validation = "validation";
     public const string Fai = "fai";
-    /// <summary>Development documents. Like General, not assigned to product lines or work orders.</summary>
+    /// <summary>Development documents. Can be assigned to product lines, by a person only, the same way Validation forms are.</summary>
     public const string Development = "development";
     /// <summary>Salt spray test reports. Like General, not assigned to product lines or work orders.</summary>
     public const string SaltSpray = "salt-spray";
     /// <summary>Supplier comparisons. Like General, not assigned to product lines or work orders.</summary>
     public const string Supplier = "supplier";
     public static readonly string[] All = [General, Validation, Fai, Development, SaltSpray, Supplier];
-    public static bool Assignable(string k) => k is Validation or Fai;
+    public static bool Assignable(string k) => k is Validation or Fai or Development;
 }
 
 public static class FileScope
@@ -49,7 +49,7 @@ public class FormTemplate
     public string? UpdatedByName { get; set; }
 }
 
-/// <summary>A validation or FAI form a person assigned to a product line. Nothing assigns forms on its own.</summary>
+/// <summary>A validation, FAI or development form a person assigned to a product line. Nothing assigns forms on its own.</summary>
 public class FormAssignment
 {
     public Guid ProductLineId { get; set; }
