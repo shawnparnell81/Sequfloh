@@ -337,7 +337,7 @@ public static class ChargebackEndpoints
 
     // ---------- Read-out (screen, print and Excel use the same data) ----------
 
-    public record OrderInfo(Guid Id, string Number, string Title, string Status, string TypeName, string? LineName, string? PartNumber, int? Quantity, bool Excluded, decimal Hours, decimal PeopleHours, decimal CrewHours, int People, string? ClosedByName);
+    public record OrderInfo(Guid Id, string Number, string Title, string Status, string TypeName, string? LineName, string? PartNumber, int? Quantity, bool Excluded, decimal Hours, decimal PeopleHours, decimal CrewHours, int People, string? ClosedByName, string? Findings = null);
 
     public class Built
     {
@@ -367,7 +367,7 @@ public static class ChargebackEndpoints
             var w = wos[l.WorkOrderId];
             var rr = Rollup.Compute(live.Rollup.Counted.Where(t => t.WorkOrderId == w.Id), live.Rollup.Sessions.Where(c => c.WorkOrderId == w.Id));
             return new OrderInfo(w.Id, w.Number, w.Title, w.Status, types[w.TypeId], w.ProductLineId is { } pl && lines.TryGetValue(pl, out var ln) ? ln : null, w.PartNumber, w.Quantity, l.Excluded,
-                l.Excluded ? 0 : rr.TotalHours, l.Excluded ? 0 : rr.PeopleHours, l.Excluded ? 0 : rr.CrewHours, l.Excluded ? 0 : rr.Personnel, w.ClosedByName);
+                l.Excluded ? 0 : rr.TotalHours, l.Excluded ? 0 : rr.PeopleHours, l.Excluded ? 0 : rr.CrewHours, l.Excluded ? 0 : rr.Personnel, w.ClosedByName, w.Findings);
         }).ToList();
         var allIds = live.Rollup.Counted.Select(t => t.WorkOrderId).Concat(live.Rollup.Sessions.Select(s => s.WorkOrderId)).Where(x => x != null).Select(x => x!.Value).Distinct().ToList();
         var numbers = await db.WorkOrders.AsNoTracking().Where(w => allIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Number);
@@ -415,6 +415,10 @@ public static class ChargebackEndpoints
         };
     }
 
+    /// <summary>The job's total quantity: the linked orders' own quantities added up. Blank when none of them has one.</summary>
+    public static int? JobQuantity(Built d) { var q = d.Orders.Where(o => !o.Excluded && o.Quantity is not null).Select(o => o.Quantity!.Value).ToList(); return q.Count == 0 ? null : q.Sum(); }
+    static string? BadRate(ChargebackReport r) => r.QuantityInspected is > 0 && r.QuantityBad is { } bad ? (bad * 100m / r.QuantityInspected.Value).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%" : null;
+
     private static readonly Dictionary<string, string> Labels = new()
     {
         ["details"] = "Chargeback details", ["job"] = "Job", ["part"] = "Part details", ["task"] = "Task description", ["result"] = "Result and quantities",
@@ -457,19 +461,20 @@ public static class ChargebackEndpoints
             switch (key)
             {
                 case "details": Head(key); Kv("Report", $"Chargeback {r.Seq}"); Kv("Covers", scope); Kv("Supplier", r.Supplier); Kv("Supplier reference", r.SupplierReference); Kv("Created by", r.CreatedByName); Kv("Created (UTC)", r.CreatedAt); break;
-                case "job": Head(key); Kv("Work order number", r.WorkOrderNumber ?? d.Orders.FirstOrDefault(o => !o.Excluded)?.Number); break;
+                case "job": Head(key); Kv("Work order number", r.WorkOrderNumber ?? d.Orders.FirstOrDefault(o => !o.Excluded)?.Number); Kv("Job quantity", JobQuantity(d)); break;
                 case "part": Head(key); Kv("Part number", r.PartNumber); Kv("Description", r.PartDescription); break;
                 case "task": Head(key); Kv("Task", r.TaskDescription); break;
-                case "result": Head(key); Kv("Result", r.Result); Kv("Quantity inspected", r.QuantityInspected); Kv("Quantity bad", r.QuantityBad); break;
+                case "result": Head(key); Kv("Result", r.Result); Kv("Quantity inspected", r.QuantityInspected); Kv("Quantity bad", r.QuantityBad); Kv("Quantity good", r.QuantityInspected is { } qi && r.QuantityBad is { } qb ? qi - qb : null); Kv("Bad rate", BadRate(r)); break;
                 case "hours": Head(key); Kv("Total personnel", r.Personnel); Kv("Total man hours", r.TotalHours); Kv("Crew and day-worker hours", r.CrewHours); Kv("Registered people hours", r.PeopleHours); Kv("Date from (UTC)", r.DateFrom); Kv("Date to (UTC)", r.DateTo); break;
-                case "linked": Head(key); Rows(["Number", "Type", "Description", "Status", "Hours", "Included"], d.Orders.Select(o => new object?[] { o.Number, o.TypeName, o.Title, o.Status, o.Hours, o.Excluded ? "Left out" : "Yes" })); break;
-                case "parts": Head(key); Rows(["Part number", "Description", "Quantity", "Unit cost", "Line cost"], d.Parts.Select(p => new object?[] { p.PartNumber, p.Description, p.Quantity, p.UnitCost, p.UnitCost is { } u ? Math.Round(p.Quantity * u, 2) : null })); break;
-                case "findings": Head(key); Kv("Discovery method", r.DiscoveryMethod); Kv("Supplier part number", r.SupplierPartNumber); Kv("Lot or date codes", r.LotCodes); break;
+                case "linked": Head(key); Rows(["Number", "Type", "Description", "Status", "Hours", "Included"], d.Orders.Select(o => new object?[] { o.Number, o.TypeName, o.Title, o.Status, o.Hours, o.Excluded ? "Left out" : "Yes" }).Append(["Total", $"{d.Orders.Count(o => !o.Excluded)} work orders", "", "", d.Orders.Where(o => !o.Excluded).Sum(o => o.Hours), ""])); break;
+                case "parts": Head(key); Rows(["Part number", "Description", "Quantity", "Unit cost", "Line cost"], d.Parts.Select(p => new object?[] { p.PartNumber, p.Description, p.Quantity, p.UnitCost, p.UnitCost is { } u ? Math.Round(p.Quantity * u, 2) : null }).Append(["Total", "", d.Parts.Sum(p => p.Quantity), null, null])); break;
+                case "findings": Head(key); Kv("Discovery method", r.DiscoveryMethod); Kv("Supplier part number", r.SupplierPartNumber); Kv("Lot or date codes", r.LotCodes); foreach (var o in d.Orders.Where(o => !o.Excluded && !string.IsNullOrWhiteSpace(o.Findings))) Kv($"Found on {o.Number}", o.Findings); break;
                 case "rootcause": Head(key); Kv("Root cause", r.RootCause); break;
                 case "corrective": Head(key); Kv("Corrective action", r.CorrectiveAction); break;
-                case "workers": Head(key); Rows(["Person", "Entries", "Hours", "First (UTC)", "Last (UTC)"], d.Live.Rollup.People.Select(p => new object?[] { p.UserName, p.Entries, p.Hours, p.First, p.Last })); break;
+                case "workers": Head(key); Rows(["Person", "Entries", "Hours", "First (UTC)", "Last (UTC)"], d.Live.Rollup.People.Select(p => new object?[] { p.UserName, p.Entries, p.Hours, p.First, p.Last }).Append(["Total", d.Live.Rollup.People.Sum(p => p.Entries), d.Live.Rollup.People.Sum(p => p.Hours), null, null])); break;
                 case "crew": Head(key); Rows(["On", "Started (UTC)", "Stopped (UTC)", "Paused minutes", "Crew size", "Lead", "Labor hours"], d.Live.Rollup.Sessions.Select(s => new object?[] { On(s.WorkOrderId), s.StartedAt, s.EndedAt, s.PausedMinutes, s.CrewSize, s.Lead, Math.Round(Rollup.CrewHours(s), 2) })); break;
-                case "bytech": Head(key); Rows(["Person", "On", "Hours"], d.Live.Rollup.ByPersonAndOrder.Select(x => new object?[] { x.UserName, On(x.WorkOrderId), x.Hours })); break;
+                case "bytech": Head(key); Rows(["Technician", "On", "Hours"], d.Live.Rollup.ByPersonAndOrder.GroupBy(x => x.UserName).Select(g2 => new object?[] { g2.Key, string.Join(", ", g2.Select(x => On(x.WorkOrderId)).Distinct()), g2.Sum(x => x.Hours) })
+                    .Append(["Job total", "", d.Live.Rollup.ByPersonAndOrder.Sum(x => x.Hours)])); break;
                 case "notes": Head(key); Kv("Notes", r.Notes); break;
                 case "summary": Head(key); Kv("Hourly rate", r.HourlyRate); Kv("Total hours", r.TotalHours); Kv("Labor cost", r.LaborCost); Kv("Parts cost", r.PartsCost); Kv("Other cost", r.OtherCost);
                     foreach (var c in d.Costs) Kv($"  {c.Description}", c.Amount);

@@ -23,7 +23,7 @@ export type CbScope = "wo" | "wos" | "project" | "period";
 export type CbLink = { workOrderId: string; excluded: boolean };
 export type CbPart = { partNumber: string; description: string | null; quantity: number; unitCost: number | null; lineCost?: number | null };
 export type CbCost = { description: string; amount: number };
-export type CbOrder = { id: string; number: string; title: string; status: string; typeName: string; lineName: string | null; partNumber: string | null; quantity: number | null; excluded: boolean; hours: number; peopleHours: number; crewHours: number; people: number; closedByName: string | null };
+export type CbOrder = { id: string; number: string; title: string; status: string; typeName: string; lineName: string | null; partNumber: string | null; quantity: number | null; excluded: boolean; hours: number; peopleHours: number; crewHours: number; people: number; closedByName: string | null; findings?: string | null };
 export type Chargeback = {
   id: string; seq: number; title: string; scope: CbScope; projectId: string | null; projectName: string | null; includeProjectTime: boolean;
   periodStart: string | null; periodEnd: string | null; periodLabel: string | null; filterTypeId: string | null; filterLineId: string | null; typeName: string | null; lineName: string | null;
