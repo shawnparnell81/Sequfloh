@@ -117,7 +117,7 @@ public static class FilledImport
     }
 
     /// <summary>The blank the copies hang from, since the files don't say which blank they came from. Retired, so it can't be filled and stays out of the Blank Forms list.</summary>
-    static async Task<Guid> PlaceholderAsync(IServiceProvider sp, string kind, string label, Actor actor)
+    internal static async Task<Guid> PlaceholderAsync(IServiceProvider sp, string kind, string label, Actor actor, string? description = null)
     {
         var db = sp.GetRequiredService<TorqdDb>();
         var title = $"Imported – {label}";
@@ -126,7 +126,7 @@ public static class FilledImport
         var t = new FormTemplate
         {
             Title = title, TitleKey = key, Kind = kind, Category = label, IsRetired = true,
-            Description = "Holds the filled forms copied from the File Room (ISO Compliance documents / 06_Test_Data_Projects). Not a real blank.",
+            Description = description ?? "Holds the filled forms copied from the File Room (ISO Compliance documents / 06_Test_Data_Projects). Not a real blank.",
             SortOrder = (await db.FormTemplates.MaxAsync(x => (int?)x.SortOrder) ?? 0) + 1, CreatedByName = actor.Name, UpdatedByName = actor.Name,
         };
         var text = $"Placeholder blank for filled forms copied from the File Room (ISO Compliance documents / 06_Test_Data_Projects), section {label}.";

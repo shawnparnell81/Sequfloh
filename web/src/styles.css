@@ -1048,3 +1048,13 @@ label.pick-row.person { cursor: pointer; }
 .prio-editor { margin-top: 20px; max-width: 420px; }
 .prio-editor textarea { width: 100%; }
 .prio-editor .row { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+
+/* Import file / Import folder results */
+.state.warn { color: var(--warn); }
+.stat.t-warn { color: var(--warn); }
+.scroll-box { max-height: 360px; overflow: auto; border: 1px solid var(--line-2); border-radius: var(--radius); }
+
+/* Update banner: a newer build is deployed */
+.update-banner { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--sky); color: var(--sky-ink); border-bottom: 1px solid var(--line-2); font-weight: 600; font-size: 13px; }
+.update-banner .muted { font-weight: 400; }
+.update-banner .spacer { flex: 1; }

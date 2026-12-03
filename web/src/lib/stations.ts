@@ -25,6 +25,7 @@ export const adminPages = [
   { path: "/forms/assign", label: "Form assignments", perms: ["forms.assign"] },
   { path: "/admin/sign-in", label: "Sign-in", perms: ["admin.signin"] },
   { path: "/admin/documents", label: "Document settings", perms: ["settings.manage"] },
+  { path: "/admin/imports", label: "Imports", perms: ["settings.manage"] },
 ];
 
 export function titleFor(path: string): string {

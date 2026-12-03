@@ -7,10 +7,12 @@ import { typeBadge } from "../../lib/files";
 import { PrintButton } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { FormsFrame } from "./FormsFrame";
+import { useImportsOn } from "../../lib/imports";
 
 /** The blank forms library: the company's blanks grouped by its own categories, drag to reorder, add, import and export packages. */
 export function FormsLibrary() {
   const { can } = useAuth();
+  const importsOn = useImportsOn();
   const navigate = useNavigate();
   const manage = can("forms.manage");
   const [rows, setRows] = useState<FormRow[] | null>(null);
@@ -44,7 +46,7 @@ export function FormsLibrary() {
           {FORM_KINDS.map(([k, l]) => <button key={k} className={kind === k ? "on" : ""} onClick={() => setKind(k)}>{l}</button>)}
         </div>
         <label className="inline-check"><input type="checkbox" checked={retired} onChange={(e) => setRetired(e.target.checked)} /> Show retired</label>
-        <span className="spacer" />        {manage && <button className="btn" onClick={() => setImporting(true)}>Import package</button>}
+        <span className="spacer" />        {manage && importsOn && <button className="btn" onClick={() => setImporting(true)}>Import package</button>}
         {manage && <a className="btn" href="/api/forms/export">Export package</a>}<PrintButton />
       </div>
 

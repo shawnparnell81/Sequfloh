@@ -177,12 +177,14 @@ public static class InspectionEndpoints
             return Results.Ok(new { id = wo.Id, number = wo.Number });
         }).RequireAny(Permissions.InspManage);
 
-        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit) =>
+        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit, Files.FileService files) =>
         {
             var r = await db.InspectionRequests.FirstOrDefaultAsync(x => x.Id == id);
             if (r is null) return Results.NotFound();
+            var attached = await db.Files.Where(f => f.Scope == ImportEndpoints.InspectionScope && f.OwnerId == id).ToListAsync();
             db.InspectionRequests.Remove(r);
             await db.SaveChangesAsync();
+            foreach (var f in attached) await files.DeleteFileAsync(f, default);
             await audit.RecordAsync("delete", "inspection", id.ToString(), $"Deleted inspection request {r.Number}");
             return Results.NoContent();
         }).RequireAny(Permissions.InspManage);

@@ -170,7 +170,7 @@ public static class FileEndpoints
             {
                 File.Delete(temp);
             }
-        }).RequireAny(Permissions.FilesUpload);
+        }).RequireAny(Permissions.FilesUpload).ImportsOn();
 
         // ---------- Export a folder (or everything) as a zip ----------
         g.MapGet("/export", async (Guid? folderId, TorqdDb db, IFileStore store, AuditTrail audit, CancellationToken ct) =>

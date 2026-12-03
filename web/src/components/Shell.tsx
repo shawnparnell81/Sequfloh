@@ -7,6 +7,7 @@ import { useTabs } from "../lib/tabsContext";
 import { adminPages, stations } from "../lib/stations";
 import { SearchBar } from "./SearchBar";
 import { AskButton } from "./AskButton";
+import { UpdateBanner } from "./UpdateBanner";
 
 function isOn(path: string, current: string) {
   return path === "/" ? current === "/" : current.startsWith(path);
@@ -69,7 +70,7 @@ export function Shell({ children }: { children: ReactNode }) {
         ))}
       </div>
 
-      <main className="page"><MyDay />{children}</main>
+      <main className="page"><UpdateBanner /><MyDay />{children}</main>
 
       <nav className="dock no-print" aria-label="Stations">
         {stations.filter((s) => ["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => (

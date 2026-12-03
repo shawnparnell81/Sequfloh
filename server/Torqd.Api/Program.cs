@@ -123,6 +123,7 @@ app.MapWorkOrderTypes();
 app.MapWorkOrders();
 app.MapTime();
 app.MapInspections();
+app.MapImports();
 app.MapDayClock();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
 Torqd.Api.Forms.Built.BuiltFormEndpoints.MapBuiltForms(app);

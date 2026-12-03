@@ -270,7 +270,7 @@ export function FullFilled() {
     sub: `${where ? `${where} · ` : ""}${f.fileName} · version ${f.version} · ${f.status}`,
     editorSub: draft ? "saves to this filled copy" : `${f.status.toLowerCase()}, view only`,
     previewUrl: `/api/forms/filled/${f.id}/preview?v=${f.version}`, inlineUrl: `/api/forms/filled/${f.id}/content?inline=true&v=${f.version}`, downloadUrl: `/api/forms/filled/${f.id}/content`,
-    uploadUrl: draft && can("forms.fill") ? `/api/forms/filled/${f.id}/version` : null, uploadTo: "on this filled copy",
+    uploadUrl: draft && can("forms.filled.edit") ? `/api/forms/filled/${f.id}/version` : null, uploadTo: "on this filled copy",
     strip: draft ? <><b>Preview.</b> {PREVIEW_NOTE} — it saves to this filled copy under the same name. The blank is never changed.</>
       : <><b>{f.status}.</b> This copy is locked. Reopen it to change it.</>,
     onSaved: load, filled: { id: f.id, workOrderNumber: f.workOrderNumber },

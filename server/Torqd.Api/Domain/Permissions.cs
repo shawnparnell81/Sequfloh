@@ -50,6 +50,8 @@ public static class Permissions
     public const string FormsManage = "forms.manage";
     public const string FormsAssign = "forms.assign";
     public const string FormsFill = "forms.fill";
+    /// <summary>Edit, replace or save over a filled form in Filled Forms. Everyone else can view and print it. Admin ticks it per role.</summary>
+    public const string FormsFilledEdit = "forms.filled.edit";
     public const string FormsSignOff = "forms.signoff";
     public const string FormsDelete = "forms.delete";
     public const string ProjectsView = "projects.view";
@@ -120,6 +122,7 @@ public static class Permissions
         new(FormsManage, "Forms", "Manage blank forms", "Add blank forms, edit their details, add new versions, reorder, retire and delete them, and import or export form packages."),
         new(FormsAssign, "Forms", "Assign forms to product lines", "Choose which validation and FAI forms belong to each product line."),
         new(FormsFill, "Forms", "Fill forms", "Start filled copies, save them, copy one to reuse, and submit them."),
+        new(FormsFilledEdit, "Forms", "Edit filled forms", "Edit, replace (upload a new copy) or save over a filled form in Filled Forms, and change its reference. Without it, filled forms are view and print only."),
         new(FormsSignOff, "Forms", "Sign off forms", "Sign off submitted forms, and reopen submitted or signed forms."),
         new(FormsDelete, "Forms", "Delete filled forms", "Delete a filled form and its file."),
         new(ProjectsView, "Projects", "See projects", "Open projects with their work orders, time, crew sessions and cost lines, and export them."),

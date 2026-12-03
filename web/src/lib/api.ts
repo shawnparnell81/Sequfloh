@@ -5,15 +5,16 @@ export class ApiError extends Error {
   }
 }
 
-/** The build this page runs (its bundle name). The server tells a page running an older build to reload. */
+/** The build this page runs (its bundle name). When the server reports a newer one, the update banner offers Refresh; nothing reloads on its own. */
 export const BUILD = import.meta.url.match(/index-[^/?#]+\.js/)?.[0] ?? "dev";
+let newer: string | null = null;
+export const NEW_BUILD_EVENT = "torqd-new-build";
+export const newerBuild = () => newer;
 export function checkBuild(res: Response) {
   const live = res.headers.get("X-Torqd-Build");
-  if (!live || BUILD === "dev" || live === BUILD) return;
-  const key = `torqd-reloaded-${live}`;
-  if (sessionStorage.getItem(key)) return;
-  sessionStorage.setItem(key, "1");
-  location.reload();
+  if (!live || BUILD === "dev" || live === BUILD || live === newer) return;
+  newer = live;
+  window.dispatchEvent(new Event(NEW_BUILD_EVENT));
 }
 
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {

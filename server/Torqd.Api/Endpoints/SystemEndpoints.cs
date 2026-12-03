@@ -11,6 +11,8 @@ public static class SystemEndpoints
 {
     public const string TabRestoreKey = "signin.tabRestoreMinutes";
     public const int TabRestoreDefault = 30;
+    /// <summary>Render sets RENDER_GIT_COMMIT on each deploy; otherwise the time this process started.</summary>
+    public static readonly string BuildVersion = Environment.GetEnvironmentVariable("RENDER_GIT_COMMIT") is { Length: > 0 } c ? c : DateTime.UtcNow.Ticks.ToString();
 
     public static async Task<int> TabRestoreMinutesAsync(TorqdDb db) =>
         int.TryParse(await db.Settings.Where(x => x.Key == TabRestoreKey).Select(x => x.Value).FirstOrDefaultAsync(), out var m) ? m : TabRestoreDefault;
@@ -19,6 +21,9 @@ public static class SystemEndpoints
     {
         app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
+        // The build this server runs, for the update banner. Anonymous and never cached.
+        app.MapGet("/api/version", (HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; return Results.Ok(new { version = BuildVersion }); });
+
         app.MapGet("/api/config", async (IOptions<DocumentServerOptions> docs, IOptions<AssistantOptions> ask, TorqdDb db, DocumentApproval approvals) => new
         {
             appName = "TORQ'D",
@@ -26,6 +31,7 @@ public static class SystemEndpoints
             assistant = new { enabled = ask.Value.Enabled, dailyLimit = ask.Value.DailyLimit },
             tabRestoreMinutes = await TabRestoreMinutesAsync(db),
             approvalAreas = await approvals.FlagsAsync(),
+            importsEnabled = await ImportSwitch.OnAsync(db),
         }).RequireAny();
 
         // ---------- Sign-in: how long open tabs are kept for the next sign-in (Admin sets; default 30 minutes) ----------

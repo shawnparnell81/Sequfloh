@@ -187,7 +187,7 @@ public static class FormEndpoints
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "filled-form", id.ToString(), "Edited a filled form's reference");
             return Results.Ok(new { id });
-        }).RequireAny(Permissions.FormsFill);
+        }).RequireAny(Permissions.FormsFilledEdit);
 
         g.MapPost("/filled/{id:guid}/copy", async (Guid id, FillRequest req, TorqdDb db, FormsService forms, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
@@ -231,7 +231,7 @@ public static class FormEndpoints
             await db.SaveChangesAsync(ct);
             await audit.RecordAsync("edit", "filled-form", id.ToString(), $"Saved version {f.CurrentVersion} of a filled form");
             return Results.Ok(new { id, version = f.CurrentVersion });
-        }).RequireAny(Permissions.FormsFill, Permissions.WoWork);
+        }).RequireAny(Permissions.FormsFilledEdit);
 
         // Save a completed form into the File Explorer, in the folder the person picks, under its exact name. The work order keeps its own copy and link.
         g.MapPost("/filled/{id:guid}/save-to-files", async (Guid id, SaveToFilesRequest req, TorqdDb db, IFileStore store, FileService files, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
@@ -404,7 +404,7 @@ public static class FormEndpoints
             }
             if (confirm && created > 0) await audit.RecordAsync("create", "form", "", $"Imported {created} blank form(s) from a package");
             return Results.Ok(new { confirmed = confirm, created, items = outcomes });
-        }).RequireAny(Permissions.FormsManage);
+        }).RequireAny(Permissions.FormsManage).ImportsOn();
     }
 
     // ---------- helpers ----------

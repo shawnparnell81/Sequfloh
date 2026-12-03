@@ -8,6 +8,7 @@ import { PrintButton, RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { fmtSize, fromDrop, fromInput, isOutsideDrag, kindName, MOVE_TYPE, sendInPieces, typeBadge, type Picked } from "../../lib/files";
 import { UploadResults } from "./UploadResults";
+import { useImportsOn } from "../../lib/imports";
 
 type Move = { kind: "file" | "folder"; id: string; name: string };
 
@@ -16,6 +17,7 @@ export function Explorer() {
   const folderId = id ?? null;
   const navigate = useNavigate();
   const { can } = useAuth();
+  const importsOn = useImportsOn();
   const [data, setData] = useState<Browse | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -184,7 +186,7 @@ export function Explorer() {
 
         <div className="explorer-tools no-print">
           {can("files.upload") && <button className="btn" onClick={() => setNewFolder("")}>+ New folder</button>}
-          {can("files.upload") && <button className="btn" onClick={() => zipInput.current?.click()}>Import zip</button>}
+          {can("files.upload") && importsOn && <button className="btn" onClick={() => zipInput.current?.click()}>Import zip</button>}
           <a className="btn" href={`/api/files/export${folderId ? `?folderId=${folderId}` : ""}`}>Export {folderId ? "folder" : "all"} as zip</a>
           {(archived || !!data?.archivedHere) && (
             <button className={`btn ${archived ? "dark" : "ghost"}`} onClick={() => setArchived(!archived)}>{archived ? "← Back to files" : `Archived here · ${data?.archivedHere}`}</button>

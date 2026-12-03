@@ -7,6 +7,35 @@ import { InspectionForm, type InspectionDetail } from "../../lib/floor";
 import type { WoType } from "../../lib/wo";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
+import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
+
+type Attached = { id: string; name: string; size: number; createdAt: string; createdByName: string | null };
+
+/** Files attached to an inspection request (Sequfloh's request attachments). View for anyone who can see the request; Import file / Import folder for whoever can create requests. */
+function Attachments({ id }: { id: string }) {
+  const { can } = useAuth();
+  const [rows, setRows] = useState<Attached[] | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => api<Attached[]>(`/api/inspections/${id}/files`).then(setRows).catch((e) => setError(e.message)), [id]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <>
+      <div className="section-label">Attachments <span className="count">{rows?.length ?? 0}</span></div>
+      {error && <div className="error">{error}</div>}
+      <div className="wo-files">
+        {rows && rows.length === 0 && <div className="muted">No files attached.</div>}
+        {rows?.map((f) => (
+          <div key={f.id} className="wo-file">
+            <a className="linkish" href={`/api/inspections/${id}/files/${f.id}?inline=true`} target="_blank" rel="noreferrer">{f.name}</a>
+            <small>{f.size < MB ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / MB).toFixed(1)} MB`} · {f.createdByName ?? ""} {fmtDate(f.createdAt)}</small>
+            <a className="mini" href={`/api/inspections/${id}/files/${f.id}`}>Download</a>
+          </div>
+        ))}
+        {(can("inspections.create") || can("inspections.manage")) && <div className="no-print"><ImportButtons accept={ATTACHMENT_TYPES} maxBytes={10 * MB} send={sendFile(`/api/inspections/${id}/files`)} onDone={load} what="file" note="Files are attached to this request under their own names. A file with a name already attached is skipped." /></div>}
+      </div>
+    </>
+  );
+}
 
 const STATUSES = ["Open", "In progress", "Done", "Cancelled"];
 
@@ -65,6 +94,7 @@ export function InspectionRecord() {
           {r.updatedByName && <><dt>Last change</dt><dd>{fmtDate(r.updatedAt)} · {r.updatedByName}</dd></>}
         </dl>
       </article>
+      <Attachments id={r.id} />
       {editing && <InspectionForm start={r} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} />}
       {convert && (
         <Modal title={`Turn ${r.number} into a work order`} onClose={() => setConvert(null)}

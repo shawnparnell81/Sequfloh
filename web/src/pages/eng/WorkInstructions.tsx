@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { NewInspectionButton } from "../../lib/floor";
 import { Link, useNavigate } from "react-router-dom";
 import { api, upload } from "../../lib/api";
+import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
 import { useAuth } from "../../lib/auth";
 import type { Line, WiRow } from "../../lib/eng";
 import { statusTone } from "../../lib/eng";
@@ -26,7 +27,7 @@ export function WorkInstructions() {
   useEffect(() => { api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, []);
 
   return (
-    <EngFrame title="Work Instructions" actions={<><NewInspectionButton />{can("wi.edit") && <button className="btn primary" onClick={() => setAdding(true)}>+ New work instruction</button>}</>}>
+    <EngFrame title="Work Instructions" actions={<><NewInspectionButton />{can("wi.edit") && <ImportButtons accept={ATTACHMENT_TYPES} maxBytes={10 * MB} send={sendFile("/api/eng/wi/import")} onDone={load} what="file" note="Each file becomes its own Draft work instruction. Its number and title are the file name without the extension; the revision is left blank for you to type. A file whose name matches an existing number is skipped." />}{can("wi.edit") && <button className="btn primary" onClick={() => setAdding(true)}>+ New work instruction</button>}</>}>
       {error && <div className="error">{error}</div>}
       <div className="pm-tools no-print">
         <input type="search" className="pm-search" placeholder="Search number or title" value={q} onChange={(e) => setQ(e.target.value)} />

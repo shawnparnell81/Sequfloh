@@ -57,7 +57,7 @@ public static class OnlyOfficeEndpoints
             else if (f.Scope == FileScope.Filled)
             {
                 if (!await current.HasAsync(Permissions.FormsView)) return Validate.Problem("You don't have access to this file.", 403);
-                canEdit = free && draft && await current.HasAsync(Permissions.FormsFill);
+                canEdit = free && draft && await current.HasAsync(Permissions.FormsFilledEdit);
             }
             else
             {

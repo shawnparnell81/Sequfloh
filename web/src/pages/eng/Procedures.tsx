@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, type FileRec, type VersionRec } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
 import { editable, fmtSize, kindName, typeBadge } from "../../lib/files";
 import { PrintButton } from "../../components/RecordBar";
 import { EditApproval } from "../../components/EditApproval";
@@ -14,6 +15,7 @@ type Detail = { file: FileRec; versions: VersionRec[] };
 
 export function Procedures() {
   const navigate = useNavigate();
+  const { can } = useAuth();
   const [data, setData] = useState<List | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => api<List>("/api/eng/docs/procedures").then(setData).catch((e) => setError(e.message)), []);
@@ -21,7 +23,7 @@ export function Procedures() {
   return (
     <EngFrame title="Procedures" kicker={data?.files ? `${data.files.length} file${data.files.length === 1 ? "" : "s"}` : undefined}>
       {error && <div className="error">{error}</div>}
-      <div className="pm-tools no-print"><span className="spacer" /><PrintButton /></div>
+      <div className="pm-tools no-print"><span className="spacer" />{data?.folder && can("files.upload") && <ImportButtons accept={ATTACHMENT_TYPES} maxBytes={10 * MB} send={sendFile("/api/eng/docs/procedures/import")} onDone={load} what="file" note={`Files go straight into the Procedures folder (${data.path ?? data.folder.name}) under their own names. A whole folder is imported file by file into that same folder; a file with a name already there is skipped.`} />}<PrintButton /></div>
       {data && !data.folder && <div className="drop-empty"><b>No Procedures folder chosen</b><span>An Admin can point this tab at a File Room folder in Admin · Document settings.</span></div>}
       {data?.folder && data.files.length === 0 && <div className="drop-empty"><b>No files in {data.folder.name}</b></div>}
       {data && data.files.length > 0 && (

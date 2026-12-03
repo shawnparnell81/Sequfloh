@@ -119,7 +119,7 @@ public static class DrawingEndpoints
             }
             if (added > 0) await audit.RecordAsync("create", "drawing", "many", folderName is null ? $"Imported {added} drawings" : $"Imported {added} drawings into folder {folderName}");
             return Results.Ok(new { added, results });
-        }).RequireAny(Permissions.DrawingsAdd);
+        }).RequireAny(Permissions.DrawingsAdd).ImportsOn();
 
         g.MapPut("/{id:guid}", async (Guid id, DrawingSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {

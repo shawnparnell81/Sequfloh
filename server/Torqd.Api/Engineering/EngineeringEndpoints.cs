@@ -601,7 +601,7 @@ public static class EngineeringEndpoints
                 headers = firstHeaders, missing = firstMissing, unused = firstUnused, allTabs, tabs,
                 newLines = linesToAdd.Select(l => l.Name), rows,
             });
-        }).RequireAny(Permissions.PartsEdit);
+        }).RequireAny(Permissions.PartsEdit).ImportsOn();
 
         g.MapGet("/parts/export", async (Guid lineId, string? format, TorqdDb db) =>
         {

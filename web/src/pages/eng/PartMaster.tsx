@@ -11,6 +11,7 @@ import { EngFrame } from "./EngFrame";
 import { LinkByNumber, PickDrawing } from "./LinkDialogs";
 import { PartsImport } from "./PartsImport";
 import { AssemblyImport } from "./AssemblyImport";
+import { useImportsOn } from "../../lib/imports";
 
 type Draft = { partNumber: string; description: string; drawingNumber: string; customer: string; upc: string };
 const blank: Draft = { partNumber: "", description: "", drawingNumber: "", customer: "", upc: "" };
@@ -18,6 +19,7 @@ const FILTERS = [["all", "All"], ["noDrawing", "No drawing"], ["linked", "Linked
 
 export function PartMaster() {
   const { can } = useAuth();
+  const importsOn = useImportsOn();
   const navigate = useNavigate();
   const [lines, setLines] = useState<Line[] | null>(null);
   const [lineId, setLineId] = useState<string>(() => localStorage.getItem("torqd.pm.line") ?? "");
@@ -109,7 +111,7 @@ export function PartMaster() {
       {lines && lines.length === 0 && (
         <div className="phase-note"><span className="phase-stamp">Start here</span>
           <p>No product lines yet. {can("lines.manage") ? <Link to="/engineering/lines">Add a product line</Link> : "Ask an Admin to add product lines."} and then add or import parts into it.</p>
-          {can("parts.edit") && <p><button className="btn primary" onClick={() => fileInput.current?.click()}>Import a Part Master workbook</button> <small className="muted">Each tab goes into the product line with the same name{can("lines.manage") ? "; missing lines are added after you check the preview" : ""}.</small>
+          {can("parts.edit") && importsOn && <p><button className="btn primary" onClick={() => fileInput.current?.click()}>Import a Part Master workbook</button> <small className="muted">Each tab goes into the product line with the same name{can("lines.manage") ? "; missing lines are added after you check the preview" : ""}.</small>
             <input ref={fileInput} type="file" accept=".xlsx,.xlsm" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setImportFile(f); e.target.value = ""; }} /></p>}</div>
       )}
       {lines && lines.length > 0 && (
@@ -156,8 +158,8 @@ export function PartMaster() {
             </div>
             <div className="pm-tools no-print">
               {can("parts.edit") && <button className="btn" onClick={() => startEdit(null)} disabled={editId !== null}>+ Add part</button>}
-              {can("parts.edit") && <button className="btn" onClick={() => fileInput.current?.click()}>Import parts</button>}
-              {can("parts.edit") && line && <button className="btn" onClick={() => asmInput.current?.click()}>Import assembly components</button>}
+              {can("parts.edit") && importsOn && <button className="btn" onClick={() => fileInput.current?.click()}>Import parts</button>}
+              {can("parts.edit") && importsOn && line && <button className="btn" onClick={() => asmInput.current?.click()}>Import assembly components</button>}
               {can("parts.link") && <button className={`btn${tray ? " dark" : ""}`} onClick={() => setTray(!tray)}>{tray ? "Close drawing tray" : "Drag drawings onto parts"}</button>}
               <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}`}>Export CSV</a>
               <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}&format=xlsx`}>Export Excel</a>

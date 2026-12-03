@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
-import { filledAtFolder, kindLabel, type FilledRow } from "../../lib/forms";
+import { FILLED_KIND_FOLDERS, TEST_DATA_ROOT, filledAtFolder, kindLabel, type FilledRow } from "../../lib/forms";
+import { useAuth } from "../../lib/auth";
+import { COMPLETED_FORM_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
 import { PrintButton } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { FormsFrame } from "./FormsFrame";
@@ -13,6 +15,7 @@ const SECTIONS: [string, string][] = [["", "All"], ["validation", "Validation"],
 
 export function FilledForms() {
   const navigate = useNavigate();
+  const { can } = useAuth();
   const [rows, setRows] = useState<FilledRow[] | null>(null);
   const [kind, setKind] = useState("");
   const [folder, setFolder] = useState<string[]>([]);
@@ -32,7 +35,9 @@ export function FilledForms() {
       <div className="pm-tools no-print">
         <input type="search" className="pm-search" placeholder="Search reference, form or work order" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="chips-filter">{SECTIONS.map(([k, l]) => <button key={k} className={kind === k ? "on" : ""} onClick={() => { setKind(k); setFolder([]); }}>{l}</button>)}</div>
-        <span className="spacer" /><PrintButton />
+        <span className="spacer" />{kind && can("forms.fill") && <ImportButtons accept={COMPLETED_FORM_TYPES} maxBytes={20 * MB} what="completed form" onDone={load}
+          note={`Saved straight into ${kindName} as completed forms. A whole folder keeps its folders here, the same as Test Data Projects.`}
+          send={(file, path) => { const dirs = path.split("/").slice(0, -1); return sendFile("/api/forms/filled/import", { kind, folder: dirs.length ? [TEST_DATA_ROOT, FILLED_KIND_FOLDERS[kind], ...folder, ...dirs].join(" / ") : folder.length ? [TEST_DATA_ROOT, FILLED_KIND_FOLDERS[kind], ...folder].join(" / ") : "" })(file); }} />}<PrintButton />
       </div>
       {!searching && rows && rows.length > 0 && (
         <nav className="crumbs" aria-label="Folder path">

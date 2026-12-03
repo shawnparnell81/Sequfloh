@@ -45,7 +45,7 @@ export function FilledRecord() {
             <h1 className="record-title">{f.reference ?? f.templateTitle}</h1>
             <div className="record-sub"><Link to={`/forms/${f.templateId}`}>{f.templateTitle}</Link> · <span className="mono">{f.fileName}</span> · version {f.version}</div>
           </div>
-          <RecordBar editing={editing} canEdit={can("forms.fill")} canDelete={can("forms.delete")} recordName={`this filled ${f.templateTitle}`}
+          <RecordBar editing={editing} canEdit={can("forms.filled.edit")} canDelete={can("forms.delete")} recordName={`this filled ${f.templateTitle}`}
             onEdit={() => { setReference(f.reference ?? ""); setEditing(true); }}
             onSave={async () => { if (await act(() => api(`/api/forms/filled/${f.id}`, { method: "PUT", body: { reference: reference.trim() || null } }))) setEditing(false); }}
             onCancel={() => (editing ? setEditing(false) : navigate("/forms/filled"))}
@@ -61,9 +61,9 @@ export function FilledRecord() {
           </dl>
         )}
         <div className="file-actions no-print">
-          <button className="btn primary" onClick={full}>{draft && can("forms.fill") ? "Open and fill full screen ↗" : "Open full screen ↗"}</button>
+          <button className="btn primary" onClick={full}>{draft && can("forms.filled.edit") ? "Open and fill full screen ↗" : "Open full screen ↗"}</button>
           <a className="btn" href={`/api/forms/filled/${f.id}/content`}>Download</a>
-          {draft && can("forms.fill") && <label className="btn">Upload filled copy<input type="file" hidden accept={`.${f.fileName.split(".").pop()}`} onChange={(e) => e.target.files?.[0] && replace(e.target.files[0])} /></label>}
+          {draft && can("forms.filled.edit") && <label className="btn">Upload filled copy<input type="file" hidden accept={`.${f.fileName.split(".").pop()}`} onChange={(e) => e.target.files?.[0] && replace(e.target.files[0])} /></label>}
           {can("forms.fill") && <button className="btn dark" onClick={() => setCopying(true)}>Copy to reuse</button>}
         </div>
         <div className="file-actions save-row no-print"><span className="save-label">Completed copy</span>

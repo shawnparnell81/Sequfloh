@@ -9,9 +9,11 @@ import { PrintButton } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { EngFrame } from "./EngFrame";
 import { LinkByNumber } from "./LinkDialogs";
+import { useImportsOn } from "../../lib/imports";
 
 export function Drawings() {
   const { can } = useAuth();
+  const importsOn = useImportsOn();
   const navigate = useNavigate();
   const [rows, setRows] = useState<DrawingRow[] | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -52,8 +54,8 @@ export function Drawings() {
   return (
     <EngFrame title="Drawings" wide
       actions={<>
-        {can("drawings.add") && <button className="btn primary" onClick={() => filesInput.current?.click()}>Import drawings</button>}
-        {can("drawings.add") && <button className="btn dark" onClick={() => folderInput.current?.click()}>Import folder</button>}
+        {can("drawings.add") && importsOn && <button className="btn primary" onClick={() => filesInput.current?.click()}>Import drawings</button>}
+        {can("drawings.add") && importsOn && <button className="btn dark" onClick={() => folderInput.current?.click()}>Import folder</button>}
       </>}>
       <input ref={filesInput} type="file" multiple hidden onChange={(e) => { const p = fromInput(e.target.files); if (p.length) setPicked(p); e.target.value = ""; }} />
       <input ref={folderInput} type="file" multiple hidden {...{ webkitdirectory: "", directory: "" }} onChange={(e) => { const p = fromInput(e.target.files); if (p.length) setPicked(p); e.target.value = ""; }} />

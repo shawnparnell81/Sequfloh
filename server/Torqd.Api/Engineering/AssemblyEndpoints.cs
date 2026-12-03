@@ -146,6 +146,6 @@ public static class AssemblyEndpoints
                 saved = confirm && changed > 0, changed, same, rowsWithoutPart = noPart, upcFilled, upcDiffers,
                 missing = PartAssemblyFields.All.Where(f => !cols.ContainsKey(f.Name)).Select(f => f.Header), rows,
             });
-        }).RequireAny(Permissions.PartsEdit);
+        }).RequireAny(Permissions.PartsEdit).ImportsOn();
     }
 }
