@@ -139,7 +139,10 @@ fieldset { border: 1px solid var(--line); border-radius: var(--radius-lg); paddi
 legend { font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 0 6px; }
 .section-label { font-family: var(--sans); font-weight: 600; font-size: 16px; color: var(--ink); border-top: 1px solid var(--line); padding-top: 16px; }
 .perm-groups { display: grid; gap: 16px; }
-.perm-group-name { font-family: var(--sans); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 6px; }
+.perm-group-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.perm-group-name { font-family: var(--sans); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.perm-tick-all { display: flex; align-items: center; gap: 6px; margin: 0; font-family: var(--sans); font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-3); cursor: pointer; }
+.perm-tick-all.readonly { cursor: default; }
 .perm { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 6px; color: var(--ink); cursor: pointer; background: var(--surface); }
 .perm.on { border-color: #b9d3dc; box-shadow: inset 3px 0 0 var(--brand); background: var(--brand-tint); }
 .perm.readonly { cursor: default; }

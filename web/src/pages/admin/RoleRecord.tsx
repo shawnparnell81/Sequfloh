@@ -70,6 +70,17 @@ export function RoleRecord() {
   const toggle = (key: string) =>
     setForm((f) => ({ ...f, permissions: f.permissions.includes(key) ? f.permissions.filter((k) => k !== key) : [...f.permissions, key] }));
 
+  const toggleGroup = (group: string, on: boolean) => {
+    const keys = catalog.filter((p) => p.group === group).map((p) => p.key);
+    setForm((f) => {
+      if (on) {
+        const add = keys.filter((k) => !f.permissions.includes(k));
+        return add.length ? { ...f, permissions: [...f.permissions, ...add] } : f;
+      }
+      return { ...f, permissions: f.permissions.filter((k) => !keys.includes(k)) };
+    });
+  };
+
   if (!isNew && !role && !error) return <AdminFrame title="Role"><></></AdminFrame>;
 
   return (
@@ -101,10 +112,24 @@ export function RoleRecord() {
 
         <h3 className="section-label">What this role can do</h3>
         <div className="perm-groups">
-          {groups.map((g) => (
+          {groups.map((g) => {
+            const items = catalog.filter((p) => p.group === g);
+            const keys = items.map((p) => p.key);
+            const onCount = keys.filter((k) => form.permissions.includes(k)).length;
+            const allOn = keys.length > 0 && onCount === keys.length;
+            const someOn = onCount > 0 && !allOn;
+            return (
             <div key={g} className="perm-group">
-              <div className="perm-group-name">{g}</div>
-              {catalog.filter((p) => p.group === g).map((p) => {
+              <div className="perm-group-head">
+                <div className="perm-group-name">{g}</div>
+                <label className={`perm-tick-all ${editing ? "" : "readonly"}`}>
+                  <input type="checkbox" checked={allOn} disabled={!editing}
+                    ref={(el) => { if (el) el.indeterminate = someOn; }}
+                    onChange={() => toggleGroup(g, !allOn)} />
+                  Tick all
+                </label>
+              </div>
+              {items.map((p) => {
                 const on = form.permissions.includes(p.key);
                 return (
                   <label key={p.key} className={`perm ${on ? "on" : ""} ${editing ? "" : "readonly"}`}>
@@ -114,7 +139,8 @@ export function RoleRecord() {
                 );
               })}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </AdminFrame>
