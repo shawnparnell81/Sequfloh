@@ -5,6 +5,7 @@ import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { RecordBar } from "../../components/RecordBar";
 import { AdminFrame, fmtDate } from "./AdminFrame";
+import { CopyRoleDialog } from "./CopyRoleDialog";
 
 type Form = { name: string; description: string; permissions: string[] };
 
@@ -19,6 +20,7 @@ export function RoleRecord() {
   const [form, setForm] = useState<Form>({ name: "", description: "", permissions: [] });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [copying, setCopying] = useState(false);
   useTabTitle(isNew ? "New role" : role?.name);
 
   const toForm = (r: RoleRec): Form => ({ name: r.name, description: r.description ?? "", permissions: r.permissions });
@@ -91,8 +93,11 @@ export function RoleRecord() {
             <div className="record-kind">Role</div>
             <h2 className="record-title">{isNew ? "New role" : role?.name}</h2>
           </div>
-          <RecordBar editing={editing} isNew={isNew} saving={saving} canEdit={can("roles.manage")} canDelete={can("roles.manage")}
-            onEdit={() => setEditing(true)} onSave={save} onCancel={cancel} onDelete={remove} recordName={role?.name ?? "this role"} />
+          <div className="record-actions">
+            {!isNew && can("roles.manage") && <button type="button" className="btn" onClick={() => setCopying(true)}>Copy</button>}
+            <RecordBar editing={editing} isNew={isNew} saving={saving} canEdit={can("roles.manage")} canDelete={can("roles.manage")}
+              onEdit={() => setEditing(true)} onSave={save} onCancel={cancel} onDelete={remove} recordName={role?.name ?? "this role"} />
+          </div>
         </div>
         {error && <div className="error">{error}</div>}
 
@@ -143,6 +148,7 @@ export function RoleRecord() {
           })}
         </div>
       </div>
+      {copying && role && <CopyRoleDialog source={role} onClose={() => setCopying(false)} onCopied={(id) => navigate(`/admin/roles/${id}`)} />}
     </AdminFrame>
   );
 }

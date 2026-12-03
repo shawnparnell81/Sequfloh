@@ -113,6 +113,22 @@ public static class PeopleEndpoints
             return Results.Created($"/api/roles/{role.Id}", new { id = role.Id });
         }).RequireAny(Permissions.RolesManage);
 
+        roles.MapPost("/{id:guid}/copy", async (Guid id, RoleCopyRequest req, TorqdDb db, AuditTrail audit) =>
+        {
+            var source = await db.Roles.AsNoTracking().Include(r => r.Permissions).FirstOrDefaultAsync(r => r.Id == id);
+            if (source is null) return Results.NotFound();
+            var err = Validate.Required(req.Name, "Role name", 80);
+            if (err is not null) return Validate.Problem(err);
+            var name = req.Name.Trim();
+            if (await db.Roles.AnyAsync(r => r.Name == name)) return Validate.Problem("A role with that name already exists.", 409);
+            var role = new Role { Name = name, Description = Clean(req.Description) };
+            role.Permissions = source.Permissions.Select(p => new RolePermission { RoleId = role.Id, Permission = p.Permission }).ToList();
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("create", "role", role.Id.ToString(), $"Copied role {source.Name} as {role.Name}");
+            return Results.Created($"/api/roles/{role.Id}", new { id = role.Id });
+        }).RequireAny(Permissions.RolesManage);
+
         roles.MapPut("/{id:guid}", async (Guid id, RoleSaveRequest req, TorqdDb db, AuditTrail audit) =>
         {
             var role = await db.Roles.Include(r => r.Permissions).FirstOrDefaultAsync(r => r.Id == id);
