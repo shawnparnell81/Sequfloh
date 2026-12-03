@@ -39,7 +39,7 @@ export function AppSettings() {
         {area.fields.map((f) => (
           <div className="setting-row" key={f.key}>
             <div><b>{f.label}</b><small>{f.help}</small></div>
-            {f.kind === "bool" && <label className="check"><input type="checkbox" checked={draft[f.key] === true} onChange={(e) => set(f.key, e.target.checked)} /> {draft[f.key] === true ? "On" : "Off"}</label>}
+            {f.kind === "bool" && <label className="check"><input type="checkbox" checked={draft[f.key] === true} onChange={(e) => set(f.key, e.target.checked)} aria-label={f.label} /></label>}
             {f.kind === "int" && <input type="number" min={f.min} max={f.max} value={Number(draft[f.key] ?? 0)} onChange={(e) => set(f.key, e.target.value === "" ? 0 : Number(e.target.value))} />}
             {f.kind === "text" && <input className="company-name" value={String(draft[f.key] ?? "")} maxLength={f.maxLength} onChange={(e) => set(f.key, e.target.value)} />}
             {f.kind === "time" && <input type="time" value={String(draft[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)} />}

@@ -19,7 +19,7 @@ export function ImportsSettings() {
       {on !== null && <div className="setting-row">
         <div><b>Allow imports</b>
           <small>Shows the Import file and Import folder buttons on Work instructions, Procedures, Filled forms and inspection requests, and the other Import buttons (Part Master, assemblies, Drawings, File Room zip, form packages). Off hides every Import button and refuses imports. Nothing already imported changes. On by default.</small></div>
-        <label className="check"><input type="checkbox" checked={on} onChange={(e) => save(e.target.checked)} /> {on ? "On" : "Off"}</label>
+        <label className="check"><input type="checkbox" checked={on} onChange={(e) => save(e.target.checked)} aria-label="Allow imports" /></label>
         {msg && <span className="save-note">{msg}</span>}
       </div>}
     </AdminFrame>
