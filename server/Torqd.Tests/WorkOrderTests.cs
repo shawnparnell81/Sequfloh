@@ -51,10 +51,10 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
 
         var a = await Create(c, Wo(t, "Test order one", parts: [new { partNumber = "TEST-P1", description = "Test", quantity = 2, notes = (string?)null }]));
         var b = await Create(c, Wo(t, "Test order two"));
-        // Numbered as QualGuard IQ numbers them: prefix-year-part number; these have no part, so prefix-year, then -2.
-        var year = Torqd.Api.Work.WorkOrderEndpoints.NumberBase("TR", null, DateTime.UtcNow);
-        Assert.Equal(year, a.GetProperty("number").GetString());
-        Assert.Equal(year + "-2", b.GetProperty("number").GetString());
+        // Numbered as Sequfloh numbers them: WO-prefix-yy-001 when the order has no part (or the line has no code).
+        var stem = Torqd.Api.Work.WorkOrderEndpoints.NumberStem("TR", null, DateTime.UtcNow);
+        Assert.Equal(stem + "001", a.GetProperty("number").GetString());
+        Assert.Equal(stem + "002", b.GetProperty("number").GetString());
 
         var board = await Json(await c.GetAsync("/api/wo/board"));
         Assert.Equal(2, board.GetProperty("counts").GetProperty("unclaimed").GetInt32());
@@ -66,7 +66,7 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         // A type with orders can't be deleted, only turned off.
         Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/api/wo-types/{t}")).StatusCode);
         // The scanner finds an order by its exact number.
-        var hits = await Json(await c.GetAsync($"/api/search?q={year}-2"));
+        var hits = await Json(await c.GetAsync($"/api/search?q={stem}002"));
         Assert.True(hits[0].GetProperty("exact").GetBoolean());
         Assert.Equal("wo", hits[0].GetProperty("kind").GetString());
     }
@@ -129,11 +129,10 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         // The filled copy is also saved alongside its blank in the Forms library.
         var alongside = await Json(await c.GetAsync($"/api/forms/filled?templateId={blankId}"));
         Assert.Equal(1, alongside.GetArrayLength());
-        var faiNumber = Torqd.Api.Work.WorkOrderEndpoints.NumberBase("TF", "TEST-100", DateTime.UtcNow);
-        Assert.EndsWith("-TEST-100", faiNumber);
-        Assert.Equal(faiNumber, alongside[0].GetProperty("workOrderNumber").GetString());
-        // a second order of the same type for the same part that year gets -2
-        Assert.Equal(faiNumber + "-2", (await Json(await c.PostAsync($"/api/wo/{w1}/duplicate", null))).GetProperty("number").GetString());
+        var faiStem = Torqd.Api.Work.WorkOrderEndpoints.NumberStem("TF", null, DateTime.UtcNow);
+        Assert.Equal(faiStem + "001", alongside[0].GetProperty("workOrderNumber").GetString());
+        // w2 already used 002 (same type, no line code); a duplicate of w1 takes the next number
+        Assert.Equal(faiStem + "003", (await Json(await c.PostAsync($"/api/wo/{w1}/duplicate", null))).GetProperty("number").GetString());
         Assert.Equal("Test Blank Form.csv", (await Json(await c.GetAsync($"/api/wo-files/{copyId}"))).GetProperty("file").GetProperty("name").GetString());
 
         // Order files live on the order, not in the File Explorer.
@@ -247,14 +246,15 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         d = await Json(await c.GetAsync($"/api/eng/parts/{part}"));
         Assert.Equal(new[] { "orNumber" }, d.GetProperty("numbers").EnumerateArray().Select(n => n.GetProperty("key").GetString()!).ToArray());
 
-        // (b) found by its OR #: the picker says so, the order carries the OR #, the number is built from the Part Master number
+        // (b) found by its OR #: the picker says so, the order carries the OR #; the work order number uses the line code when set, otherwise WO-prefix-yy-001
         var hit = (await Json(await c.GetAsync("/api/wo/parts?q=test-or7"))).EnumerateArray().Single();
         Assert.Equal("TEST-OR7", hit.GetProperty("matched").GetProperty("number").GetString());
         Assert.Equal("OR #", hit.GetProperty("matched").GetProperty("label").GetString());
         var t = await Type(c, "Test Repair", "TR", "repair");
         var a = await Create(c, new { typeId = t, title = "Test order", partId = part, partNumber = "test-or7", signOffRequired = false });
         Assert.Equal("TEST-OR7", (await Json(await c.GetAsync($"/api/wo/{a.GetProperty("id").GetGuid()}"))).GetProperty("partNumber").GetString());
-        Assert.Equal(Torqd.Api.Work.WorkOrderEndpoints.NumberBase("TR", "TEST-M1", DateTime.UtcNow), a.GetProperty("number").GetString());
+        var stem = Torqd.Api.Work.WorkOrderEndpoints.NumberStem("TR", null, DateTime.UtcNow);
+        Assert.Equal(stem + "001", a.GetProperty("number").GetString());
         var b = await Create(c, new { typeId = t, title = "Test order two", partId = part, partNumber = "NOT-ITS", signOffRequired = false });
         Assert.Equal("TEST-M1", (await Json(await c.GetAsync($"/api/wo/{b.GetProperty("id").GetGuid()}"))).GetProperty("partNumber").GetString());
 
@@ -269,5 +269,30 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal("TEST-WO-1", (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("number").GetString());
         var viewer = await UserWith(c, "viewer@test.local", "wo.view");
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync($"/api/wo/{id}/number", new { number = "TEST-WO-2" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task New_orders_use_the_product_line_code_and_deleted_numbers_are_not_reused()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test CSA", isHidden = false, numberCode = "csa" }))).GetProperty("id").GetGuid();
+        var lines = await Json(await c.GetAsync("/api/eng/lines"));
+        Assert.Equal("CSA", lines.EnumerateArray().Single(l => l.GetProperty("id").GetGuid() == line).GetProperty("numberCode").GetString());
+        var part = (await Json(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-P1", description = "Test" }))).GetProperty("id").GetGuid();
+        var typ = await Type(c, "Test Validation", "VAL", "standard");
+        var stem = Torqd.Api.Work.WorkOrderEndpoints.NumberStem("VAL", "CSA", DateTime.UtcNow);
+        var a = await Create(c, Wo(typ, "Test with line code", partId: part));
+        Assert.Equal(stem + "001", a.GetProperty("number").GetString());
+        var b = await Create(c, Wo(typ, "Test with line code two", partId: part));
+        Assert.Equal(stem + "002", b.GetProperty("number").GetString());
+
+        // no part: falls back to WO-prefix-yy-001 (no line code in the number)
+        var none = Torqd.Api.Work.WorkOrderEndpoints.NumberStem("VAL", null, DateTime.UtcNow);
+        var c1 = await Create(c, Wo(typ, "Test without a part"));
+        Assert.Equal(none + "001", c1.GetProperty("number").GetString());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/wo/{b.GetProperty("id").GetGuid()}")).StatusCode);
+        var d = await Create(c, Wo(typ, "Test after delete", partId: part));
+        Assert.Equal(stem + "003", d.GetProperty("number").GetString());
     }
 }

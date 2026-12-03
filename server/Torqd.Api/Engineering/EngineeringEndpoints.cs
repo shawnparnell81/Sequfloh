@@ -9,7 +9,7 @@ using Torqd.Api.Services;
 
 namespace Torqd.Api.Engineering;
 
-public record LineSave(string Name, string? Description, bool IsHidden);
+public record LineSave(string Name, string? Description, bool IsHidden, string? NumberCode = null);
 public record LineOrder(List<Guid> Ids);
 /// <summary>Upc left out (null) keeps the part's UPC as it is; an empty string clears it.</summary>
 /// <summary>Numbers: the part's other numbers (OR #, NAPA, LINYI PN ...) when edited on the part record; left out, they stay as they are.
@@ -28,6 +28,15 @@ public record CustomerSave(string Name, bool IsHidden, List<string>? NumberField
 
 public static class EngineeringEndpoints
 {
+    /// <summary>A work order number code: letters and digits only, upper case, up to 10 characters; blank is null.</summary>
+    static string? CleanLineCode(string? code, out string? cleaned)
+    {
+        var c = code?.Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(c)) { cleaned = null; return null; }
+        if (c.Length > 10 || !c.All(char.IsAsciiLetterOrDigit)) { cleaned = null; return "A work order number code is up to 10 letters or digits."; }
+        cleaned = c; return null;
+    }
+
     static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     public static void MapEngineering(this WebApplication app)
@@ -141,7 +150,7 @@ public static class EngineeringEndpoints
             var lines = await db.ProductLines.AsNoTracking().OrderBy(l => l.SortOrder).ThenBy(l => l.NameKey)
                 .Select(l => new
                 {
-                    l.Id, l.Name, l.Description, l.IsHidden, l.SortOrder,
+                    l.Id, l.Name, l.Description, l.NumberCode, l.IsHidden, l.SortOrder,
                     parts = db.Parts.Count(p => p.ProductLineId == l.Id),
                     noDrawing = db.Parts.Count(p => p.ProductLineId == l.Id && !db.PartDrawingLinks.Any(k => k.PartId == p.Id)),
                 }).ToListAsync();
@@ -151,10 +160,11 @@ public static class EngineeringEndpoints
         g.MapPost("/lines", async (LineSave req, TorqdDb db, AuditTrail audit) =>
         {
             if (Validate.Required(req.Name, "Name", 120) is { } err) return Validate.Problem(err);
+            if (CleanLineCode(req.NumberCode, out var numberCode) is { } codeErr) return Validate.Problem(codeErr);
             var key = req.Name.Trim().ToLowerInvariant();
             if (await db.ProductLines.AnyAsync(l => l.NameKey == key)) return Validate.Problem("A product line with that name already exists.", 409);
             var max = await db.ProductLines.Select(l => (int?)l.SortOrder).MaxAsync() ?? 0;
-            var line = new ProductLine { Name = req.Name.Trim(), NameKey = key, Description = Clean(req.Description), IsHidden = req.IsHidden, SortOrder = max + 1 };
+            var line = new ProductLine { Name = req.Name.Trim(), NameKey = key, Description = Clean(req.Description), NumberCode = numberCode, IsHidden = req.IsHidden, SortOrder = max + 1 };
             db.ProductLines.Add(line);
             await db.SaveChangesAsync();
             await audit.RecordAsync("create", "product-line", line.Id.ToString(), $"Added product line {line.Name}");
@@ -169,6 +179,12 @@ public static class EngineeringEndpoints
             var key = req.Name.Trim().ToLowerInvariant();
             if (await db.ProductLines.AnyAsync(l => l.NameKey == key && l.Id != id)) return Validate.Problem("A product line with that name already exists.", 409);
             line.Name = req.Name.Trim(); line.NameKey = key; line.Description = Clean(req.Description); line.IsHidden = req.IsHidden; line.UpdatedAt = DateTime.UtcNow;
+            // NumberCode left out keeps the code as it is; an empty string clears it. Nothing is invented.
+            if (req.NumberCode is not null)
+            {
+                if (CleanLineCode(req.NumberCode, out var numberCode) is { } codeErr) return Validate.Problem(codeErr);
+                line.NumberCode = numberCode;
+            }
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "product-line", id.ToString(), $"Edited product line {line.Name}");
             return Results.Ok(new { id });

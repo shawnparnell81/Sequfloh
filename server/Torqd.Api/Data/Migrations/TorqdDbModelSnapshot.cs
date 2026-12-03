@@ -1348,6 +1348,10 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<string>("NumberCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)");
+
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
@@ -2439,6 +2443,33 @@ namespace Torqd.Api.Data.Migrations
                     b.HasKey("WorkOrderId", "UserId");
 
                     b.ToTable("work_order_crew", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.WorkOrderIssuedNumber", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NumberKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("ReservedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NumberKey")
+                        .IsUnique();
+
+                    b.ToTable("work_order_issued_numbers", (string)null);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.WorkOrderPart", b =>

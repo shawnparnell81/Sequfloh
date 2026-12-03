@@ -7,6 +7,8 @@ public class ProductLine
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";
     public string? Description { get; set; }
+    /// <summary>Optional code used in automatic work order numbers, for example CSA in WO-VAL-CSA26-001. Blank: the number is WO-VAL-26-001. Never invented.</summary>
+    public string? NumberCode { get; set; }
     public int SortOrder { get; set; }
     public bool IsHidden { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

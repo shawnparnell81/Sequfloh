@@ -19,6 +19,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<StoredFile> Files => Set<StoredFile>();
     public DbSet<WorkOrderType> WorkOrderTypes => Set<WorkOrderType>();
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+    public DbSet<WorkOrderIssuedNumber> WorkOrderIssuedNumbers => Set<WorkOrderIssuedNumber>();
     public DbSet<WorkOrderCrew> WorkOrderCrew => Set<WorkOrderCrew>();
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
@@ -238,6 +239,13 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.ValidationFormId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.ProjectId);
             e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<WorkOrderIssuedNumber>(e =>
+        {
+            e.ToTable("work_order_issued_numbers");
+            e.Property(x => x.Number).HasMaxLength(200);
+            e.Property(x => x.NumberKey).HasMaxLength(200);
+            e.HasIndex(x => x.NumberKey).IsUnique();
         });
         b.Entity<WorkOrderCrew>(e =>
         {
@@ -536,6 +544,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Name).HasMaxLength(120);
             e.Property(x => x.NameKey).HasMaxLength(120);
             e.Property(x => x.Description).HasMaxLength(400);
+            e.Property(x => x.NumberCode).HasMaxLength(10);
             e.HasIndex(x => x.NameKey).IsUnique();
         });
         b.Entity<Part>(e =>

@@ -262,6 +262,8 @@ public static class WorkOrderEndpoints
             if (await db.TimeEntries.AnyAsync(t => t.WorkOrderId == id, ct) || await db.CrewSessions.AnyAsync(c => c.WorkOrderId == id, ct))
                 return Validate.Problem("This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.", 409);
             var keys = await db.FileVersions.Where(v => db.Files.Any(f => f.Id == v.FileId && f.WorkOrderId == id)).Select(v => v.StorageKey).ToListAsync(ct);
+            if (!await db.WorkOrderIssuedNumbers.AnyAsync(x => x.NumberKey == w.NumberKey, ct))
+                db.WorkOrderIssuedNumbers.Add(new WorkOrderIssuedNumber { Number = w.Number, NumberKey = w.NumberKey });
             db.WorkOrders.Remove(w);
             await db.SaveChangesAsync(ct);
             foreach (var k in keys) { try { await store.DeleteAsync(k, ct); } catch { } }
@@ -634,8 +636,8 @@ public static class WorkOrderEndpoints
     static TimeZoneInfo FindZone(string id) { try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch { return TimeZoneInfo.Utc; } }
 
     /// <summary>
-    /// The order number as QualGuard IQ makes it: type prefix, year, then the part number (for example VAL-2026-43GM1000PS). A second order of the
-    /// same type for the same part that year gets -2, then -3 and so on. An order without a part is prefix-year, then -2, -3.
+    /// Inspection request numbers still use this QualGuard-style form: prefix, year, then the part number (for example IR-2026-43GM1000PS).
+    /// Work order numbers use NumberStem.
     /// </summary>
     public static string NumberBase(string prefix, string? partNumber, DateTime utcNow)
     {
@@ -645,19 +647,41 @@ public static class WorkOrderEndpoints
         return b.Length > 190 ? b[..190] : b;
     }
 
+    /// <summary>
+    /// The stem of an automatic work order number, as Sequfloh makes it: WO-{type prefix}-{line code}{yy}- when the product
+    /// line has a code, otherwise WO-{type prefix}-{yy}-. The year is two digits in America/New_York. The next unused 001, 002… is added after the stem.
+    /// Existing work order numbers are never changed.
+    /// </summary>
+    public static string NumberStem(string typePrefix, string? lineCode, DateTime utcNow)
+    {
+        var year = TimeZoneInfo.ConvertTimeFromUtc(utcNow, Eastern).Year % 100;
+        var prefix = typePrefix.Trim();
+        var code = (lineCode ?? "").Trim().ToUpperInvariant();
+        if (code.Length == 0 || code.Length > 10 || !code.All(char.IsAsciiLetterOrDigit))
+            return $"WO-{prefix}-{year:00}-";
+        return $"WO-{prefix}-{code}{year:00}-";
+    }
+
     private static async Task NumberAsync(TorqdDb db, WorkOrder w, WorkOrderType type)
     {
-        // the subject is the Part Master number, even when the order carries another number of the part (as QualGuard IQ numbers them)
-        var master = w.PartId is { } pid ? await db.Parts.Where(p => p.Id == pid).Select(p => p.PartNumber).FirstOrDefaultAsync() : null;
-        var b = NumberBase(type.Prefix, master ?? w.PartNumber, DateTime.UtcNow);
-        var key = b.ToUpperInvariant();
-        // one number at a time per type, so two people creating the same order at once don't get the same number
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM work_order_types WHERE \"Id\" = {type.Id} FOR UPDATE");
-        var taken = (await db.WorkOrders.Where(x => x.NumberKey == key || x.NumberKey.StartsWith(key + "-")).Select(x => x.NumberKey).ToListAsync()).ToHashSet();
-        var n = b;
-        for (var i = 2; taken.Contains(n.ToUpperInvariant()); i++) n = $"{b}-{i}";
+        var lineCode = w.ProductLineId is { } lid
+            ? await db.ProductLines.Where(l => l.Id == lid).Select(l => l.NumberCode).FirstOrDefaultAsync()
+            : null;
+        var stem = NumberStem(type.Prefix, lineCode, DateTime.UtcNow);
+        var key = stem.ToUpperInvariant();
+        // one number at a time per stem, so two people creating the same kind of order at once don't get the same number
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(hashtext({0}))", [stem]);
+        var taken = await db.WorkOrders.Where(x => x.NumberKey.StartsWith(key)).Select(x => x.NumberKey).ToListAsync();
+        taken.AddRange(await db.WorkOrderIssuedNumbers.Where(x => x.NumberKey.StartsWith(key)).Select(x => x.NumberKey).ToListAsync());
+        var max = taken.Select(n => n.Length > key.Length ? n[key.Length..] : "")
+            .Where(s => s.Length > 0 && s.All(char.IsAsciiDigit))
+            .Select(s => int.TryParse(s, out var v) ? v : 0)
+            .DefaultIfEmpty(0)
+            .Max();
+        var n = $"{stem}{max + 1:000}";
         w.Number = n; w.NumberKey = n.ToUpperInvariant();
     }
+
 
     private static string? CheckLines(List<WoPartLine>? lines)
     {

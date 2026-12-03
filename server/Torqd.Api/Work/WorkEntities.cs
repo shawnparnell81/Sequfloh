@@ -98,6 +98,15 @@ public class WorkOrder
     public string? UpdatedByName { get; set; }
 }
 
+/// <summary>A work order number that has been handed out and must not be reused, including after the order is deleted.</summary>
+public class WorkOrderIssuedNumber
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Number { get; set; } = "";
+    public string NumberKey { get; set; } = "";
+    public DateTime ReservedAt { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>Everyone who has worked an order: claimed it, joined it, was assigned, or clocked time on it.</summary>
 public class WorkOrderCrew
 {

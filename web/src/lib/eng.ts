@@ -1,4 +1,4 @@
-export type Line = { id: string; name: string; description: string | null; isHidden: boolean; sortOrder: number; parts: number; noDrawing: number };
+export type Line = { id: string; name: string; description: string | null; numberCode: string | null; isHidden: boolean; sortOrder: number; parts: number; noDrawing: number };
 export type DrawingChip = { id: string; drawingNumber: string; title: string | null; revision: string | null; status: string | null };
 export type PartRow = {
   id: string; productLineId: string; partNumber: string; description: string | null; drawingNumber: string | null; customer: string | null; notes: string | null;
