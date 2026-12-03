@@ -8,6 +8,7 @@ import { adminPages, stations } from "../lib/stations";
 import { SearchBar } from "./SearchBar";
 import { AskButton } from "./AskButton";
 import { UpdateBanner } from "./UpdateBanner";
+import { logoUrl, useCompany } from "../lib/company";
 
 function isOn(path: string, current: string) {
   return path === "/" ? current === "/" : current.startsWith(path);
@@ -39,12 +40,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const showAdmin = adminPages.some((a) => a.perms.some(can));
   const unread = useUnread(can("messages.use"));
   const badge = (path: string) => path === "/messages" && unread > 0 ? <span className="rail-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span> : null;
+  const company = useCompany();
+  const logo = logoUrl(company);
   const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
 
   return (
     <div className="app">
       <div className="rail no-print">
-        <Link to="/" className="logo" aria-label="TORQ'D home"><span className="stamp">T</span><span className="word">TORQ'D</span></Link>
+        <Link to="/" className="logo" aria-label="TORQ'D home">{logo ? <img className="company-logo" src={logo} alt={company.name ?? "Company logo"} /> : <><span className="stamp">T</span><span className="word">TORQ'D</span></>}</Link>
         <nav className="stations" aria-label="Stations">
           {stations.map((s) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>)}
           {showAdmin && <Link to="/admin" className={location.pathname.startsWith("/admin") ? "on" : ""}>Admin</Link>}

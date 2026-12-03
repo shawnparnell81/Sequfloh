@@ -124,6 +124,7 @@ app.MapWorkOrders();
 app.MapTime();
 app.MapInspections();
 app.MapImports();
+app.MapCompany();
 app.MapDayClock();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
 Torqd.Api.Forms.Built.BuiltFormEndpoints.MapBuiltForms(app);

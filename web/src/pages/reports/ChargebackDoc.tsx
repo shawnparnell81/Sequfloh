@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { hrs, money, type Chargeback } from "../../lib/projects";
 import { fmtDate } from "../admin/AdminFrame";
+import { useCompany } from "../../lib/company";
 
 const SCOPE: Record<string, (r: Chargeback) => string> = {
   wo: () => "One work order",
@@ -19,6 +20,7 @@ function Text({ v }: { v: string | null }) { return <p className="pre">{v ?? "�
 
 /** The chargeback as a document: the same sections, in the same order, on screen, on paper (PDF) and in Excel. */
 export function ChargebackDoc({ r }: { r: Chargeback }) {
+  const company = useCompany();
   const on = new Set(r.sections);
   const included = r.orders.filter((o) => !o.excluded);
   const d = (s: string | null) => (s ? fmtDate(s) : "—");
@@ -38,7 +40,7 @@ export function ChargebackDoc({ r }: { r: Chargeback }) {
       </header>
       {r.status === "Cancelled" && <div className="cb-void">CANCELLED · {r.cancelledByName} · {r.cancelReason}</div>}
 
-      {on.has("details") && <Sec title="Chargeback details"><Kv rows={[["Report", `Chargeback ${r.seq}`], ["Covers", SCOPE[r.scope](r)], ["Supplier", r.supplier], ["Supplier reference", r.supplierReference], ["Created by", r.createdByName], ["Created", d(r.createdAt)]]} /></Sec>}
+      {on.has("details") && <Sec title="Chargeback details"><Kv rows={[["Report", `Chargeback ${r.seq}`], ["Covers", SCOPE[r.scope](r)], ["Supplier", r.supplier], ...(company.name ? [["Our company", company.name] as [string, ReactNode]] : []), ["Supplier reference", r.supplierReference], ["Created by", r.createdByName], ["Created", d(r.createdAt)]]} /></Sec>}
       {on.has("job") && <Sec title="Job"><Kv rows={[["Work order number", r.workOrderNumber ?? included[0]?.number ?? null], ["Type", included[0]?.typeName ?? null], ["Job quantity", jobQty]]} /></Sec>}
       {on.has("part") && <Sec title="Part details"><Kv rows={[["Part number", r.partNumber], ["Description", r.partDescription]]} /></Sec>}
       {on.has("task") && <Sec title="Task description"><Text v={r.taskDescription} /></Sec>}

@@ -1058,3 +1058,28 @@ label.pick-row.person { cursor: pointer; }
 .update-banner { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--sky); color: var(--sky-ink); border-bottom: 1px solid var(--line-2); font-weight: 600; font-size: 13px; }
 .update-banner .muted { font-weight: 400; }
 .update-banner .spacer { flex: 1; }
+
+/* ---------- Admin · Company ---------- */
+.company-form { display: grid; gap: 12px; }
+.company-name { min-width: 280px; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: var(--radius); font: inherit; background: var(--surface); color: var(--ink); }
+.company-logo { height: 32px; max-width: 160px; object-fit: contain; display: block; }
+.company-logo.big { height: 64px; max-width: 280px; }
+.company-logo-preview { height: 48px; max-width: 200px; object-fit: contain; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; padding: 4px; }
+.gate-company { margin: 6px 0 0; font-weight: 600; font-size: 18px; color: var(--ink-2); }
+
+/* Dark mode (Admin · Company). Screen only, so printouts stay on white paper. */
+@media screen {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #11181c; --surface: #1a2328; --line: #2c383f; --line-2: #3a4850;
+    --sky: #1d2b33; --sky-2: #24384a; --sky-ink: #9cc3dd;
+    --mint: #1b2b25; --lilac: #25222f; --sand: #2c2719; --rose: #2f2020;
+    --ok-tint: #1b2b24; --warn-tint: #2e2617; --bad-tint: #2f1d1d; --info-tint: #1a2a36;
+    --ok: #7fc4a1; --warn: #e0b56a; --bad: #ec8c8c; --info: #9cc3dd;
+    --brand-tint: #1f343a;
+    --paper: #11181c; --paper-2: #172025; --card: #1a2328; --ink: #e4e9ec; --ink-2: #b4bec5; --ink-3: #8b979f; --rule: #2c383f;
+    --muted-on-dark: #cfe0e6;
+  }
+  html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
+  html[data-theme="dark"] .stations a.on, html[data-theme="dark"] .me { color: var(--ink); }
+}

@@ -2,9 +2,12 @@ import { useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { REMEMBER_EMAIL_KEY } from "../lib/tabs";
+import { logoUrl, useCompany } from "../lib/company";
 
 export function Login() {
   const { refresh } = useAuth();
+  const company = useCompany();
+  const logo = logoUrl(company);
   // "Remember me" keeps only the email in this browser. Signing in always lasts until the browser closes, never longer.
   const [email, setEmail] = useState(() => localStorage.getItem(REMEMBER_EMAIL_KEY) ?? "");
   const [remember, setRemember] = useState(() => !!localStorage.getItem(REMEMBER_EMAIL_KEY));
@@ -30,8 +33,9 @@ export function Login() {
     <div className="gate">
       <div className="hazard" aria-hidden />
       <div className="gate-brand">
-        <span className="stamp big">T</span>
+        {logo ? <img className="company-logo big" src={logo} alt={company.name ?? "Company logo"} /> : <span className="stamp big">T</span>}
         <h1 className="hero-title"><span>TORQ'D</span></h1>
+        {company.name && <p className="gate-company">{company.name}</p>}
         <p className="kicker">Quality · Engineering · Shop floor</p>
       </div>
       <div className="gate-card" onKeyDown={(e) => e.key === "Enter" && submit()}>
