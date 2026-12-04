@@ -59,7 +59,7 @@ public class FloorReturnTests(TestApp app) : IAsyncLifetime
         var wo = (await Json(await admin.PostAsJsonAsync("/api/wo", new { typeId = type, title = "Test order", signOffRequired = false }))).GetProperty("id").GetGuid();
 
         var role = (await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test Viewer", permissions = new[] { "wo.view" } }))).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Tech", email = "test.tech@example.test", isActive = true, roleIds = new[] { role }, password = "test-password-2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Tech", email = "test.tech@example.test", isActive = true, roleIds = new[] { role }, mustChangePassword = false, password = "test-password-2" })).StatusCode);
         var tech = app.Client();
         Assert.Equal(HttpStatusCode.OK, (await tech.PostAsJsonAsync("/api/auth/login", new { email = "test.tech@example.test", password = "test-password-2" })).StatusCode);
 

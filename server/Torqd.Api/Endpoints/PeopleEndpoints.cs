@@ -36,7 +36,7 @@ public static class PeopleEndpoints
             var roleIds = await ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
 
-            var user = new User { DisplayName = req.DisplayName.Trim(), Email = email, IsActive = req.IsActive };
+            var user = new User { DisplayName = req.DisplayName.Trim(), Email = email, IsActive = req.IsActive, MustChangePassword = PasswordChange.FlagFor(email, req.MustChangePassword ?? true) };
             user.PasswordHash = hasher.HashPassword(user, req.Password!);
             user.Roles = roleIds.Select(r => new UserRole { UserId = user.Id, RoleId = r }).ToList();
             db.Users.Add(user);
@@ -62,6 +62,9 @@ public static class PeopleEndpoints
             user.IsActive = req.IsActive;
             user.UpdatedAt = DateTime.UtcNow;
             if (!string.IsNullOrEmpty(req.Password)) user.PasswordHash = hasher.HashPassword(user, req.Password);
+            if (req.MustChangePassword is bool flagged) user.MustChangePassword = PasswordChange.FlagFor(email, flagged);
+            else if (!string.IsNullOrEmpty(req.Password)) user.MustChangePassword = PasswordChange.FlagFor(email, true);
+            else user.MustChangePassword = PasswordChange.FlagFor(email, user.MustChangePassword);
             db.UserRoles.RemoveRange(user.Roles.Where(r => !roleIds.Contains(r.RoleId)));
             foreach (var r in roleIds.Where(r => user.Roles.All(x => x.RoleId != r)))
                 db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = r });
@@ -210,7 +213,8 @@ public static class PeopleEndpoints
 
     private static object UserDto(User u) => new
     {
-        u.Id, u.DisplayName, u.Email, u.IsActive, u.CreatedAt, u.UpdatedAt,
+        u.Id, u.DisplayName, u.Email, u.IsActive, u.MustChangePassword, u.CreatedAt, u.UpdatedAt,
+        passwordChangeExempt = PasswordChange.IsExempt(u.Email),
         roles = u.Roles.Where(r => r.Role != null).Select(r => new { r.Role!.Id, r.Role.Name }).OrderBy(r => r.Name),
     };
 

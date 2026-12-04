@@ -210,7 +210,7 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/forms/built/{id}/release", new { rev = "A", changeDescription = "Initial release", password = "test-password-1" })).StatusCode);
 
         var role = await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test fill only", permissions = new[] { "forms.view", "forms.fill" } }));
-        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Tech", email = "tech.fill@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Tech", email = "tech.fill@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var tech = app.Client();
         await tech.PostAsJsonAsync("/api/auth/login", new { email = "tech.fill@example.test", password = "test-password-2" });
 

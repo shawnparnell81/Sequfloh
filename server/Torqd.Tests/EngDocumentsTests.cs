@@ -153,7 +153,7 @@ public class EngDocumentsTests(TestApp app) : IAsyncLifetime
         var role = await admin.PostAsJsonAsync("/api/roles", new { name = "Test Editor", permissions = new[] { "engineering.view", "files.view", "files.upload" } });
         Assert.Equal(HttpStatusCode.Created, role.StatusCode);
         var roleId = (await Json(role)).GetProperty("id").GetGuid();
-        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Editor", email = "test.editor@example.test", isActive = true, roleIds = new[] { roleId }, password = "test-password-2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Editor", email = "test.editor@example.test", isActive = true, roleIds = new[] { roleId }, mustChangePassword = false, password = "test-password-2" })).StatusCode);
 
         var editor = app.Client();
         Assert.Equal(HttpStatusCode.OK, (await editor.PostAsJsonAsync("/api/auth/login", new { email = "test.editor@example.test", password = "test-password-2" })).StatusCode);

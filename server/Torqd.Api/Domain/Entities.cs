@@ -7,6 +7,8 @@ public class User
     public string DisplayName { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public bool IsActive { get; set; } = true;
+    /// <summary>When true, the person can only change their password until they set a new one.</summary>
+    public bool MustChangePassword { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public List<UserRole> Roles { get; set; } = new();

@@ -40,7 +40,7 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
     async Task<(Guid id, HttpClient c)> Person(HttpClient admin, string name, string email, string[] perms)
     {
         var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = $"{name} role", permissions = perms }));
-        var u = await Json(await admin.PostAsJsonAsync("/api/users", new { displayName = name, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" }));
+        var u = await Json(await admin.PostAsJsonAsync("/api/users", new { displayName = name, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" }));
         var c = app.Client();
         (await c.PostAsJsonAsync("/api/auth/login", new { email, password = "test-password-2" })).EnsureSuccessStatusCode();
         return (u.GetProperty("id").GetGuid(), c);

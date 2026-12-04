@@ -162,7 +162,7 @@ public class FilesTests(TestApp app) : IAsyncLifetime
     {
         var admin = await app.SetupAdminAsync();
         var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test Files", permissions = new[] { "files.view", "files.upload", "files.edit", "files.delete" } }));
-        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Other", email = "test.other@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Other", email = "test.other@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var other = app.Client();
         await other.PostAsJsonAsync("/api/auth/login", new { email = "test.other@example.test", password = "test-password-2" });
 
@@ -258,7 +258,7 @@ public class FilesTests(TestApp app) : IAsyncLifetime
         var admin = await app.SetupAdminAsync();
         await Upload(admin, null, "new", ("Test Findable.pdf", Text("%PDF")));
         var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test Viewer", permissions = new[] { "files.view" } }));
-        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Viewer", email = "test.viewer@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Viewer", email = "test.viewer@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var viewer = app.Client();
         await viewer.PostAsJsonAsync("/api/auth/login", new { email = "test.viewer@example.test", password = "test-password-2" });
 

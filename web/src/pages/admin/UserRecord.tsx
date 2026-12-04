@@ -6,8 +6,8 @@ import { useTabTitle } from "../../lib/tabsContext";
 import { RecordBar } from "../../components/RecordBar";
 import { AdminFrame, fmtDate } from "./AdminFrame";
 
-type Form = { displayName: string; email: string; isActive: boolean; roleIds: string[]; password: string };
-const blank: Form = { displayName: "", email: "", isActive: true, roleIds: [], password: "" };
+type Form = { displayName: string; email: string; isActive: boolean; mustChangePassword: boolean; roleIds: string[]; password: string };
+const blank: Form = { displayName: "", email: "", isActive: true, mustChangePassword: true, roleIds: [], password: "" };
 
 export function UserRecord() {
   const { id = "new" } = useParams();
@@ -22,7 +22,7 @@ export function UserRecord() {
   const [error, setError] = useState("");
   useTabTitle(isNew ? "New user" : user?.displayName);
 
-  const toForm = (u: UserRec): Form => ({ displayName: u.displayName, email: u.email, isActive: u.isActive, roleIds: u.roles.map((r) => r.id), password: "" });
+  const toForm = (u: UserRec): Form => ({ displayName: u.displayName, email: u.email, isActive: u.isActive, mustChangePassword: u.mustChangePassword, roleIds: u.roles.map((r) => r.id), password: "" });
 
   useEffect(() => {
     api<RoleRec[]>("/api/roles").then(setRoles).catch(() => undefined);
@@ -91,8 +91,15 @@ export function UserRecord() {
             <label>Name<input value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} /></label>
             <label>Email<input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
             <label>{isNew ? "Password (10+ characters)" : "New password (leave blank to keep)"}
-              <input type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+              <input type="password" autoComplete="new-password" value={form.password} onChange={(e) => {
+                const password = e.target.value;
+                const must = password ? true : (isNew ? true : !!user?.mustChangePassword);
+                setForm({ ...form, password, mustChangePassword: must });
+              }} /></label>
             <label className="check"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Active (can sign in)</label>
+            {user?.passwordChangeExempt || form.email.trim().toLowerCase() === "admin@torqd.com" || form.email.trim().toLowerCase() === "sparnell@dm-access.com"
+              ? <p className="hint">This account is not required to change its password.</p>
+              : <label className="check"><input type="checkbox" checked={form.mustChangePassword} onChange={(e) => setForm({ ...form, mustChangePassword: e.target.checked })} /> Must change password at next sign-in</label>}
             <fieldset>
               <legend>Roles</legend>
               {roles.map((r) => (
@@ -105,6 +112,7 @@ export function UserRecord() {
             <dt>Name</dt><dd>{user.displayName}</dd>
             <dt>Email</dt><dd className="mono">{user.email}</dd>
             <dt>Status</dt><dd>{user.isActive ? <span className="state ok">Active</span> : <span className="state off">Inactive</span>}</dd>
+            <dt>Password</dt><dd>{user.passwordChangeExempt ? "Not required to change" : user.mustChangePassword ? "Must change at next sign-in" : "No change required"}</dd>
             <dt>Roles</dt><dd>{user.roles.map((r) => <span key={r.id} className="chip">{r.name}</span>)}</dd>
             <dt>Added</dt><dd className="mono">{fmtDate(user.createdAt)}</dd>
             <dt>Last changed</dt><dd className="mono">{fmtDate(user.updatedAt)}</dd>

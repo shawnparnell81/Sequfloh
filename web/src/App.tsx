@@ -5,6 +5,7 @@ import { stations } from "./lib/stations";
 import { Shell } from "./components/Shell";
 import { Login } from "./pages/Login";
 import { Setup } from "./pages/Setup";
+import { ChangePassword } from "./pages/ChangePassword";
 import { Station } from "./pages/Station";
 import { AdminHome } from "./pages/admin/AdminFrame";
 import { Users } from "./pages/admin/Users";
@@ -75,6 +76,7 @@ export function App() {
   }
   if (state.status === "setup") return <Setup />;
   if (state.status === "signedOut") return <Login />;
+  if (state.status === "signedIn" && state.me.mustChangePassword) return <ChangePassword />;
 
   // Full-screen windows opened from a work order: no rail, no tabs, the document fills the window.
   if (location.pathname.startsWith("/view/")) {

@@ -83,7 +83,7 @@ public class ProjectsTests(TestApp app) : IAsyncLifetime
     static async Task<Guid> Person(HttpClient c, string name, string email, string[] perms)
     {
         var role = await Json(await c.PostAsJsonAsync("/api/roles", new { name = $"{name} role", permissions = perms }));
-        var u = await Json(await c.PostAsJsonAsync("/api/users", new { displayName = name, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" }));
+        var u = await Json(await c.PostAsJsonAsync("/api/users", new { displayName = name, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" }));
         return u.GetProperty("id").GetGuid();
     }
 

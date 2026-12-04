@@ -58,9 +58,34 @@ public static class AuthEndpoints
             if (u is null) return Results.Unauthorized();
             var perms = await current.PermissionsAsync();
             var time = await TimeAccess.ForAsync(db, current);
-            return Results.Ok(new { u.Id, u.DisplayName, u.Email, permissions = perms.OrderBy(p => p), canManageTeamTime = time.CanManageTeam });
+            return Results.Ok(new { u.Id, u.DisplayName, u.Email, u.MustChangePassword, permissions = perms.OrderBy(p => p), canManageTeamTime = time.CanManageTeam });
+        });
+
+        app.MapPost("/api/auth/change-password", async (ChangePasswordRequest req, CurrentUser current, TorqdDb db, IPasswordHasher<User> hasher) =>
+        {
+            var me = await current.GetAsync();
+            if (me is null) return Results.Unauthorized();
+            if (Validate.Password(req.NewPassword) is { } err) return Validate.Problem(err);
+            if (req.NewPassword == req.CurrentPassword) return Validate.Problem("Choose a new password that is different from the current one.");
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Id == me.Id);
+            if (user is null || !user.IsActive) return Results.Unauthorized();
+            if (hasher.VerifyHashedPassword(user, user.PasswordHash, req.CurrentPassword ?? "") == PasswordVerificationResult.Failed)
+                return Validate.Problem("The current password is not right.");
+            user.PasswordHash = hasher.HashPassword(user, req.NewPassword);
+            user.MustChangePassword = false;
+            user.UpdatedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync();
+            return Results.Ok();
         });
     }
+
+    internal static bool AllowedDuringPasswordChange(PathString path) =>
+        path.StartsWithSegments("/api/me")
+        || path.StartsWithSegments("/api/setup")
+        || path.StartsWithSegments("/api/company")
+        || path.StartsWithSegments("/api/config")
+        || string.Equals(path.Value, "/api/auth/change-password", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(path.Value, "/api/auth/logout", StringComparison.OrdinalIgnoreCase);
 
     internal static Task SignInAsync(HttpContext http, User user)
     {

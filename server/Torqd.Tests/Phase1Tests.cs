@@ -29,7 +29,7 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
 
     private static async Task<Guid> CreateUser(HttpClient admin, string email, params Guid[] roleIds)
     {
-        var r = await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds, password = "test-password-2" });
+        var r = await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds, mustChangePassword = false, password = "test-password-2" });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
         return (await Json(r)).GetProperty("id").GetGuid();
     }
@@ -80,7 +80,7 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
 
         var v = await SignIn("test.viewer@example.test", "test-password-2");
         Assert.Equal(HttpStatusCode.OK, (await v.GetAsync("/api/users")).StatusCode);
-        var post = await v.PostAsJsonAsync("/api/users", new { displayName = "T", email = "t@example.test", isActive = true, password = "test-password-3" });
+        var post = await v.PostAsJsonAsync("/api/users", new { displayName = "T", email = "t@example.test", isActive = true, mustChangePassword = false, password = "test-password-3" });
         Assert.Equal(HttpStatusCode.Forbidden, post.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await v.GetAsync("/api/admin/audit")).StatusCode);
 
@@ -91,7 +91,7 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
         // Granting the permission to the role takes effect without any code change.
         var put = await admin.PutAsJsonAsync($"/api/roles/{viewer}", new { name = "Test Viewer", permissions = new[] { "users.view", "users.manage" } });
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
-        var post2 = await v.PostAsJsonAsync("/api/users", new { displayName = "T", email = "t@example.test", isActive = true, password = "test-password-3" });
+        var post2 = await v.PostAsJsonAsync("/api/users", new { displayName = "T", email = "t@example.test", isActive = true, mustChangePassword = false, password = "test-password-3" });
         Assert.Equal(HttpStatusCode.Created, post2.StatusCode);
     }
 
@@ -100,7 +100,7 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
     {
         var admin = await app.SetupAdminAsync();
         var id = await CreateUser(admin, "test.edit@example.test");
-        var dup = await admin.PostAsJsonAsync("/api/users", new { displayName = "D", email = "TEST.EDIT@example.test", isActive = true, password = "test-password-4" });
+        var dup = await admin.PostAsJsonAsync("/api/users", new { displayName = "D", email = "TEST.EDIT@example.test", isActive = true, mustChangePassword = false, password = "test-password-4" });
         Assert.Equal(HttpStatusCode.Conflict, dup.StatusCode);
 
         var edit = await admin.PutAsJsonAsync($"/api/users/{id}", new { displayName = "Test Edited", email = "test.edit@example.test", isActive = false });

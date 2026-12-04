@@ -62,7 +62,7 @@ public class Phase5AddsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(45, (await Json(await c.GetAsync("/api/config"))).GetProperty("tabRestoreMinutes").GetInt32());
 
         var role = await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test Floor", permissions = new[] { "wo.view" } }));
-        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Floor", email = "floor@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Floor", email = "floor@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var f = app.Client();
         await f.PostAsJsonAsync("/api/auth/login", new { email = "floor@example.test", password = "test-password-2" });
         Assert.Equal(HttpStatusCode.Forbidden, (await f.PutAsJsonAsync("/api/admin/signin-settings", new { tabRestoreMinutes = 1 })).StatusCode);
@@ -106,7 +106,7 @@ public class Phase5AddsTests(TestApp app) : IAsyncLifetime
 
         // Needs permission to upload into Files.
         var role = await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test Filler", permissions = new[] { "forms.view", "forms.fill" } }));
-        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Filler", email = "filler@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Filler", email = "filler@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var u = app.Client();
         await u.PostAsJsonAsync("/api/auth/login", new { email = "filler@example.test", password = "test-password-2" });
         Assert.Equal(HttpStatusCode.Forbidden, (await u.PostAsJsonAsync($"/api/forms/filled/{filledId}/save-to-files", new { folderId = folder })).StatusCode);

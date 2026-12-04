@@ -14,7 +14,7 @@ public class TimeScopeTests(TestApp app) : IAsyncLifetime
 
     async Task<(HttpClient Client, Guid UserId)> UserOn(HttpClient admin, string email, Guid roleId)
     {
-        var made = await Json(await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { roleId }, password = "test-password-2" }));
+        var made = await Json(await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { roleId }, mustChangePassword = false, password = "test-password-2" }));
         var c = app.Client();
         (await c.PostAsJsonAsync("/api/auth/login", new { email, password = "test-password-2" })).EnsureSuccessStatusCode();
         return (c, made.GetProperty("id").GetGuid());

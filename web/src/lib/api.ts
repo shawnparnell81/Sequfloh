@@ -32,9 +32,9 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
-export type Me = { id: string; displayName: string; email: string; permissions: string[]; canManageTeamTime: boolean };
+export type Me = { id: string; displayName: string; email: string; mustChangePassword?: boolean; permissions: string[]; canManageTeamTime: boolean };
 export type RoleRef = { id: string; name: string };
-export type UserRec = { id: string; displayName: string; email: string; isActive: boolean; createdAt: string; updatedAt: string; roles: RoleRef[] };
+export type UserRec = { id: string; displayName: string; email: string; isActive: boolean; mustChangePassword: boolean; passwordChangeExempt?: boolean; createdAt: string; updatedAt: string; roles: RoleRef[] };
 export type RoleRec = { id: string; name: string; description: string | null; permissions: string[]; timeManagedRoleIds: string[]; userCount: number; createdAt: string; updatedAt: string };
 export type PermissionDef = { key: string; group: string; label: string; description: string };
 export type AuditRec = { id: number; at: string; userName: string | null; action: string; entityType: string; entityId: string; summary: string };

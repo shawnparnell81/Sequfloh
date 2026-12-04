@@ -28,7 +28,7 @@ public class ImportsTests(TestApp app) : IAsyncLifetime
     async Task<HttpClient> UserWith(HttpClient admin, string email, params string[] perms)
     {
         var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test " + email, permissions = perms }));
-        (await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" })).EnsureSuccessStatusCode();
         var c = app.Client();
         (await c.PostAsJsonAsync("/api/auth/login", new { email, password = "test-password-2" })).EnsureSuccessStatusCode();
         return c;
@@ -144,10 +144,10 @@ public class ImportsTests(TestApp app) : IAsyncLifetime
     {
         var c = await app.SetupAdminAsync();
         var role = (await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test Role", permissions = new[] { "forms.view" } }))).GetProperty("id").GetGuid();
-        var r = await c.PostAsJsonAsync("/api/users", new { displayName = "Test Plus", email = "Test.User+Admin@Example.test", isActive = true, roleIds = new[] { role }, password = "test-password-2" });
+        var r = await c.PostAsJsonAsync("/api/users", new { displayName = "Test Plus", email = "Test.User+Admin@Example.test", isActive = true, roleIds = new[] { role }, mustChangePassword = false, password = "test-password-2" });
         Assert.True(r.IsSuccessStatusCode);
         Assert.Contains((await Json(await c.GetAsync("/api/users"))).EnumerateArray(), u => u.GetProperty("email").GetString() == "test.user+admin@example.test");
-        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/users", new { displayName = "Test Plus 2", email = "test.user+ADMIN@example.test", isActive = true, roleIds = new[] { role }, password = "test-password-2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await c.PostAsJsonAsync("/api/users", new { displayName = "Test Plus 2", email = "test.user+ADMIN@example.test", isActive = true, roleIds = new[] { role }, mustChangePassword = false, password = "test-password-2" })).StatusCode);
         var login = app.Client();
         Assert.Equal(HttpStatusCode.OK, (await login.PostAsJsonAsync("/api/auth/login", new { email = "TEST.USER+admin@example.test", password = "test-password-2" })).StatusCode);
     }

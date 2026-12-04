@@ -113,6 +113,24 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
 
+// A person flagged to change their password can only change it, read their account, or sign out.
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api") && ctx.User.Identity?.IsAuthenticated == true
+        && !Torqd.Api.Endpoints.AuthEndpoints.AllowedDuringPasswordChange(ctx.Request.Path))
+    {
+        var current = ctx.RequestServices.GetRequiredService<Torqd.Api.Services.CurrentUser>();
+        var user = await current.GetAsync();
+        if (user?.MustChangePassword == true)
+        {
+            ctx.Response.StatusCode = 403;
+            await ctx.Response.WriteAsJsonAsync(new { error = "You need to change your password before you can continue." });
+            return;
+        }
+    }
+    await next();
+});
+
 app.MapSystem();
 app.MapAuth();
 app.MapPeople();

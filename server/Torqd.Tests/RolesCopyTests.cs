@@ -29,7 +29,7 @@ public class RolesCopyTests(TestApp app) : IAsyncLifetime
 
     private static async Task CreateUser(HttpClient admin, string email, params Guid[] roleIds)
     {
-        var r = await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds, password = "test-password-2" });
+        var r = await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds, mustChangePassword = false, password = "test-password-2" });
         Assert.Equal(HttpStatusCode.Created, r.StatusCode);
     }
 

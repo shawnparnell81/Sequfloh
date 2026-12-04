@@ -30,7 +30,7 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
     async Task<HttpClient> UserWith(HttpClient admin, string email, params string[] perms)
     {
         var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test " + email, permissions = perms }));
-        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test " + email, email, isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var c = app.Client();
         await c.PostAsJsonAsync("/api/auth/login", new { email, password = "test-password-2" });
         return c;

@@ -141,7 +141,7 @@ public class FormsTests(TestApp app) : IAsyncLifetime
 
         // Only people with the assign permission can change assignments.
         var role = await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test Viewer", permissions = new[] { "forms.view", "forms.fill" } }));
-        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Viewer", email = "viewer@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, password = "test-password-2" });
+        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Viewer", email = "viewer@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var v = app.Client();
         await v.PostAsJsonAsync("/api/auth/login", new { email = "viewer@example.test", password = "test-password-2" });
         Assert.Equal(HttpStatusCode.Forbidden, (await v.DeleteAsync($"/api/forms/assignments/{line}/{fai}")).StatusCode);
