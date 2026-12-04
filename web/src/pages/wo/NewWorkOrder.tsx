@@ -3,9 +3,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import type { PartPick, WoPartLine, WoType } from "../../lib/wo";
+import type { DrawingPick, PartPick, WoPartLine, WoType } from "../../lib/wo";
 import { Hero } from "../../components/Hero";
-import { FormSelect, PartPicker, WiSelect } from "./Pickers";
+import { FormSelect, PartPicker, WiSelect, WoDrawingPicks } from "./Pickers";
 import { PartsListEditor, cleanLines } from "./PartsList";
 import { usePriorities } from "../../lib/floor";
 
@@ -27,6 +27,7 @@ export function NewWorkOrder() {
   const [wi, setWi] = useState("");
   const [form, setForm] = useState("");
   const [lines, setLines] = useState<WoPartLine[]>([]);
+  const [drawings, setDrawings] = useState<DrawingPick[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -45,6 +46,7 @@ export function NewWorkOrder() {
           typeId, title, partId: part?.id ?? null, partNumber: part?.partNumber ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
           signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
           parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow, projectId: projectId || null, priority, include8D: type?.kind !== "fai" && include8D,
+          drawingIds: drawings.map((d) => d.id),
         },
       });
       navigate(`/work-orders/${r.id}`, { replace: true });
@@ -78,6 +80,8 @@ export function NewWorkOrder() {
               <label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value)}>{(priorities.length ? priorities : [priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
               {projects.length > 0 && <label className="span2">Project <small>optional · the order's time rolls up to it</small><select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
               <label className="span2">Notes <small>optional</small><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+              <WoDrawingPicks partId={part?.id} selected={drawings} onChange={setDrawings} excludeIds={type.kind === "fai" && part?.drawing ? [part.drawing.id] : []}
+                hint={type.kind === "fai" ? "Optional extra drawings. The part's linked drawing comes in automatically." : "Optional · pick from the part or search. Nothing is added automatically."} />
             </div>
 
             {type.kind === "repair" && (
@@ -99,7 +103,7 @@ export function NewWorkOrder() {
                     <span className="flabel">Drawing <small>from the part's existing link</small></span>
                     {!part && <div className="note-box">Pick the part first. Its linked drawing comes in automatically.</div>}
                     {part && part.drawing && <div className="picked"><b className="mono">{part.drawing.drawingNumber}</b><span>{part.drawing.revision ? `Rev ${part.drawing.revision}` : "No revision file yet"}</span><small>{part.drawing.revisionStatus ?? ""}</small></div>}
-                    {part && !part.drawing && <div className="note-box">No drawing is linked to {part.partNumber}. The field stays blank; nothing is guessed. Link one in Engineering if it should have one.</div>}
+                    {part && !part.drawing && <div className="note-box">No drawing is linked to {part.partNumber}. The field stays blank; nothing is guessed. Link one in Engineering if it should have one, or link a drawing above.</div>}
                   </div>
                   <label>Validation form <small>from the Forms library</small><FormSelect value={form} onChange={setForm} partId={part?.id} /></label>
                 </div>

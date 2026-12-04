@@ -25,7 +25,9 @@ export type WoDetail = {
   id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null; priority: string; findings: string | null; include8D: boolean;
   dateDiscovered: string | null; discoveredBy: string | null; purchaseOrder: string | null; qtyAffected: number | null; warrantyClaim: string | null; recallNumber: string | null; repairMethod: string | null;
   partId: string | null; partNumber: string | null; partDescription: string | null; productLineId: string | null;
-  drawing: { id: string | null; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null } | null;
+  drawing: WoDrawing | null;
+  drawings?: WoDrawing[];
+  partDrawings?: DrawingPick[];
   workInstruction: { id: string; number: string; title: string; status: string; revision: string | null; fileName: string | null } | null;
   validationForm: { id: string; title: string; name: string; version: number } | null;
   filledForm: { id: string; filledId: string; status: string; name: string; version: number; updatedAt: string; updatedByName: string | null } | null;
@@ -37,13 +39,23 @@ export type WoDetail = {
   project: { id: string; name: string; status: string } | null;
 };
 
+export type DrawingPick = {
+  id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null;
+};
+
+export type WoDrawing = {
+  id: string; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null;
+  linkedAt?: string; linkedByName?: string | null;
+};
+
 export type PartPick = {
   id: string; partNumber: string; description: string | null; customer: string | null; productLineId: string; lineName: string | null;
   /** Set by the server when the part was found by another of its numbers (OR #, NAPA ...). */
   matched?: { number: string; label: string } | null;
   /** When the part was found by another number: partNumber is that number (what goes on the order) and this is the Part Master number. */
   masterPartNumber?: string; matchedOn?: string;
-  drawing: { id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null } | null;
+  drawing: DrawingPick | null;
+  drawings?: DrawingPick[];
 };
 export type WiPick = { id: string; number: string; title: string; status: string; revision: string | null };
 export type FormPick = { id: string; title: string; kind: string; category: string | null; fileName: string | null };

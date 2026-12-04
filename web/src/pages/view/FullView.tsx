@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, upload, type AppConfig, type FileRec } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { MarkupRec } from "../../lib/eng";
@@ -51,27 +51,32 @@ function Zoom({ zoom, setZoom }: { zoom: number; setZoom: (z: number) => void })
 /** A work order's drawing, the revision captured on the order, filling the whole window. Zoom, print, download. */
 export function FullDrawing() {
   const { id } = useParams();
+  const [params] = useSearchParams();
+  const drawingId = params.get("drawingId");
   const { w, error } = useWo(id);
   const [zoom, setZoom] = useState(1);
   const [marks, setMarks] = useState<MarkupRec[]>([]);
   const [showMarks, setShowMarks] = useState(true);
-  useEffect(() => { api<MarkupRec[]>(`/api/wo/${id}/drawing/markups`).then(setMarks).catch(() => undefined); }, [id]);
+  const list = w?.drawings?.length ? w.drawings : w?.drawing ? [w.drawing] : [];
+  const d = (drawingId ? list.find((x) => x.id === drawingId) : null) ?? list[0] ?? w?.drawing ?? null;
+  const qs = d?.id ? `?drawingId=${d.id}` : "";
+  useEffect(() => { api<MarkupRec[]>(`/api/wo/${id}/drawing/markups${qs}`).then(setMarks).catch(() => undefined); }, [id, qs]);
   if (error) return <div className="fv"><TopBar kind="Drawing" title="Couldn't open" /><div className="fv-msg error">{error}</div></div>;
   if (!w) return <div className="fv"><div className="fv-msg">Opening drawing…</div></div>;
-  if (!w.drawing?.revisionId) return <div className="fv"><TopBar kind="Drawing" title={w.number} /><div className="fv-msg">No drawing file on this order.</div></div>;
-  const name = w.drawing.fileName ?? "";
+  if (!d?.revisionId) return <div className="fv"><TopBar kind="Drawing" title={w.number} /><div className="fv-msg">No drawing file on this order.</div></div>;
+  const name = d.fileName ?? "";
   const kind = /\.pdf$/i.test(name) ? "pdf" : /\.(png|jpe?g|gif|webp)$/i.test(name) ? "image" : "none";
   return (
     <div className="fv">
-      <TopBar kind="Drawing" title={`${w.drawing.number} · Rev ${w.drawing.revision}`} sub={`${w.number} · ${name}`}>
+      <TopBar kind="Drawing" title={`${d.number} · Rev ${d.revision}`} sub={`${w.number} · ${name}`}>
         {kind !== "none" && <Zoom zoom={zoom} setZoom={setZoom} />}
         {marks.length > 0 && <button className={`fvb${showMarks ? " on" : ""}`} onClick={() => setShowMarks(!showMarks)}>Markups {showMarks ? "on" : "off"}</button>}
         <button className="fvb" onClick={() => window.print()}>Print</button>
-        <a className="fvb" href={`/api/wo/${id}/drawing/file?download=true`}>Download</a>
+        <a className="fvb" href={`/api/wo/${id}/drawing/file${qs}${qs ? "&" : "?"}download=true`}>Download</a>
       </TopBar>
       <main className="fv-scroll">
         <div className="fv-paper">
-          <DrawingViewer src={`/api/wo/${id}/drawing/file`} kind={kind} marks={showMarks ? marks : []} tool="none" onAdd={() => undefined} onSelect={() => undefined} selectedId={null} zoom={zoom} />
+          <DrawingViewer src={`/api/wo/${id}/drawing/file${qs}`} kind={kind} marks={showMarks ? marks : []} tool="none" onAdd={() => undefined} onSelect={() => undefined} selectedId={null} zoom={zoom} />
         </div>
       </main>
     </div>

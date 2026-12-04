@@ -2501,6 +2501,38 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("work_order_crew", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.WorkOrderDrawingLink", b =>
+                {
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("DrawingId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("DrawingRevisionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("LinkedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LinkedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Method")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("WorkOrderId", "DrawingId");
+
+                    b.HasIndex("DrawingId");
+
+                    b.HasIndex("DrawingRevisionId");
+
+                    b.ToTable("work_order_drawing_links", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.WorkOrderIssuedNumber", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3782,6 +3814,26 @@ namespace Torqd.Api.Data.Migrations
 
             modelBuilder.Entity("Torqd.Api.Domain.WorkOrderCrew", b =>
                 {
+                    b.HasOne("Torqd.Api.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkOrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.WorkOrderDrawingLink", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.Drawing", null)
+                        .WithMany()
+                        .HasForeignKey("DrawingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Torqd.Api.Domain.DrawingRevision", null)
+                        .WithMany()
+                        .HasForeignKey("DrawingRevisionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Torqd.Api.Domain.WorkOrder", null)
                         .WithMany()
                         .HasForeignKey("WorkOrderId")

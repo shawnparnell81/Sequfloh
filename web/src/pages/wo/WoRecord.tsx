@@ -4,14 +4,14 @@ import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize, typeBadge } from "../../lib/files";
-import { clock, HAS_TIME, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoPartLine } from "../../lib/wo";
+import { clock, HAS_TIME, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoDrawing, type WoPartLine } from "../../lib/wo";
 import { RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { fmtYmd } from "../../lib/dates";
 import { TesterFilesPanel } from "./TesterFilesPanel";
 import { useWoActions } from "./actions";
-import { FormSelect, PartPicker, WiSelect } from "./Pickers";
+import { FormSelect, PartPicker, PickWoDrawing, WiSelect } from "./Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
 import { CrewSessions } from "../../components/CrewSessions";
 import { PauseButtons, clockChanged, usePriorities } from "../../lib/floor";
@@ -37,6 +37,7 @@ export function WoRecord() {
   const [drop, setDrop] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [renumber, setRenumber] = useState<string | null>(null);
+  const [pickingDwg, setPickingDwg] = useState(false);
   useTabTitle(w?.number);
 
   const load = useCallback(() => api<WoDetail>(`/api/wo/${id}`).then(setW).catch((e) => setError(e.message)), [id]);
@@ -173,17 +174,39 @@ export function WoRecord() {
         )}
       </article>
 
-      {(w.kind !== "standard" || w.drawing) && (
+      {(() => {
+        const drawings: WoDrawing[] = w.drawings?.length ? w.drawings : w.drawing ? [w.drawing] : [];
+        const have = new Set(drawings.map((d) => d.id));
+        const quick = (w.partDrawings ?? []).filter((d) => !have.has(d.id));
+        const canLink = can("wo.edit") && open;
+        const openDwg = (d: WoDrawing) => full(`/view/wo/${w.id}/drawing?drawingId=${d.id}`, `dwg-${w.id}-${d.id}`);
+        const unlink = (d: WoDrawing) => { if (confirm(`Unlink drawing ${d.number} from this order? The drawing itself is not changed.`)) act(() => api(`/api/wo/${w.id}/drawings/${d.id}`, { method: "DELETE" })); };
+        return (
         <>
-          <div className="section-label">Linked documents <small>each opens full screen in its own window</small></div>
+          <div className="section-label">Linked documents <small>each opens full screen in its own window</small>
+            {canLink && <button className="mini" onClick={() => setPickingDwg(true)}>Link a drawing</button>}</div>
           <div className="doc-tiles">
-            {(w.kind === "fai" || w.drawing) && (
-              w.drawing?.revisionId
-                ? <button className="doc-tile dwg" onClick={() => full(`/view/wo/${w.id}/drawing`, `dwg-${w.id}`)}>
-                    <span className="dt-kind">Drawing</span><b className="mono">{w.drawing.number}</b><span>Rev {w.drawing.revision}{w.drawing.status && ` · ${w.drawing.status}`}</span>
-                    <small>{w.drawing.fileName}</small><em>Open full screen ↗</em></button>
-                : <div className="doc-tile empty"><span className="dt-kind">Drawing</span><b>{w.drawing ? w.drawing.number : "None linked"}</b><small>{w.drawing ? "That drawing has no revision file yet." : w.partNumber ? `No drawing is linked to ${w.partNumber}. Nothing is guessed.` : "No part on this order."}</small></div>
+            {drawings.map((d) => (
+              d.revisionId
+                ? <div key={d.id} className="doc-tile-wrap">
+                    <button className="doc-tile dwg" onClick={() => openDwg(d)}>
+                      <span className="dt-kind">Drawing</span><b className="mono">{d.number}</b><span>Rev {d.revision}{d.status && ` · ${d.status}`}</span>
+                      <small>{d.fileName}</small><em>Open full screen ↗</em></button>
+                    {canLink && <button className="mini ghost" onClick={() => unlink(d)}>Unlink</button>}
+                  </div>
+                : <div key={d.id} className="doc-tile empty"><span className="dt-kind">Drawing</span><b className="mono">{d.number}</b><small>That drawing has no revision file yet.</small>
+                    {canLink && <button className="mini ghost" onClick={() => unlink(d)}>Unlink</button>}</div>
+            ))}
+            {drawings.length === 0 && (
+              <div className="doc-tile empty"><span className="dt-kind">Drawing</span><b>None linked</b>
+                <small>{canLink ? "Link one from the part's drawings or search the library. Nothing is added automatically." : "None was linked to this order."}</small></div>
             )}
+            {canLink && quick.length > 0 && quick.map((d) => (
+              <button key={d.id} type="button" className="doc-tile empty" onClick={() => act(() => api(`/api/wo/${w.id}/drawings`, { method: "POST", body: { drawingId: d.id } }))}>
+                <span className="dt-kind">On the part</span><b className="mono">{d.drawingNumber}</b>
+                <span>{d.revision ? `Rev ${d.revision}` : "No revision file yet"}</span>
+                <em>Add to this order</em></button>
+            ))}
             {w.kind === "fai" && (
               w.validationForm
                 ? <button className="doc-tile form" onClick={() => full(`/view/wo/${w.id}/form`, `form-${w.id}`)}>
@@ -201,8 +224,11 @@ export function WoRecord() {
                 : <div className="doc-tile empty"><span className="dt-kind">Work instruction</span><b>Not included</b><small>{can("wo.edit") ? "Edit the order to attach one." : ""}</small></div>
             )}
           </div>
+          {pickingDwg && <PickWoDrawing exclude={have} onClose={() => setPickingDwg(false)}
+            onPick={async (d) => { await act(() => api(`/api/wo/${w.id}/drawings`, { method: "POST", body: { drawingId: d.id } })); setPickingDwg(false); }} />}
         </>
-      )}
+        );
+      })()}
 
       {w.kind === "repair" && (
         <>

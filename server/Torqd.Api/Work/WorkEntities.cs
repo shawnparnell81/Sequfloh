@@ -72,7 +72,7 @@ public class WorkOrder
     public string? PartDescription { get; set; }
     public Guid? ProductLineId { get; set; }
 
-    /// <summary>FAI: the drawing someone already linked to the part, and the revision current when the order was made. Never guessed.</summary>
+    /// <summary>The first drawing linked to the order (by drawing number) and the revision current when it was linked. Kept in step with work_order_drawing_links.</summary>
     public Guid? DrawingId { get; set; }
     public Guid? DrawingRevisionId { get; set; }
     public string? DrawingNumber { get; set; }
@@ -208,3 +208,17 @@ public class WorkOrderTestFile
     public string? UploadedByName { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
+
+/// <summary>A drawing someone linked to a work order. The drawing file, name and revision are never changed.</summary>
+public class WorkOrderDrawingLink
+{
+    public Guid WorkOrderId { get; set; }
+    public Guid DrawingId { get; set; }
+    /// <summary>The revision current when the drawing was linked, so the order keeps that file if a newer revision is added later.</summary>
+    public Guid? DrawingRevisionId { get; set; }
+    public DateTime LinkedAt { get; set; } = DateTime.UtcNow;
+    public string? LinkedByName { get; set; }
+    /// <summary>"manual" (picked on the order) or "carried" (copied from an older work order that already had a drawing on it).</summary>
+    public string Method { get; set; } = "manual";
+}
+

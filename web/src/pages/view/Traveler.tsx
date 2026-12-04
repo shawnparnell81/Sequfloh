@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, Fragment } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import type { WoDetail } from "../../lib/wo";
@@ -28,7 +28,9 @@ export function Traveler() {
           <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
           <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
           <dt>Status</dt><dd>{w.status}</dd>
-          {w.drawing && <><dt>Drawing</dt><dd className="mono">{w.drawing.number} rev {w.drawing.revision ?? "—"}</dd></>}
+          {(w.drawings?.length ? w.drawings : w.drawing ? [w.drawing] : []).map((d) => (
+            <Fragment key={d.id}><dt>Drawing</dt><dd className="mono">{d.number} rev {d.revision ?? "—"}</dd></Fragment>
+          ))}
           {w.workInstruction && <><dt>Work instruction</dt><dd className="mono">{w.workInstruction.number} rev {w.workInstruction.revision}</dd></>}
           {w.validationForm && <><dt>Validation form</dt><dd>{w.validationForm.name}</dd></>}
           <dt>Sign-off</dt><dd>{w.signedOffByName ? (w.signOffRequired ? `Signed by ${w.signedOffByName}` : `Completed by ${w.signedOffByName}`) : w.signOffRequired ? "Required" : "By the person who closes the order"}</dd>

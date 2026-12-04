@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { withMatch, type FormPick, type PartPick, type WiPick } from "../../lib/wo";
+import { withMatch, type DrawingPick, type FormPick, type PartPick, type WiPick } from "../../lib/wo";
+import { Modal } from "../../components/Modal";
 
 /** Type or scan a part number; the list shows matches from the Part Master with their linked drawing. */
 export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: (p: PartPick | null) => void }) {
@@ -34,7 +35,7 @@ export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: 
           {hits.map((h) => (
             <button type="button" key={h.id} onClick={() => { onPick(h); setOpen(false); }}>
               <b className="mono">{h.partNumber}</b><span>{h.description}</span>
-              <small>{h.lineName}{h.masterPartNumber && ` · matched on ${h.matchedOn} · Part Master ${h.masterPartNumber}`}{h.drawing ? ` · drawing ${h.drawing.drawingNumber}` : " · no drawing linked"}</small>
+              <small>{h.lineName}{h.masterPartNumber && ` · matched on ${h.matchedOn} · Part Master ${h.masterPartNumber}`}{(h.drawings?.length ? h.drawings : h.drawing ? [h.drawing] : []).length ? ` · drawing ${(h.drawings?.length ? h.drawings : [h.drawing!]).map((d) => d.drawingNumber).join(", ")}` : " · no drawing linked"}</small>
             </button>
           ))}
         </div>
@@ -76,3 +77,71 @@ export function FormSelect({ value, onChange, partId }: { value: string; onChang
     </>
   );
 }
+
+/** Search the drawings library and pick one to link to a work order. */
+export function PickWoDrawing({ exclude, onClose, onPick }: { exclude?: Set<string>; onClose: () => void; onPick: (d: DrawingPick) => void }) {
+  const [q, setQ] = useState("");
+  const [rows, setRows] = useState<DrawingPick[] | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => api<DrawingPick[]>(`/api/wo/drawings?q=${encodeURIComponent(q)}`).then(setRows).catch(() => setRows([])), 180);
+    return () => clearTimeout(t);
+  }, [q]);
+  const skip = exclude ?? new Set<string>();
+  return (
+    <Modal title="Link a drawing" onClose={onClose} wide>
+      <input className="picker-search" placeholder="Search drawing number or title" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+      <div className="picker-list">
+        {rows?.length === 0 && <p className="muted pad">No drawings found.</p>}
+        {rows?.filter((d) => !skip.has(d.id)).slice(0, 200).map((d) => (
+          <button type="button" key={d.id} className="picker-row" onClick={() => onPick(d)}>
+            <span className="mono b">{d.drawingNumber}</span>
+            <span>{d.title ?? ""}</span>
+            <span className="mono">{d.revision ? `Rev ${d.revision}` : "No revision"}</span>
+            <span className={`state ${d.revisionStatus === "Released" ? "ok" : "off"}`}>{d.revisionStatus ?? ""}</span>
+          </button>
+        ))}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Drawings on a new work order. The part's already-linked drawings are offered as one-click picks;
+ * nothing is added until someone picks one. Search is also available.
+ */
+export function WoDrawingPicks({ partId, selected, onChange, excludeIds, hint }: { partId?: string | null; selected: DrawingPick[]; onChange: (rows: DrawingPick[]) => void; excludeIds?: string[]; hint?: string }) {
+  const [suggest, setSuggest] = useState<DrawingPick[]>([]);
+  const [picking, setPicking] = useState(false);
+  useEffect(() => {
+    if (!partId) { setSuggest([]); return; }
+    api<DrawingPick[]>(`/api/wo/parts/${partId}/drawings`).then(setSuggest).catch(() => setSuggest([]));
+  }, [partId]);
+  const have = new Set([...selected.map((d) => d.id), ...(excludeIds ?? [])]);
+  const quick = suggest.filter((d) => !have.has(d.id));
+  const add = (d: DrawingPick) => { if (!have.has(d.id)) onChange([...selected, d]); };
+  return (
+    <div className="field span2">
+      <span className="flabel">Drawings <small>{hint ?? "Optional · pick from the part or search. Nothing is added automatically."}</small></span>
+      {selected.length === 0 && !(excludeIds && excludeIds.length) && <div className="note-box">No drawing on this order yet.</div>}
+      {selected.map((d) => (
+        <div className="picked" key={d.id}>
+          <b className="mono">{d.drawingNumber}</b>
+          <span>{d.revision ? `Rev ${d.revision}` : "No revision file yet"}</span>
+          <small>{d.revisionStatus ?? d.title ?? ""}</small>
+          <button type="button" className="mini ghost" onClick={() => onChange(selected.filter((x) => x.id !== d.id))}>Remove</button>
+        </div>
+      ))}
+      {quick.length > 0 && (
+        <div className="wo-dwg-quick">
+          <small className="hint">On the part, not yet on this order:</small>
+          {quick.map((d) => (
+            <button type="button" key={d.id} className="btn" onClick={() => add(d)}>{d.drawingNumber}{d.revision ? ` · Rev ${d.revision}` : ""} — add</button>
+          ))}
+        </div>
+      )}
+      <div className="panel-acts"><button type="button" className="btn" onClick={() => setPicking(true)}>Link a drawing</button></div>
+      {picking && <PickWoDrawing exclude={have} onClose={() => setPicking(false)} onPick={(d) => { add(d); setPicking(false); }} />}
+    </div>
+  );
+}
+

@@ -17,12 +17,13 @@ public record WoPartLine(string PartNumber, string? Description, decimal Quantit
 /// Part Master number, as in QualGuard IQ. Left out, or not one of the part's numbers, the Part Master number is used.</summary>
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
     Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null, string? PartNumber = null,
-    string? Priority = null, string? Findings = null, bool Include8D = false, WoFound? Found = null);
+    string? Priority = null, string? Findings = null, bool Include8D = false, WoFound? Found = null, List<Guid>? DrawingIds = null);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
     Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, bool Include8D = false, WoFound? Found = null);
 public record WoNumber(string? Number);
 public record WoReason(string? Reason);
 public record WoCrewAdd(Guid UserId);
+public record WoDrawingLink(Guid DrawingId);
 
 /// <summary>Work orders: every type, opt-in sign-off, repair parts lists and work instructions, FAI drawings and validation forms, crew, closer and clocks.</summary>
 public static class WorkOrderEndpoints
@@ -89,15 +90,17 @@ public static class WorkOrderEndpoints
             }
             var key = q?.Trim().ToLowerInvariant();
             var parts = await p.OrderBy(x => x.PartKey == key ? 0 : 1).ThenBy(x => x.PartKey).Take(25).ToListAsync();
+            var byPart = await DrawingsForPartsAsync(db, parts.Select(x => x.Id).ToList());
             var result = new List<object>();
             foreach (var x in parts)
             {
-                var (dwg, rev) = await LinkedDrawingAsync(db, x.Id);
+                var dwgs = byPart.GetValueOrDefault(x.Id) ?? [];
                 result.Add(new
                 {
                     x.Id, x.PartNumber, x.Description, x.Customer, x.ProductLineId, matched = MatchedNumber(x, q),
                     lineName = await db.ProductLines.Where(l => l.Id == x.ProductLineId).Select(l => l.Name).FirstOrDefaultAsync(),
-                    drawing = dwg is null ? null : new { dwg.Id, dwg.DrawingNumber, dwg.Title, revisionId = rev?.Id, revision = rev?.Revision, revisionStatus = rev?.Status },
+                    drawing = dwgs.Count == 0 ? null : dwgs[0],
+                    drawings = dwgs,
                 });
             }
             return Results.Ok(result);
@@ -122,6 +125,32 @@ public static class WorkOrderEndpoints
 
         g.MapGet("/people", async (TorqdDb db) => Results.Ok(await db.Users.AsNoTracking().Where(u => u.IsActive).OrderBy(u => u.DisplayName)
             .Select(u => new { u.Id, u.DisplayName }).ToListAsync())).RequireAny(Permissions.WoEdit, Permissions.TimeManage);
+
+        // Drawings the order form can pick, without needing Engineering access. The files themselves are never changed.
+        g.MapGet("/drawings", async (string? q, TorqdDb db) =>
+        {
+            var ds = db.Drawings.AsNoTracking().AsQueryable();
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+                ds = ds.Where(d => EF.Functions.ILike(d.DrawingNumber, like, "\\") || EF.Functions.ILike(d.Title ?? "", like, "\\"));
+            }
+            var rows = await ds.OrderBy(d => d.NumberKey).Take(200).Select(d => new
+            {
+                d.Id, d.DrawingNumber, d.Title,
+                revisionId = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => (Guid?)r.Id).FirstOrDefault(),
+                revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
+                revisionStatus = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
+            }).ToListAsync();
+            return Results.Ok(rows);
+        }).RequireAny(Permissions.WoView);
+
+        g.MapGet("/parts/{partId:guid}/drawings", async (Guid partId, TorqdDb db) =>
+        {
+            if (!await db.Parts.AnyAsync(p => p.Id == partId)) return Results.NotFound();
+            var byPart = await DrawingsForPartsAsync(db, [partId]);
+            return Results.Ok(byPart.GetValueOrDefault(partId) ?? []);
+        }).RequireAny(Permissions.WoView);
 
         g.MapGet("/export", async (string? format, string? status, Guid? typeId, string? q, TorqdDb db) =>
         {
@@ -192,12 +221,17 @@ public static class WorkOrderEndpoints
             var w = new WorkOrder { TypeId = type.Id, ProjectId = req.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
             if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.Include8D, req.Found), true) is { } aerr)
                 return Validate.Problem(aerr);
+            var drawingIds = (req.DrawingIds ?? []).Distinct().ToList();
+            if (drawingIds.Count > 0 && await db.Drawings.CountAsync(d => drawingIds.Contains(d.Id)) != drawingIds.Count)
+                return Validate.Problem("That drawing doesn't exist.");
 
             await using var tx = await db.Database.BeginTransactionAsync();
             await NumberAsync(db, w, type);
             db.WorkOrders.Add(w);
             if (type.Kind == WoKind.Repair && req.Parts is { Count: > 0 })
                 for (var i = 0; i < req.Parts.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, req.Parts[i]));
+            await db.SaveChangesAsync();
+            await PersistDrawingLinksAsync(db, w, me.DisplayName, drawingIds);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             await audit.RecordAsync("create", "work-order", w.Id.ToString(), $"Created work order {w.Number}");
@@ -213,7 +247,13 @@ public static class WorkOrderEndpoints
             if (Validate.Required(req.Title, "Description", 300) is { } err) return Validate.Problem(err);
             if (!req.SignOffRequired && w.SignedOffAt is not null) return Validate.Problem("This order is already signed off. Undo the sign-off first.", 409);
             var type = await db.WorkOrderTypes.FirstAsync(t => t.Id == w.TypeId);
+            var partChanged = req.PartId != w.PartId;
             if (await ApplyAsync(db, w, type, req, false) is { } aerr) return Validate.Problem(aerr);
+            if (type.Kind == WoKind.Fai && partChanged)
+            {
+                db.WorkOrderDrawingLinks.RemoveRange(await db.WorkOrderDrawingLinks.Where(l => l.WorkOrderId == w.Id).ToListAsync());
+                await PersistDrawingLinksAsync(db, w, (await current.GetAsync())?.DisplayName);
+            }
             w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "work-order", id.ToString(), $"Edited work order {w.Number}");
@@ -406,20 +446,50 @@ public static class WorkOrderEndpoints
             return Results.NoContent();
         }).RequireAny(Permissions.WoEdit);
 
-        // ---------- Linked documents (opened full window from the order) ----------
-        g.MapGet("/{id:guid}/drawing/file", async (Guid id, bool? download, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        g.MapPost("/{id:guid}/drawings", async (Guid id, WoDrawingLink req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
-            var r = await (from w in db.WorkOrders join d in db.DrawingRevisions on w.DrawingRevisionId equals d.Id where w.Id == id select d).AsNoTracking().FirstOrDefaultAsync(ct);
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            if (!WoStatus.Open.Contains(w.Status)) return Validate.Problem("Reopen the order before editing it.", 409);
+            if (await AddDrawingLinkAsync(db, w, req.DrawingId, (await current.GetAsync())?.DisplayName) is { } err) return Validate.Problem(err);
+            await SyncDrawingSnapshotAsync(db, w);
+            w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            var number = await db.Drawings.Where(d => d.Id == req.DrawingId).Select(d => d.DrawingNumber).FirstAsync();
+            await audit.RecordAsync("edit", "work-order", id.ToString(), $"Linked drawing {number} to {w.Number}");
+            return Results.Ok(new { id, drawingId = req.DrawingId });
+        }).RequireAny(Permissions.WoEdit);
+
+        g.MapDelete("/{id:guid}/drawings/{drawingId:guid}", async (Guid id, Guid drawingId, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
+            if (w is null) return Results.NotFound();
+            if (!WoStatus.Open.Contains(w.Status)) return Validate.Problem("Reopen the order before editing it.", 409);
+            var link = await db.WorkOrderDrawingLinks.FirstOrDefaultAsync(x => x.WorkOrderId == id && x.DrawingId == drawingId);
+            if (link is null) return Results.NotFound();
+            var number = await db.Drawings.Where(d => d.Id == drawingId).Select(d => d.DrawingNumber).FirstOrDefaultAsync();
+            db.WorkOrderDrawingLinks.Remove(link);
+            await SyncDrawingSnapshotAsync(db, w);
+            w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-order", id.ToString(), $"Unlinked drawing {number} from {w.Number}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.WoEdit);
+
+        // ---------- Linked documents (opened full window from the order) ----------
+        g.MapGet("/{id:guid}/drawing/file", async (Guid id, Guid? drawingId, bool? download, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>
+        {
+            var r = await LinkedRevisionAsync(db, id, drawingId, ct);
             if (r is null) return Results.NotFound();
             return download == true ? Results.File(await store.OpenReadAsync(r.StorageKey, ct), r.ContentType, r.FileName)
                 : await FileServing.InlineAsync(r.FileName, r.ContentType, r.StorageKey, store, response, ct);
         }).RequireAny(Permissions.WoView);
 
-        g.MapGet("/{id:guid}/drawing/markups", async (Guid id, TorqdDb db) =>
+        g.MapGet("/{id:guid}/drawing/markups", async (Guid id, Guid? drawingId, TorqdDb db, CancellationToken ct) =>
         {
-            var rid = await db.WorkOrders.Where(w => w.Id == id).Select(w => w.DrawingRevisionId).FirstOrDefaultAsync();
-            if (rid is null) return Results.Ok(Array.Empty<object>());
-            return Results.Ok((await db.Markups.AsNoTracking().Where(m => m.RevisionId == rid).OrderBy(m => m.CreatedAt).ToListAsync())
+            var r = await LinkedRevisionAsync(db, id, drawingId, ct);
+            if (r is null) return Results.Ok(Array.Empty<object>());
+            return Results.Ok((await db.Markups.AsNoTracking().Where(m => m.RevisionId == r.Id).OrderBy(m => m.CreatedAt).ToListAsync(ct))
                 .Select(m => new { m.Id, m.Page, m.Kind, geometry = JsonDocument.Parse(m.Geometry).RootElement, m.Color, m.Text, m.CreatedAt, m.CreatedByName, m.CreatedById }));
         }).RequireAny(Permissions.WoView);
 
@@ -555,6 +625,85 @@ public static class WorkOrderEndpoints
         return (d, rev);
     }
 
+    /// <summary>The newest released revision of a drawing, or the newest if none is released yet.</summary>
+    public static async Task<DrawingRevision?> CurrentRevisionAsync(TorqdDb db, Guid drawingId)
+    {
+        var revs = db.DrawingRevisions.AsNoTracking().Where(r => r.DrawingId == drawingId);
+        return await revs.Where(r => r.Status == RevisionStatus.Released).OrderByDescending(r => r.Seq).FirstOrDefaultAsync()
+               ?? await revs.OrderByDescending(r => r.Seq).FirstOrDefaultAsync();
+    }
+
+    /// <summary>Every drawing someone already linked to the given parts, each with the revision to use, ordered by drawing number.</summary>
+    public static async Task<Dictionary<Guid, List<object>>> DrawingsForPartsAsync(TorqdDb db, List<Guid> partIds)
+    {
+        var result = partIds.Distinct().ToDictionary(id => id, _ => new List<object>());
+        if (result.Count == 0) return result;
+        var rows = await (from l in db.PartDrawingLinks.AsNoTracking().Where(l => partIds.Contains(l.PartId))
+                          join d in db.Drawings.AsNoTracking() on l.DrawingId equals d.Id
+                          orderby l.PartId, d.NumberKey
+                          select new { l.PartId, d.Id, d.DrawingNumber, d.Title }).ToListAsync();
+        foreach (var row in rows)
+        {
+            var rev = await CurrentRevisionAsync(db, row.Id);
+            result[row.PartId].Add(new { row.Id, row.DrawingNumber, row.Title, revisionId = rev?.Id, revision = rev?.Revision, revisionStatus = rev?.Status });
+        }
+        return result;
+    }
+
+    /// <summary>Adds a drawing to the order if it isn't already linked. Does not save. Returns an error when the drawing isn't there.</summary>
+    public static async Task<string?> AddDrawingLinkAsync(TorqdDb db, WorkOrder w, Guid drawingId, string? by)
+    {
+        if (!await db.Drawings.AnyAsync(d => d.Id == drawingId)) return "That drawing doesn't exist.";
+        if (db.WorkOrderDrawingLinks.Local.Any(l => l.WorkOrderId == w.Id && l.DrawingId == drawingId && db.Entry(l).State != EntityState.Deleted)
+            || await db.WorkOrderDrawingLinks.AnyAsync(l => l.WorkOrderId == w.Id && l.DrawingId == drawingId))
+            return null;
+        var rev = await CurrentRevisionAsync(db, drawingId);
+        db.WorkOrderDrawingLinks.Add(new WorkOrderDrawingLink { WorkOrderId = w.Id, DrawingId = drawingId, DrawingRevisionId = rev?.Id, LinkedByName = by, Method = "manual" });
+        return null;
+    }
+
+    /// <summary>Keeps the order's single drawing fields in step with the first linked drawing, so the traveler and the original viewer still work.</summary>
+    public static async Task SyncDrawingSnapshotAsync(TorqdDb db, WorkOrder w)
+    {
+        var links = (await db.WorkOrderDrawingLinks.Where(l => l.WorkOrderId == w.Id).ToListAsync())
+            .Concat(db.WorkOrderDrawingLinks.Local.Where(l => l.WorkOrderId == w.Id))
+            .Distinct()
+            .Where(l => db.Entry(l).State != EntityState.Deleted)
+            .ToList();
+        if (links.Count == 0)
+        {
+            w.DrawingId = null; w.DrawingRevisionId = null; w.DrawingNumber = null; w.DrawingRevision = null;
+            return;
+        }
+        var ids = links.Select(l => l.DrawingId).ToList();
+        var firstId = await db.Drawings.AsNoTracking().Where(d => ids.Contains(d.Id)).OrderBy(d => d.NumberKey).Select(d => d.Id).FirstAsync();
+        var first = links.First(l => l.DrawingId == firstId);
+        var d = await db.Drawings.AsNoTracking().FirstAsync(x => x.Id == first.DrawingId);
+        var rev = first.DrawingRevisionId is { } rid ? await db.DrawingRevisions.AsNoTracking().FirstOrDefaultAsync(r => r.Id == rid) : null;
+        w.DrawingId = d.Id; w.DrawingNumber = d.DrawingNumber; w.DrawingRevisionId = first.DrawingRevisionId; w.DrawingRevision = rev?.Revision;
+    }
+
+    /// <summary>Writes the FAI auto-linked drawing and any extra picks into the link table, then keeps the order's drawing fields in step.</summary>
+    public static async Task PersistDrawingLinksAsync(TorqdDb db, WorkOrder w, string? by, IEnumerable<Guid>? extraIds = null)
+    {
+        if (w.DrawingId is { } autoId) await AddDrawingLinkAsync(db, w, autoId, by);
+        foreach (var did in (extraIds ?? []).Distinct()) await AddDrawingLinkAsync(db, w, did, by);
+        if (db.WorkOrderDrawingLinks.Local.Any(l => l.WorkOrderId == w.Id && db.Entry(l).State != EntityState.Deleted)
+            || await db.WorkOrderDrawingLinks.AnyAsync(l => l.WorkOrderId == w.Id))
+            await SyncDrawingSnapshotAsync(db, w);
+    }
+
+    /// <summary>The revision file captured on the order, or on a specific linked drawing when drawingId is set.</summary>
+    public static async Task<DrawingRevision?> LinkedRevisionAsync(TorqdDb db, Guid workOrderId, Guid? drawingId, CancellationToken ct)
+    {
+        if (drawingId is { } did)
+        {
+            var rid = await db.WorkOrderDrawingLinks.AsNoTracking().Where(l => l.WorkOrderId == workOrderId && l.DrawingId == did).Select(l => l.DrawingRevisionId).FirstOrDefaultAsync(ct);
+            return rid is { } r ? await db.DrawingRevisions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == r, ct) : null;
+        }
+        return await (from w in db.WorkOrders.AsNoTracking() join d in db.DrawingRevisions.AsNoTracking() on w.DrawingRevisionId equals d.Id where w.Id == workOrderId select d).FirstOrDefaultAsync(ct);
+    }
+
     private static async Task<string?> ApplyAsync(TorqdDb db, WorkOrder w, WorkOrderType type, WoSave r, bool creating)
     {
         if ((r.Customer?.Length ?? 0) > 200) return "Customer is too long.";
@@ -617,6 +766,8 @@ public static class WorkOrderEndpoints
         await using var tx = await db.Database.BeginTransactionAsync();
         await NumberAsync(db, w, type);
         db.WorkOrders.Add(w);
+        await db.SaveChangesAsync();
+        await PersistDrawingLinksAsync(db, w, me.DisplayName);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return (w, null);
@@ -743,6 +894,11 @@ public static class WorkOrderEndpoints
         db.WorkOrders.Add(w);
         for (var i = 0; i < lines.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, lines[i]));
         await db.SaveChangesAsync();
+        var links = await db.WorkOrderDrawingLinks.AsNoTracking().Where(l => l.WorkOrderId == src.Id).ToListAsync();
+        foreach (var l in links)
+            db.WorkOrderDrawingLinks.Add(new WorkOrderDrawingLink { WorkOrderId = w.Id, DrawingId = l.DrawingId, DrawingRevisionId = l.DrawingRevisionId, LinkedByName = me.DisplayName, Method = "manual" });
+        await PersistDrawingLinksAsync(db, w, me.DisplayName);
+        await db.SaveChangesAsync();
         await tx.CommitAsync();
         await audit.RecordAsync("create", "work-order", w.Id.ToString(), $"Duplicated {src.Number} as {w.Number}");
         return Results.Created($"/api/wo/{w.Id}", new { id = w.Id, number = w.Number });
@@ -790,8 +946,21 @@ public static class WorkOrderEndpoints
             .Select(x => new { x.Id, x.Number, x.Title, x.Status,
                 revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
                 fileName = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault() }).FirstOrDefaultAsync() : null;
-        var drawingFile = w.DrawingRevisionId is { } drid ? await db.DrawingRevisions.AsNoTracking().Where(r => r.Id == drid).Select(r => new { r.FileName, r.Status }).FirstOrDefaultAsync() : null;
-        var drawingTitle = w.DrawingId is { } did ? await db.Drawings.Where(d => d.Id == did).Select(d => d.Title).FirstOrDefaultAsync() : null;
+        var drawings = await (from l in db.WorkOrderDrawingLinks.AsNoTracking().Where(l => l.WorkOrderId == w.Id)
+                              join d in db.Drawings.AsNoTracking() on l.DrawingId equals d.Id
+                              join r in db.DrawingRevisions.AsNoTracking() on l.DrawingRevisionId equals r.Id into rj
+                              from r in rj.DefaultIfEmpty()
+                              orderby d.NumberKey
+                              select new { id = d.Id, number = d.DrawingNumber, title = d.Title, revision = r != null ? r.Revision : null, revisionId = l.DrawingRevisionId, fileName = r != null ? r.FileName : null, status = r != null ? r.Status : null, l.LinkedAt, l.LinkedByName }).ToListAsync();
+        // Older FAI orders stored a drawing on the order row before the link table existed; show that if there are no link rows yet.
+        if (drawings.Count == 0 && w.DrawingId is { } snapId && w.DrawingNumber is not null)
+        {
+            var drawingFile = w.DrawingRevisionId is { } drid ? await db.DrawingRevisions.AsNoTracking().Where(r => r.Id == drid).Select(r => new { r.FileName, r.Status }).FirstOrDefaultAsync() : null;
+            var drawingTitle = await db.Drawings.Where(d => d.Id == snapId).Select(d => d.Title).FirstOrDefaultAsync();
+            drawings.Add(new { id = snapId, number = w.DrawingNumber, title = drawingTitle, revision = w.DrawingRevision, revisionId = w.DrawingRevisionId, fileName = drawingFile?.FileName, status = drawingFile?.Status, LinkedAt = w.CreatedAt, LinkedByName = w.CreatedByName });
+        }
+        var drawing = drawings.Count == 0 ? null : drawings[0];
+        var partDrawings = w.PartId is { } pid ? (await DrawingsForPartsAsync(db, [pid])).GetValueOrDefault(pid) ?? [] : [];
         var blank = w.ValidationFormId is { } vid ? await db.FormTemplates.AsNoTracking().Where(t => t.Id == vid)
             .Select(t => new { t.Id, t.Title, name = db.Files.Where(f => f.Id == t.FileId).Select(f => f.Name).FirstOrDefault(), version = db.Files.Where(f => f.Id == t.FileId).Select(f => f.CurrentVersion).FirstOrDefault() }).FirstOrDefaultAsync() : null;
         var filledRec = blank is null ? null : await db.FilledForms.AsNoTracking().Where(f => f.WorkOrderId == w.Id && f.TemplateId == blank.Id).OrderBy(f => f.CreatedAt).FirstOrDefaultAsync();
@@ -801,7 +970,7 @@ public static class WorkOrderEndpoints
         {
             card, typeName = type.Name, kind = type.Kind, typeColor = type.Color,
             w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.Findings, w.Include8D, w.DateDiscovered, w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
-            drawing = w.DrawingNumber is null ? null : new { id = w.DrawingId, number = w.DrawingNumber, revision = w.DrawingRevision, revisionId = w.DrawingRevisionId, title = drawingTitle, fileName = drawingFile?.FileName, status = drawingFile?.Status },
+            drawing, drawings, partDrawings,
             workInstruction = wi, validationForm = blank, filledForm = filled,
             w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,
             w.HoldReason, w.StartedAt, w.ClosedAt, w.ClosedByName, w.CloseNote, w.CancelledAt, w.CancelledByName, w.CancelReason,

@@ -24,6 +24,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<WorkOrderCrew> WorkOrderCrew => Set<WorkOrderCrew>();
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
     public DbSet<WorkOrderTestFile> WorkOrderTestFiles => Set<WorkOrderTestFile>();
+    public DbSet<WorkOrderDrawingLink> WorkOrderDrawingLinks => Set<WorkOrderDrawingLink>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
     public DbSet<InspectionRequest> InspectionRequests => Set<InspectionRequest>();
     public DbSet<DayClockEntry> DayClock => Set<DayClockEntry>();
@@ -306,6 +307,17 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasIndex(x => x.WorkOrderId);
             e.HasIndex(x => x.FileId);
             e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WorkOrderDrawingLink>(e =>
+        {
+            e.ToTable("work_order_drawing_links");
+            e.HasKey(x => new { x.WorkOrderId, x.DrawingId });
+            e.Property(x => x.LinkedByName).HasMaxLength(200);
+            e.Property(x => x.Method).HasMaxLength(20);
+            e.HasIndex(x => x.DrawingId);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<DrawingRevision>().WithMany().HasForeignKey(x => x.DrawingRevisionId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<InspectionRequest>(e =>
         {

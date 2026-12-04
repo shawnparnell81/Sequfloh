@@ -36,10 +36,10 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         return c;
     }
 
-    static object Wo(Guid typeId, string title, Guid? partId = null, bool signOff = false, Guid? wi = null, Guid? form = null, object[]? parts = null) => new
+    static object Wo(Guid typeId, string title, Guid? partId = null, bool signOff = false, Guid? wi = null, Guid? form = null, object[]? parts = null, Guid[]? drawingIds = null) => new
     {
         typeId, title, partId, customer = (string?)null, quantity = (int?)null, notes = (string?)null, signOffRequired = signOff,
-        workInstructionId = wi, validationFormId = form, parts,
+        workInstructionId = wi, validationFormId = form, parts, drawingIds,
     };
 
     [Fact]
@@ -110,8 +110,10 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         var d1 = await Json(await c.GetAsync($"/api/wo/{w1}"));
         Assert.Equal("TD-100", d1.GetProperty("drawing").GetProperty("number").GetString());
         Assert.Equal("B", d1.GetProperty("drawing").GetProperty("revision").GetString());
+        Assert.Equal(1, d1.GetProperty("drawings").GetArrayLength());
         Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{w2}"))).GetProperty("drawing").ValueKind);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/wo/{w1}/drawing/file")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/wo/{w1}/drawing/file?drawingId={dwgId}")).StatusCode);
 
         var fill = await Json(await c.PostAsync($"/api/wo/{w1}/validation/fill", null));
         Assert.True(fill.GetProperty("created").GetBoolean());
@@ -131,8 +133,10 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal(1, alongside.GetArrayLength());
         var faiStem = Torqd.Api.Work.WorkOrderEndpoints.NumberStem("TF", null, DateTime.UtcNow);
         Assert.Equal(faiStem + "001", alongside[0].GetProperty("workOrderNumber").GetString());
-        // w2 already used 002 (same type, no line code); a duplicate of w1 takes the next number
-        Assert.Equal(faiStem + "003", (await Json(await c.PostAsync($"/api/wo/{w1}/duplicate", null))).GetProperty("number").GetString());
+        // w2 already used 002 (same type, no line code); a duplicate of w1 takes the next number and keeps the linked drawing
+        var copy = await Json(await c.PostAsync($"/api/wo/{w1}/duplicate", null));
+        Assert.Equal(faiStem + "003", copy.GetProperty("number").GetString());
+        Assert.Equal("TD-100", (await Json(await c.GetAsync($"/api/wo/{copy.GetProperty("id").GetGuid()}"))).GetProperty("drawing").GetProperty("number").GetString());
         Assert.Equal("Test Blank Form.csv", (await Json(await c.GetAsync($"/api/wo-files/{copyId}"))).GetProperty("file").GetProperty("name").GetString());
 
         // Order files live on the order, not in the File Explorer.
@@ -294,5 +298,56 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/wo/{b.GetProperty("id").GetGuid()}")).StatusCode);
         var d = await Create(c, Wo(typ, "Test after delete", partId: part));
         Assert.Equal(stem + "003", d.GetProperty("number").GetString());
+    }
+
+
+    [Fact]
+    public async Task Work_orders_can_link_and_unlink_drawings()
+    {
+        var c = await app.SetupAdminAsync();
+        var t = await Type(c, "Test Standard", "TS", "standard");
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
+        var part = (await Json(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-300", description = "Test", drawingNumber = "TD-200", customer = (string?)null, notes = (string?)null }))).GetProperty("id").GetGuid();
+        async Task<Guid> Import(string number, string rev, string file)
+        {
+            var form = new MultipartFormDataContent { { new StringContent("Released"), "status" }, { new ByteArrayContent("%PDF-1.4 test"u8.ToArray()), "files", file }, { new StringContent(number), "numbers" }, { new StringContent(rev), "revisions" } };
+            Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/eng/drawings/import", form)).StatusCode);
+            var rows = await Json(await c.GetAsync($"/api/eng/drawings?q={number}"));
+            return rows[0].GetProperty("id").GetGuid();
+        }
+        var a = await Import("TD-200", "A", "TD-200 test.pdf");
+        var b = await Import("TD-201", "C", "TD-201 test.pdf");
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/eng/parts/{part}/link", new { drawingId = a })).StatusCode);
+
+        var id = (await Create(c, Wo(t, "Test standard order", part))).GetProperty("id").GetGuid();
+        var before = await Json(await c.GetAsync($"/api/wo/{id}"));
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("drawing").ValueKind);
+        Assert.Equal(0, before.GetProperty("drawings").GetArrayLength());
+        Assert.Equal(a, before.GetProperty("partDrawings")[0].GetProperty("id").GetGuid());
+
+        var hits = await Json(await c.GetAsync("/api/wo/drawings?q=TD-201"));
+        Assert.Contains(hits.EnumerateArray(), x => x.GetProperty("id").GetGuid() == b);
+        var onPart = await Json(await c.GetAsync($"/api/wo/parts/{part}/drawings"));
+        Assert.Equal(a, onPart[0].GetProperty("id").GetGuid());
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/wo/{id}/drawings", new { drawingId = a })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/wo/{id}/drawings", new { drawingId = b })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/wo/{id}/drawings", new { drawingId = a })).StatusCode); // already linked is fine
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/wo/{id}/drawings", new { drawingId = Guid.NewGuid() })).StatusCode);
+
+        var after = await Json(await c.GetAsync($"/api/wo/{id}"));
+        Assert.Equal(2, after.GetProperty("drawings").GetArrayLength());
+        Assert.Equal("TD-200", after.GetProperty("drawing").GetProperty("number").GetString());
+        Assert.Equal("A", after.GetProperty("drawing").GetProperty("revision").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/wo/{id}/drawing/file")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/wo/{id}/drawing/file?drawingId={b}")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/wo/{id}/drawings/{a}")).StatusCode);
+        var left = await Json(await c.GetAsync($"/api/wo/{id}"));
+        Assert.Equal(1, left.GetProperty("drawings").GetArrayLength());
+        Assert.Equal("TD-201", left.GetProperty("drawing").GetProperty("number").GetString());
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/wo/{id}/drawings/{b}")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("drawing").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/wo/{id}/drawing/file")).StatusCode);
     }
 }
