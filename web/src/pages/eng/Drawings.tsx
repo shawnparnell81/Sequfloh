@@ -20,6 +20,7 @@ export function Drawings() {
   const [lineId, setLineId] = useState("");
   const [folderId, setFolderId] = useState("");
   const [folders, setFolders] = useState<DrawingFolder[]>([]);
+  const [openFolders, setOpenFolders] = useState<Set<string>>(new Set());
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -41,6 +42,7 @@ export function Drawings() {
   useEffect(() => { const t = setTimeout(load, 150); return () => clearTimeout(t); }, [load]);
   useEffect(() => { loadFolders(); }, [loadFolders]);
   const canMove = can("drawings.edit");
+  const pathById = new Map(folderPaths(folders).map((f) => [f.id, f.path]));
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   useEffect(() => { api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, []);
 
@@ -66,10 +68,10 @@ export function Drawings() {
           <option value="">All product lines</option>
           {lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
         </select>
-        <select value={folderId} onChange={(e) => setFolderId(e.target.value)} aria-label="Drawing folder">
-          <option value="">All folders</option>
+        <select value={folderId === "" ? "all" : folderId} onChange={(e) => setFolderId(e.target.value === "all" ? "" : e.target.value)} aria-label="Drawing folder">
+          <option value="all">All folders</option>
           <option value="none">Not in a folder</option>
-          {folders.map((f) => <option key={f.id} value={f.id}>{f.name} ({f.drawings})</option>)}
+          {folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path} ({f.drawings})</option>)}
         </select>
         {canMove && <button className="btn ghost" onClick={() => setManaging(true)}>Folders</button>}
         <span className="spacer" />
@@ -79,6 +81,29 @@ export function Drawings() {
         <span className="count">{rows?.length ?? 0} drawings</span>
         <PrintButton />
       </div>
+      <nav className="crumbs no-print" aria-label="Drawing folder path">
+        <button type="button" className={folderId === "" ? "here" : ""} onClick={() => setFolderId("")}>All drawings</button>
+        {folderId && folderId !== "none" && crumbsFor(folders, folderId).map((c) => (
+          <span key={c.id}><i>/</i><button type="button" className={c.id === folderId ? "here" : ""} onClick={() => setFolderId(c.id)}>{c.name}</button></span>
+        ))}
+        {folderId === "none" && <span><i>/</i><button type="button" className="here">Not in a folder</button></span>}
+      </nav>
+      <div className="df-layout">
+      <aside className="df-tree no-print" aria-label="Drawing folders">
+        <button type="button" className={`df-node${folderId === "" ? " on" : ""}`} onClick={() => setFolderId("")}>All drawings</button>
+        <FolderBranch folders={folders} parentId={null} depth={0} current={folderId} open={openFolders} onToggle={(id) => setOpenFolders((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })} onPick={setFolderId} />
+        <button type="button" className={`df-node${folderId === "none" ? " on" : ""}`} onClick={() => setFolderId("none")}>Not in a folder</button>
+      </aside>
+      <div className="df-main">
+      {(() => {
+        const parent = folderId && folderId !== "none" ? folderId : null;
+        const kids = folderId === "none" ? [] : folders.filter((f) => (f.parentId ?? null) === parent).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+        return kids.length > 0 && !q ? (
+          <ul className="df-subfolders no-print">
+            {kids.map((f) => <li key={f.id}><button type="button" onClick={() => setFolderId(f.id)}>📁 {f.name}</button> <span className="muted small">{f.drawings} drawing{f.drawings === 1 ? "" : "s"}</span></li>)}
+          </ul>
+        ) : null;
+      })()}
       <div className={`dropzone ${dropping ? "drop" : ""}`}
         onDragOver={(e) => { if (can("drawings.add") && Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDropping(true); } }}
         onDragLeave={() => setDropping(false)} onDrop={onDrop}>
@@ -92,7 +117,7 @@ export function Drawings() {
                   <td className="strong mono"><Link to={`/engineering/drawings/${d.id}`}>{d.drawingNumber}</Link></td>
                   <td>{d.title}</td>
                   <td>{d.lineName ?? <span className="muted">—</span>}</td>
-                  <td>{d.folderName ?? <span className="muted">—</span>}</td>
+                  <td>{d.folderId ? (pathById.get(d.folderId) ?? d.folderName) : <span className="muted">—</span>}</td>
                   <td className="mono">{d.revision || <span className="muted">none</span>}</td>
                   <td><span className={`stat t-${statusTone(d.status)}`}>{d.status}</span></td>
                   <td className="mono small">{d.fileName}</td>
@@ -108,6 +133,8 @@ export function Drawings() {
             {can("drawings.add") && !q && <span>Drop drawing files or a whole folder here. You confirm each drawing number and revision before anything is saved.</span>}</div>
         )}
       </div>
+      </div>
+      </div>
       {picked && <DrawingImport items={picked} lines={lines} folders={folders} startLineId={lineId} startFolderId={folderId === "none" ? "" : folderId} onClose={() => setPicked(null)} onSaved={reload} />}
       {linking && <LinkByNumber title="Link parts to drawings" scope={{}} onClose={() => setLinking(false)} onSaved={load} />}
       {moving && <MoveToFolder ids={[...sel]} folders={folders} onClose={() => setMoving(false)} onSaved={() => { setMoving(false); setSel(new Set()); reload(); }} />}
@@ -121,6 +148,48 @@ type Row = { item: Picked; number: string; revision: string; include: boolean };
 type Result = { fileName: string; number: string; outcome: string; message: string | null };
 
 /** The person confirms every drawing number and revision. The file name is kept exactly; revisions are never read from it. */
+
+/** Folder path "Fuel Pump Drawings / All / JH-A116A", using each folder's own name exactly. */
+export function folderPaths(folders: DrawingFolder[]): { id: string; path: string; drawings: number }[] {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const pathOf = (f: DrawingFolder) => {
+    const parts: string[] = [];
+    let cur: DrawingFolder | undefined = f;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) { seen.add(cur.id); parts.unshift(cur.name); cur = cur.parentId ? byId.get(cur.parentId) : undefined; }
+    return parts.join(" / ");
+  };
+  return folders.map((f) => ({ id: f.id, path: pathOf(f), drawings: f.drawings })).sort((a, b) => a.path.localeCompare(b.path, undefined, { sensitivity: "base" }));
+}
+
+function crumbsFor(folders: DrawingFolder[], id: string): { id: string; name: string }[] {
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const out: { id: string; name: string }[] = [];
+  let cur = byId.get(id);
+  const seen = new Set<string>();
+  while (cur && !seen.has(cur.id)) { seen.add(cur.id); out.unshift({ id: cur.id, name: cur.name }); cur = cur.parentId ? byId.get(cur.parentId) : undefined; }
+  return out;
+}
+
+function FolderBranch({ folders, parentId, depth, current, open, onToggle, onPick }: { folders: DrawingFolder[]; parentId: string | null; depth: number; current: string; open: Set<string>; onToggle: (id: string) => void; onPick: (id: string) => void }) {
+  const kids = folders.filter((f) => (f.parentId ?? null) === parentId).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  return <>{kids.map((f) => {
+    const hasKids = folders.some((x) => x.parentId === f.id);
+    const expanded = open.has(f.id);
+    return (
+      <div key={f.id}>
+        <div className="df-row" style={{ paddingLeft: depth * 14 }}>
+          {hasKids
+            ? <button type="button" className="df-twist" aria-label={expanded ? `Collapse ${f.name}` : `Expand ${f.name}`} onClick={() => onToggle(f.id)}>{expanded ? "▾" : "▸"}</button>
+            : <span className="df-twist" />}
+          <button type="button" className={`df-node${current === f.id ? " on" : ""}`} onClick={() => { onPick(f.id); if (hasKids && !expanded) onToggle(f.id); }}>{f.name} <span className="muted small">({f.drawings})</span></button>
+        </div>
+        {hasKids && expanded && <FolderBranch folders={folders} parentId={f.id} depth={depth + 1} current={current} open={open} onToggle={onToggle} onPick={onPick} />}
+      </div>
+    );
+  })}</>;
+}
+
 /** The product line and folder start as the ones the Drawings list is showing, so a folder's drawings go into that folder. */
 function DrawingImport({ items, lines, folders, startLineId, startFolderId, onClose, onSaved }: { items: Picked[]; lines: Line[]; folders: DrawingFolder[]; startLineId: string; startFolderId: string; onClose: () => void; onSaved: () => void }) {
   const [rows, setRows] = useState<Row[]>(() => items.map((item) => ({ item, number: numberFromFileName(item.file.name), revision: "", include: true })));
@@ -179,7 +248,7 @@ function DrawingImport({ items, lines, folders, startLineId, startFolderId, onCl
       <div className="fields row">
         <label>Status of these drawings<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Pick one…</option>{REV_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label>Product line <small>optional</small><select value={lineId} onChange={(e) => setLineId(e.target.value)}><option value="">None</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-        <label>Folder <small>optional</small><select value={folderId} onChange={(e) => setFolderId(e.target.value)}><option value="">Not in a folder</option>{folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
+        <label>Folder <small>optional</small><select value={folderId} onChange={(e) => setFolderId(e.target.value)}><option value="">Not in a folder</option>{folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}</select></label>
       </div>
       <div className="sheet-scroll short">
         <table className="sheet edit">
@@ -219,7 +288,7 @@ export function MoveToFolder({ ids, folders, current, onClose, onSaved }: { ids:
       {error && <div className="error">{error}</div>}
       <label>Folder<select value={target} onChange={(e) => setTarget(e.target.value)}>
         <option value="">No folder</option>
-        {folders.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        {folderPaths(folders).map((f) => <option key={f.id} value={f.id}>{f.path}</option>)}
         <option value="new">+ New folder…</option>
       </select></label>
       {target === "new" && <label>New folder name <small>saved exactly as typed</small><input value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} /></label>}

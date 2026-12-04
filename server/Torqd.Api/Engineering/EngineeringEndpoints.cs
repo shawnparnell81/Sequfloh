@@ -709,7 +709,8 @@ public static class EngineeringEndpoints
             d.Id, d.DrawingNumber, d.NumberKey,
             revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
         }).ToListAsync();
-        var byKey = drawings.Where(d => d.NumberKey.Length > 0).ToDictionary(d => d.NumberKey);
+        // A number that is on 2+ drawings (same file name in different folders) is ambiguous: it is not matched automatically.
+        var byKey = drawings.Where(d => d.NumberKey.Length > 0).GroupBy(d => d.NumberKey).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First());
         var allDrawings = await db.Drawings.AsNoTracking().Select(d => new { d.Id, d.DrawingNumber }).ToDictionaryAsync(d => d.Id, d => d.DrawingNumber);
         var links = (await db.PartDrawingLinks.AsNoTracking().Select(k => new { k.PartId, k.DrawingId }).ToListAsync())
             .GroupBy(k => k.PartId).ToDictionary(x => x.Key, x => x.First().DrawingId);

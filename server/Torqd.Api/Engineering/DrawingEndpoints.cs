@@ -11,7 +11,7 @@ namespace Torqd.Api.Engineering;
 public record DrawingSave(string DrawingNumber, string? Title, Guid? ProductLineId);
 public record StatusSave(string Status);
 public record MarkupSave(int Page, string Kind, JsonElement Geometry, string? Color, string? Text);
-public record DrawingFolderSave(string Name);
+public record DrawingFolderSave(string Name, Guid? ParentId = null);
 public record DrawingMove(List<Guid> DrawingIds, Guid? FolderId);
 /// <summary>Delete all: a product line or a drawing folder, and the person must type the exact count shown in the preview.</summary>
 public record DrawingDeleteAll(Guid? LineId, Guid? FolderId, bool Unfiled, string? Confirm);
@@ -130,7 +130,9 @@ public static class DrawingEndpoints
             var me = await current.GetAsync();
             if (d.CheckedOutById is { } h && h != me!.Id) return Validate.Problem($"Checked out by {d.CheckedOutByName}.", 409);
             var key = DrawingKeys.Key(req.DrawingNumber);
-            if (await db.Drawings.AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("Another drawing already has that number.", 409);
+            // Drawings imported from the folder tree can share a number (same file name in two folders). Saving one of those
+            // without changing its number is fine; only a changed number that another drawing already has is refused.
+            if (key != d.NumberKey && await db.Drawings.AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("Another drawing already has that number.", 409);
             if (req.ProductLineId is { } l && !await db.ProductLines.AnyAsync(x => x.Id == l)) return Validate.Problem("That product line doesn't exist.");
             d.DrawingNumber = req.DrawingNumber.Trim(); d.NumberKey = key; d.Title = Clean(req.Title); d.ProductLineId = req.ProductLineId;
             d.UpdatedAt = DateTime.UtcNow; d.UpdatedByName = me?.DisplayName;
@@ -153,14 +155,15 @@ public static class DrawingEndpoints
 
         // ---------- Drawing folders and Move to folder (never touches numbers, revisions or files) ----------
         g.MapGet("/folders", async (TorqdDb db) => Results.Ok(await db.DrawingFolders.AsNoTracking().OrderBy(f => f.NameKey)
-            .Select(f => new { f.Id, f.Name, drawings = db.Drawings.Count(d => d.FolderId == f.Id) }).ToListAsync())).RequireAny(Permissions.EngView);
+            .Select(f => new { f.Id, f.Name, f.ParentId, drawings = db.Drawings.Count(d => d.FolderId == f.Id) }).ToListAsync())).RequireAny(Permissions.EngView);
 
         g.MapPost("/folders", async (DrawingFolderSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
             if (Validate.Required(req.Name, "Folder name", 200) is { } err) return Validate.Problem(err);
             var name = req.Name.Trim(); var key = name.ToLowerInvariant();
-            if (await db.DrawingFolders.AnyAsync(f => f.NameKey == key)) return Validate.Problem("A drawing folder with that name already exists.", 409);
-            var f = new DrawingFolder { Name = name, NameKey = key, CreatedByName = (await current.GetAsync())?.DisplayName };
+            if (req.ParentId is { } pid && !await db.DrawingFolders.AnyAsync(x => x.Id == pid)) return Validate.Problem("That folder doesn't exist.");
+            if (await db.DrawingFolders.AnyAsync(f => f.ParentId == req.ParentId && f.NameKey == key)) return Validate.Problem("A drawing folder with that name already exists here.", 409);
+            var f = new DrawingFolder { Name = name, NameKey = key, ParentId = req.ParentId, CreatedByName = (await current.GetAsync())?.DisplayName };
             db.DrawingFolders.Add(f);
             await db.SaveChangesAsync();
             await audit.RecordAsync("create", "drawing-folder", f.Id.ToString(), $"Added drawing folder {f.Name}");
@@ -173,7 +176,7 @@ public static class DrawingEndpoints
             if (f is null) return Results.NotFound();
             if (Validate.Required(req.Name, "Folder name", 200) is { } err) return Validate.Problem(err);
             var key = req.Name.Trim().ToLowerInvariant();
-            if (await db.DrawingFolders.AnyAsync(x => x.NameKey == key && x.Id != fid)) return Validate.Problem("A drawing folder with that name already exists.", 409);
+            if (await db.DrawingFolders.AnyAsync(x => x.ParentId == f.ParentId && x.NameKey == key && x.Id != fid)) return Validate.Problem("A drawing folder with that name already exists here.", 409);
             var was = f.Name; f.Name = req.Name.Trim(); f.NameKey = key;
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "drawing-folder", fid.ToString(), $"Renamed drawing folder {was} to {f.Name}");
@@ -185,6 +188,7 @@ public static class DrawingEndpoints
             var f = await db.DrawingFolders.FirstOrDefaultAsync(x => x.Id == fid);
             if (f is null) return Results.NotFound();
             if (await db.Drawings.AnyAsync(d => d.FolderId == fid)) return Validate.Problem("Move the drawings out of this folder first.", 409);
+            if (await db.DrawingFolders.AnyAsync(x => x.ParentId == fid)) return Validate.Problem("Move or delete the folders inside this folder first.", 409);
             db.DrawingFolders.Remove(f);
             await db.SaveChangesAsync();
             await audit.RecordAsync("delete", "drawing-folder", fid.ToString(), $"Deleted drawing folder {f.Name}");

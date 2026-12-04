@@ -1121,3 +1121,17 @@ label.pick-row.person { cursor: pointer; }
 
 /* Display setting: Compact tables (off unless an Admin turns it on) */
 .compact-tables .grid-table td, .compact-tables .grid-table th { padding-top: 3px; padding-bottom: 3px; }
+
+/* Drawings: folder tree (nested folders, like the drawing folders on disk) */
+.df-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 16px; align-items: start; }
+.df-tree { border: 1px solid var(--line); background: var(--card); padding: 6px; max-height: calc(100vh - 220px); overflow: auto; position: sticky; top: 112px; }
+.df-row { display: flex; align-items: center; gap: 2px; }
+.df-twist { width: 18px; flex: none; border: 0; background: none; padding: 0; cursor: pointer; color: var(--ink-2); font-size: 12px; display: inline-block; text-align: center; }
+.df-node { border: 0; background: none; text-align: left; padding: 3px 6px; cursor: pointer; font: inherit; color: var(--ink); border-radius: var(--radius); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.df-node:hover { background: var(--yellow); }
+.df-node.on { background: var(--brand-tint); color: var(--brand); font-weight: 600; }
+.df-subfolders { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+.df-subfolders li { border: 1px solid var(--line); background: var(--card); padding: 6px 10px; display: flex; gap: 8px; align-items: center; }
+.df-subfolders button { border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; color: var(--ink); padding: 0; text-align: left; }
+.df-subfolders button:hover { text-decoration: underline; }
+@media (max-width: 900px) { .df-layout { grid-template-columns: 1fr; } .df-tree { position: static; max-height: 260px; } }

@@ -621,8 +621,7 @@ namespace Torqd.Api.Data.Migrations
 
                     b.HasIndex("FolderId");
 
-                    b.HasIndex("NumberKey")
-                        .IsUnique();
+                    b.HasIndex("NumberKey");
 
                     b.HasIndex("ProductLineId");
 
@@ -654,10 +653,15 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("NameKey")
+                    b.HasIndex("ParentId", "NameKey")
                         .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ParentId", "NameKey"), false);
 
                     b.ToTable("drawing_folders", (string)null);
                 });
@@ -3465,6 +3469,14 @@ namespace Torqd.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ProductLineId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.DrawingFolder", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.DrawingFolder", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.DrawingRevision", b =>

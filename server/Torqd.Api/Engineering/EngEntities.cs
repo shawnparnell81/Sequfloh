@@ -83,6 +83,8 @@ public class Drawing
 public class DrawingFolder
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>The folder this one is inside (none for a top-level folder). Folders can be nested like the drawing folders on disk.</summary>
+    public Guid? ParentId { get; set; }
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

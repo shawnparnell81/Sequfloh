@@ -97,7 +97,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.ToTable("drawing_folders");
             e.Property(x => x.Name).HasMaxLength(200);
             e.Property(x => x.NameKey).HasMaxLength(200);
-            e.HasIndex(x => x.NameKey).IsUnique();
+            // Same name is allowed in different folders, but not twice inside one folder (case-insensitive, like Windows).
+            e.HasIndex(x => new { x.ParentId, x.NameKey }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<DrawingFolder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany<Drawing>().WithOne().HasForeignKey(d => d.FolderId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<ShareLink>(e =>
@@ -623,8 +625,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
             e.Property(x => x.NumberKey).HasMaxLength(100);
             e.Property(x => x.Title).HasMaxLength(300);
-            // One drawing per number. Many parts (e.g. each retailer's part number) may link to it.
-            e.HasIndex(x => x.NumberKey).IsUnique();
+            // The folder tree mirrors the drawing folders on disk, where the same file name can sit in two folders
+            // (and, rarely, two files in one folder differ only by extension or a trailing space). Numbers are not unique.
+            e.HasIndex(x => x.NumberKey);
             e.HasIndex(x => x.SourceId).IsUnique();
             e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(x => x.Revisions).WithOne().HasForeignKey(r => r.DrawingId).OnDelete(DeleteBehavior.Cascade);
