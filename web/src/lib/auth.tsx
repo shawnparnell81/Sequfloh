@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, type Me } from "./api";
+import { browserSessionStillOpen, clearSessionMark, markSessionOpen, startSessionKeepAlive } from "./sessionOpen";
 
 type AuthState =
   | { status: "loading" }
@@ -26,11 +27,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await api("/api/auth/logout", { method: "POST" });
+    clearSessionMark();
     setState({ status: "signedOut" });
   }, []);
 
   useEffect(() => {
-    refresh().catch(() => setState({ status: "signedOut" }));
+    const stop = startSessionKeepAlive();
+    // Closing the browser must sign out, even when Chrome or Edge bring the session cookie back
+    // ("Continue where you left off"). A fresh mark in this tab, or one from another open tab, means
+    // the browser is still open. A restored tab has a stale or missing mark, so the cookie is cleared.
+    (async () => {
+      if (await browserSessionStillOpen()) markSessionOpen();
+      else {
+        clearSessionMark();
+        await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+      }
+      await refresh();
+    })().catch(() => setState({ status: "signedOut" }));
+    return stop;
   }, [refresh]);
 
   const can = (p: string) => state.status === "signedIn" && state.me.permissions.includes(p);

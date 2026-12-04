@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { markSessionOpen } from "../lib/sessionOpen";
 
 /** First run only. The first account gets every permission through a role you name here; Admin can change it later. */
 export function Setup() {
@@ -15,6 +16,7 @@ export function Setup() {
     setError("");
     try {
       await api("/api/setup", { method: "POST", body: f });
+      markSessionOpen();
       await refresh();
     } catch (e) {
       setError((e as Error).message);

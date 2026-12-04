@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { markSessionOpen } from "../lib/sessionOpen";
 import { REMEMBER_EMAIL_KEY } from "../lib/tabs";
 import { logoUrl, useCompany } from "../lib/company";
 
@@ -21,6 +22,7 @@ export function Login() {
     try {
       await api("/api/auth/login", { method: "POST", body: { email, password } });
       if (remember) localStorage.setItem(REMEMBER_EMAIL_KEY, email.trim()); else localStorage.removeItem(REMEMBER_EMAIL_KEY);
+      markSessionOpen();
       await refresh();
     } catch (e) {
       setError((e as Error).message);
