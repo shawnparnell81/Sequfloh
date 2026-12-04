@@ -127,22 +127,28 @@ public static class WorkOrderEndpoints
             .Select(u => new { u.Id, u.DisplayName }).ToListAsync())).RequireAny(Permissions.WoEdit, Permissions.TimeManage);
 
         // Drawings the order form can pick, without needing Engineering access. The files themselves are never changed.
+        // Same drawing number can exist in more than one folder; each match is returned with its folder path.
         g.MapGet("/drawings", async (string? q, TorqdDb db) =>
         {
-            var ds = db.Drawings.AsNoTracking().AsQueryable();
-            if (!string.IsNullOrWhiteSpace(q))
+            if (string.IsNullOrWhiteSpace(q)) return Results.Ok(Array.Empty<object>());
+            var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
+            var found = await db.Drawings.AsNoTracking()
+                .Where(d => EF.Functions.ILike(d.DrawingNumber, like, "\\") || EF.Functions.ILike(d.Title ?? "", like, "\\"))
+                .OrderBy(d => d.NumberKey).ThenBy(d => d.Id)
+                .Take(200)
+                .Select(d => new
+                {
+                    d.Id, d.DrawingNumber, d.Title, d.FolderId,
+                    revisionId = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => (Guid?)r.Id).FirstOrDefault(),
+                    revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
+                    revisionStatus = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
+                }).ToListAsync();
+            var paths = await DrawingFolderPathsAsync(db);
+            return Results.Ok(found.Select(d => new
             {
-                var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
-                ds = ds.Where(d => EF.Functions.ILike(d.DrawingNumber, like, "\\") || EF.Functions.ILike(d.Title ?? "", like, "\\"));
-            }
-            var rows = await ds.OrderBy(d => d.NumberKey).Take(200).Select(d => new
-            {
-                d.Id, d.DrawingNumber, d.Title,
-                revisionId = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => (Guid?)r.Id).FirstOrDefault(),
-                revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
-                revisionStatus = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
-            }).ToListAsync();
-            return Results.Ok(rows);
+                d.Id, d.DrawingNumber, d.Title, d.revisionId, d.revision, d.revisionStatus,
+                folderPath = d.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null,
+            }));
         }).RequireAny(Permissions.WoView);
 
         g.MapGet("/parts/{partId:guid}/drawings", async (Guid partId, TorqdDb db) =>
@@ -641,13 +647,39 @@ public static class WorkOrderEndpoints
         var rows = await (from l in db.PartDrawingLinks.AsNoTracking().Where(l => partIds.Contains(l.PartId))
                           join d in db.Drawings.AsNoTracking() on l.DrawingId equals d.Id
                           orderby l.PartId, d.NumberKey
-                          select new { l.PartId, d.Id, d.DrawingNumber, d.Title }).ToListAsync();
+                          select new { l.PartId, d.Id, d.DrawingNumber, d.Title, d.FolderId }).ToListAsync();
+        var paths = await DrawingFolderPathsAsync(db);
         foreach (var row in rows)
         {
             var rev = await CurrentRevisionAsync(db, row.Id);
-            result[row.PartId].Add(new { row.Id, row.DrawingNumber, row.Title, revisionId = rev?.Id, revision = rev?.Revision, revisionStatus = rev?.Status });
+            result[row.PartId].Add(new { row.Id, row.DrawingNumber, row.Title, revisionId = rev?.Id, revision = rev?.Revision, revisionStatus = rev?.Status,
+                folderPath = row.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null });
         }
         return result;
+    }
+
+    /// <summary>Each drawing folder's path, like CSA Drawings/NAPA CSA drawings 1, so two cards with the same number can be told apart.</summary>
+    public static async Task<Dictionary<Guid, string>> DrawingFolderPathsAsync(TorqdDb db)
+    {
+        var folders = await db.DrawingFolders.AsNoTracking().Select(f => new { f.Id, f.Name, f.ParentId }).ToListAsync();
+        var byId = folders.ToDictionary(f => f.Id);
+        var paths = new Dictionary<Guid, string>();
+        string PathFor(Guid id)
+        {
+            if (paths.TryGetValue(id, out var cached)) return cached;
+            var names = new List<string>();
+            var seen = new HashSet<Guid>();
+            Guid? cur = id;
+            while (cur is { } fid && byId.TryGetValue(fid, out var f) && seen.Add(fid))
+            {
+                names.Add(f.Name);
+                cur = f.ParentId;
+            }
+            names.Reverse();
+            return paths[id] = string.Join("/", names);
+        }
+        foreach (var f in folders) PathFor(f.Id);
+        return paths;
     }
 
     /// <summary>Adds a drawing to the order if it isn't already linked. Does not save. Returns an error when the drawing isn't there.</summary>
@@ -948,18 +980,21 @@ public static class WorkOrderEndpoints
             .Select(x => new { x.Id, x.Number, x.Title, x.Status,
                 revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
                 fileName = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault() }).FirstOrDefaultAsync() : null;
-        var drawings = await (from l in db.WorkOrderDrawingLinks.AsNoTracking().Where(l => l.WorkOrderId == w.Id)
+        var drawingRows = await (from l in db.WorkOrderDrawingLinks.AsNoTracking().Where(l => l.WorkOrderId == w.Id)
                               join d in db.Drawings.AsNoTracking() on l.DrawingId equals d.Id
                               join r in db.DrawingRevisions.AsNoTracking() on l.DrawingRevisionId equals r.Id into rj
                               from r in rj.DefaultIfEmpty()
                               orderby d.NumberKey
-                              select new { id = d.Id, number = d.DrawingNumber, title = d.Title, revision = r != null ? r.Revision : null, revisionId = l.DrawingRevisionId, fileName = r != null ? r.FileName : null, status = r != null ? r.Status : null, l.LinkedAt, l.LinkedByName }).ToListAsync();
+                              select new { id = d.Id, number = d.DrawingNumber, title = d.Title, revision = r != null ? r.Revision : null, revisionId = l.DrawingRevisionId, fileName = r != null ? r.FileName : null, status = r != null ? r.Status : null, l.LinkedAt, l.LinkedByName, folderId = d.FolderId }).ToListAsync();
+        var folderPaths = await DrawingFolderPathsAsync(db);
+        string? PathOf(Guid? folderId) => folderId is { } fid && folderPaths.TryGetValue(fid, out var p) ? p : null;
+        var drawings = drawingRows.Select(x => new { x.id, x.number, x.title, x.revision, x.revisionId, x.fileName, x.status, x.LinkedAt, x.LinkedByName, folderPath = PathOf(x.folderId) }).ToList();
         // Older FAI orders stored a drawing on the order row before the link table existed; show that if there are no link rows yet.
         if (drawings.Count == 0 && w.DrawingId is { } snapId && w.DrawingNumber is not null)
         {
             var drawingFile = w.DrawingRevisionId is { } drid ? await db.DrawingRevisions.AsNoTracking().Where(r => r.Id == drid).Select(r => new { r.FileName, r.Status }).FirstOrDefaultAsync() : null;
-            var drawingTitle = await db.Drawings.Where(d => d.Id == snapId).Select(d => d.Title).FirstOrDefaultAsync();
-            drawings.Add(new { id = snapId, number = w.DrawingNumber, title = drawingTitle, revision = w.DrawingRevision, revisionId = w.DrawingRevisionId, fileName = drawingFile?.FileName, status = drawingFile?.Status, LinkedAt = w.CreatedAt, LinkedByName = w.CreatedByName });
+            var snap = await db.Drawings.AsNoTracking().Where(d => d.Id == snapId).Select(d => new { d.Title, d.FolderId }).FirstOrDefaultAsync();
+            drawings.Add(new { id = snapId, number = w.DrawingNumber, title = snap?.Title, revision = w.DrawingRevision, revisionId = w.DrawingRevisionId, fileName = drawingFile?.FileName, status = drawingFile?.Status, LinkedAt = w.CreatedAt, LinkedByName = w.CreatedByName, folderPath = PathOf(snap?.FolderId) });
         }
         var drawing = drawings.Count == 0 ? null : drawings[0];
         var partDrawings = w.PartId is { } pid ? (await DrawingsForPartsAsync(db, [pid])).GetValueOrDefault(pid) ?? [] : [];

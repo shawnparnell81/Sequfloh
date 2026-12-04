@@ -308,15 +308,18 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         var t = await Type(c, "Test Standard", "TS", "standard");
         var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
         var part = (await Json(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-300", description = "Test", drawingNumber = "TD-200", customer = (string?)null, notes = (string?)null }))).GetProperty("id").GetGuid();
-        async Task<Guid> Import(string number, string rev, string file)
+        async Task<Guid> Import(string number, string rev, string file, Guid? folderId = null)
         {
             var form = new MultipartFormDataContent { { new StringContent("Released"), "status" }, { new ByteArrayContent("%PDF-1.4 test"u8.ToArray()), "files", file }, { new StringContent(number), "numbers" }, { new StringContent(rev), "revisions" } };
+            if (folderId is { } fid) form.Add(new StringContent(fid.ToString()), "folderId");
             Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/eng/drawings/import", form)).StatusCode);
             var rows = await Json(await c.GetAsync($"/api/eng/drawings?q={number}"));
             return rows[0].GetProperty("id").GetGuid();
         }
-        var a = await Import("TD-200", "A", "TD-200 test.pdf");
-        var b = await Import("TD-201", "C", "TD-201 test.pdf");
+        var rootFolder = (await Json(await c.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "CSA Drawings" }))).GetProperty("id").GetGuid();
+        var subFolder = (await Json(await c.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "NAPA CSA drawings 1", parentId = rootFolder }))).GetProperty("id").GetGuid();
+        var a = await Import("TD-200", "A", "TD-200 test.pdf", rootFolder);
+        var b = await Import("TD-201", "C", "TD-201 test.pdf", subFolder);
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/eng/parts/{part}/link", new { drawingId = a })).StatusCode);
 
         var id = (await Create(c, Wo(t, "Test standard order", part))).GetProperty("id").GetGuid();
@@ -325,10 +328,15 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal(0, before.GetProperty("drawings").GetArrayLength());
         Assert.Equal(a, before.GetProperty("partDrawings")[0].GetProperty("id").GetGuid());
 
-        var hits = await Json(await c.GetAsync("/api/wo/drawings?q=TD-201"));
-        Assert.Contains(hits.EnumerateArray(), x => x.GetProperty("id").GetGuid() == b);
+        Assert.Equal(0, (await Json(await c.GetAsync("/api/wo/drawings"))).GetArrayLength());
+        var hits = await Json(await c.GetAsync("/api/wo/drawings?q=TD-20"));
+        Assert.Equal(2, hits.GetArrayLength());
+        var hitB = hits.EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == b);
+        Assert.Equal("CSA Drawings/NAPA CSA drawings 1", hitB.GetProperty("folderPath").GetString());
+        Assert.Equal("CSA Drawings", hits.EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == a).GetProperty("folderPath").GetString());
         var onPart = await Json(await c.GetAsync($"/api/wo/parts/{part}/drawings"));
         Assert.Equal(a, onPart[0].GetProperty("id").GetGuid());
+        Assert.Equal("CSA Drawings", onPart[0].GetProperty("folderPath").GetString());
 
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/wo/{id}/drawings", new { drawingId = a })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/wo/{id}/drawings", new { drawingId = b })).StatusCode);
@@ -339,6 +347,8 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal(2, after.GetProperty("drawings").GetArrayLength());
         Assert.Equal("TD-200", after.GetProperty("drawing").GetProperty("number").GetString());
         Assert.Equal("A", after.GetProperty("drawing").GetProperty("revision").GetString());
+        Assert.Equal("CSA Drawings", after.GetProperty("drawings").EnumerateArray().Single(x => x.GetProperty("number").GetString() == "TD-200").GetProperty("folderPath").GetString());
+        Assert.Equal("CSA Drawings/NAPA CSA drawings 1", after.GetProperty("drawings").EnumerateArray().Single(x => x.GetProperty("number").GetString() == "TD-201").GetProperty("folderPath").GetString());
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/wo/{id}/drawing/file")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"/api/wo/{id}/drawing/file?drawingId={b}")).StatusCode);
 

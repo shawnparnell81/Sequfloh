@@ -41,11 +41,12 @@ export type WoDetail = {
 
 export type DrawingPick = {
   id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null;
+  folderPath?: string | null;
 };
 
 export type WoDrawing = {
   id: string; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null;
-  linkedAt?: string; linkedByName?: string | null;
+  linkedAt?: string; linkedByName?: string | null; folderPath?: string | null;
 };
 
 export type PartPick = {

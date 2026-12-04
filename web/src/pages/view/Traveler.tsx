@@ -29,7 +29,7 @@ export function Traveler() {
           <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
           <dt>Status</dt><dd>{w.status}</dd>
           {(w.drawings?.length ? w.drawings : w.drawing ? [w.drawing] : []).map((d) => (
-            <Fragment key={d.id}><dt>Drawing</dt><dd className="mono">{d.number} rev {d.revision ?? "—"}</dd></Fragment>
+            <Fragment key={d.id}><dt>Drawing</dt><dd className="mono">{d.number} rev {d.revision ?? "—"}{d.folderPath ? ` · ${d.folderPath}` : ""}</dd></Fragment>
           ))}
           {w.workInstruction && <><dt>Work instruction</dt><dd className="mono">{w.workInstruction.number} rev {w.workInstruction.revision}</dd></>}
           {w.validationForm && <><dt>Validation form</dt><dd>{w.validationForm.name}</dd></>}

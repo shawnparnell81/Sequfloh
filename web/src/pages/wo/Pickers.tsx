@@ -78,26 +78,32 @@ export function FormSelect({ value, onChange, partId }: { value: string; onChang
   );
 }
 
-/** Search the drawings library and pick one to link to a work order. */
+/** Search the drawings library, pick one match (the same number can live in more than one folder), then press Link. */
 export function PickWoDrawing({ exclude, onClose, onPick }: { exclude?: Set<string>; onClose: () => void; onPick: (d: DrawingPick) => void }) {
   const [q, setQ] = useState("");
   const [rows, setRows] = useState<DrawingPick[] | null>(null);
+  const [picked, setPicked] = useState<DrawingPick | null>(null);
   useEffect(() => {
-    const t = setTimeout(() => api<DrawingPick[]>(`/api/wo/drawings?q=${encodeURIComponent(q)}`).then(setRows).catch(() => setRows([])), 180);
+    if (!q.trim()) { setRows(null); setPicked(null); return; }
+    const t = setTimeout(() => api<DrawingPick[]>(`/api/wo/drawings?q=${encodeURIComponent(q.trim())}`).then((r) => { setRows(r); setPicked(null); }).catch(() => { setRows([]); setPicked(null); }), 180);
     return () => clearTimeout(t);
   }, [q]);
   const skip = exclude ?? new Set<string>();
+  const list = (rows ?? []).filter((d) => !skip.has(d.id));
   return (
-    <Modal title="Link a drawing" onClose={onClose} wide>
-      <input className="picker-search" placeholder="Search drawing number or title" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+    <Modal title="Link a drawing" onClose={onClose} wide
+      actions={<button type="button" className="rb primary" disabled={!picked} onClick={() => picked && onPick(picked)}>Link</button>}>
+      <input className="picker-search" placeholder="Type a drawing number or title" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
       <div className="picker-list">
-        {rows?.length === 0 && <p className="muted pad">No drawings found.</p>}
-        {rows?.filter((d) => !skip.has(d.id)).slice(0, 200).map((d) => (
-          <button type="button" key={d.id} className="picker-row" onClick={() => onPick(d)}>
+        {!q.trim() && <p className="muted pad">Type a drawing number to find it. If the same number is in more than one folder, every match is listed.</p>}
+        {q.trim() && rows && list.length === 0 && <p className="muted pad">No drawings found.</p>}
+        {list.map((d) => (
+          <button type="button" key={d.id} className={`picker-row${picked?.id === d.id ? " on" : ""}`} onClick={() => setPicked(d)}>
             <span className="mono b">{d.drawingNumber}</span>
             <span>{d.title ?? ""}</span>
             <span className="mono">{d.revision ? `Rev ${d.revision}` : "No revision"}</span>
             <span className={`state ${d.revisionStatus === "Released" ? "ok" : "off"}`}>{d.revisionStatus ?? ""}</span>
+            {d.folderPath && <small className="picker-path">{d.folderPath}</small>}
           </button>
         ))}
       </div>
@@ -127,7 +133,7 @@ export function WoDrawingPicks({ partId, selected, onChange, excludeIds, hint }:
         <div className="picked" key={d.id}>
           <b className="mono">{d.drawingNumber}</b>
           <span>{d.revision ? `Rev ${d.revision}` : "No revision file yet"}</span>
-          <small>{d.revisionStatus ?? d.title ?? ""}</small>
+          <small>{[d.folderPath, d.revisionStatus ?? d.title].filter(Boolean).join(" · ")}</small>
           <button type="button" className="mini ghost" onClick={() => onChange(selected.filter((x) => x.id !== d.id))}>Remove</button>
         </div>
       ))}
@@ -135,7 +141,7 @@ export function WoDrawingPicks({ partId, selected, onChange, excludeIds, hint }:
         <div className="wo-dwg-quick">
           <small className="hint">On the part, not yet on this order:</small>
           {quick.map((d) => (
-            <button type="button" key={d.id} className="btn" onClick={() => add(d)}>{d.drawingNumber}{d.revision ? ` · Rev ${d.revision}` : ""} — add</button>
+            <button type="button" key={d.id} className="btn" onClick={() => add(d)}>{d.drawingNumber}{d.revision ? ` · Rev ${d.revision}` : ""}{d.folderPath ? ` · ${d.folderPath}` : ""} — add</button>
           ))}
         </div>
       )}

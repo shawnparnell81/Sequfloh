@@ -368,6 +368,8 @@ ul.plain { margin: 0; padding-left: 18px; }
 .picker-list { display: grid; border: 1px solid var(--line); max-height: 50vh; overflow: auto; background: #fff; }
 .picker-row { display: grid; grid-template-columns: 180px 1fr 100px 90px; gap: 10px; align-items: center; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--rule); padding: 9px 12px; }
 .picker-row:hover { background: var(--yellow); }
+.picker-row.on { background: var(--sky); }
+.picker-row .picker-path { grid-column: 1 / -1; color: var(--ink-2); font-size: 11.5px; }
 .sheet-scroll.short { max-height: 46vh; box-shadow: var(--shadow-sm); }
 .otag { font-family: var(--display); font-weight: 700; font-size: 9.5px; letter-spacing: .04em; text-transform: uppercase; border: 1px solid; padding: 0 5px; }
 .otag.o-add { color: var(--green); } .otag.o-skip { color: var(--warn); } .otag.o-invalid { color: var(--red); }
@@ -633,9 +635,9 @@ button.doc-tile:hover { box-shadow: var(--shadow-md); }
 .picked b { font-size: 15px; } .picked small { color: var(--ink-2); margin-right: auto; }
 .picker { position: relative; }
 .picker input { width: 100%; }
-.picker-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-md); max-height: 300px; overflow: auto; z-index: 20; }
-.picker-list button { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--rule); padding: 8px 10px; }
-.picker-list button:hover { background: var(--sky); } .picker-list small { grid-column: 1 / -1; color: var(--ink-2); font-size: 11.5px; }
+.picker .picker-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-md); max-height: 300px; overflow: auto; z-index: 20; }
+.picker .picker-list button { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--rule); padding: 8px 10px; }
+.picker .picker-list button:hover { background: var(--sky); } .picker .picker-list small { grid-column: 1 / -1; color: var(--ink-2); font-size: 11.5px; }
 .hint { color: var(--ink-2); font-weight: 500; }
 .switch-row { display: flex !important; flex-direction: row !important; align-items: center; gap: 14px; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px 14px; max-width: 640px; }
 .switch-row input { position: absolute; opacity: 0; pointer-events: none; }

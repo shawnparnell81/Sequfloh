@@ -193,10 +193,10 @@ export function WoRecord() {
                 ? <div key={d.id} className="doc-tile-wrap">
                     <button className="doc-tile dwg" onClick={() => openDwg(d)}>
                       <span className="dt-kind">Drawing</span><b className="mono">{d.number}</b><span>Rev {d.revision}{d.status && ` · ${d.status}`}</span>
-                      <small>{d.fileName}</small><em>Open full screen ↗</em></button>
+                      <small>{[d.folderPath, d.fileName].filter(Boolean).join(" · ")}</small><em>Open full screen ↗</em></button>
                     {canLink && <button className="mini ghost" onClick={() => unlink(d)}>Unlink</button>}
                   </div>
-                : <div key={d.id} className="doc-tile empty"><span className="dt-kind">Drawing</span><b className="mono">{d.number}</b><small>That drawing has no revision file yet.</small>
+                : <div key={d.id} className="doc-tile empty"><span className="dt-kind">Drawing</span><b className="mono">{d.number}</b><small>{d.folderPath ? `${d.folderPath} · ` : ""}That drawing has no revision file yet.</small>
                     {canLink && <button className="mini ghost" onClick={() => unlink(d)}>Unlink</button>}</div>
             ))}
             {drawings.length === 0 && (
@@ -206,7 +206,7 @@ export function WoRecord() {
             {canLink && quick.length > 0 && quick.map((d) => (
               <button key={d.id} type="button" className="doc-tile empty" onClick={() => act(() => api(`/api/wo/${w.id}/drawings`, { method: "POST", body: { drawingId: d.id } }))}>
                 <span className="dt-kind">On the part</span><b className="mono">{d.drawingNumber}</b>
-                <span>{d.revision ? `Rev ${d.revision}` : "No revision file yet"}</span>
+                <span>{d.revision ? `Rev ${d.revision}` : "No revision file yet"}{d.folderPath ? ` · ${d.folderPath}` : ""}</span>
                 <em>Add to this order</em></button>
             ))}
             {w.kind === "fai" && (
