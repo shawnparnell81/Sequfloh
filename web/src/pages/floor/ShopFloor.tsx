@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { clock, HAS_TIME, hours, initials, totalSeconds, type Board, type WoCard, type WoType } from "../../lib/wo";
+import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
 
@@ -17,12 +18,16 @@ export function ShopFloor() {
   const me = state.status === "signedIn" ? state.me : null;
   const navigate = useNavigate();
   const [board, setBoard] = useState<Board | null>(null);
+  const [projects, setProjects] = useState<ProjectRow[] | null>(null);
+  const [onProject, setOnProject] = useState<string | null>(null);
   const [types, setTypes] = useState<WoType[]>([]);
   const [filter, setFilter] = useState<string>("all");
   const [sel, setSel] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const skew = useRef(0);
+  const canProjects = can("projects.view");
+  const canTime = can("time.log");
 
   const load = useCallback(async () => {
     try {
@@ -30,7 +35,17 @@ export function ShopFloor() {
       skew.current = Date.parse(b.serverNow) - Date.now();
       setBoard(b);
     } catch (e) { setError((e as Error).message); }
-  }, []);
+    if (canProjects) {
+      try { setProjects(floorProjects(await api<ProjectRow[]>("/api/projects?status=Open"))); }
+      catch { setProjects([]); }
+    } else setProjects(null);
+    if (canTime) {
+      try {
+        const r = await api<{ running: { projectId: string | null } | null }>("/api/time/running");
+        setOnProject(r.running?.projectId ?? null);
+      } catch { setOnProject(null); }
+    }
+  }, [canProjects, canTime]);
   useEffect(() => {
     load(); api<WoType[]>("/api/wo-types").then(setTypes).catch(() => undefined);
     const p = setInterval(load, POLL_MS);
@@ -38,6 +53,15 @@ export function ShopFloor() {
     return () => { clearInterval(p); clearInterval(t); };
   }, [load]);
   const { ask, post, dialog } = useWoActions(() => { load(); clockChanged(); }, setError);
+  const postProject = async (action: "clock" | "stop", id: string) => {
+    try {
+      if (action === "clock") await api(`/api/projects/${id}/clock`, { method: "POST", body: { activity: null } });
+      else await api("/api/time/clock/stop", { method: "POST" });
+      setError("");
+      await load();
+      clockChanged();
+    } catch (e) { setError((e as Error).message); }
+  };
 
   const at = now + skew.current;
   const orders = useMemo(() => {
@@ -66,11 +90,13 @@ export function ShopFloor() {
         </div>
         <div className="floor-side">
           {can("wo.create") && <button className="btn primary big" onClick={() => navigate("/work-orders/new")}>+ New work order</button>}
+          {can("projects.edit") && <button className="btn big" onClick={() => navigate("/projects/new")}>+ New project</button>}
           <NewInspectionButton />
           <div className="counters">
             <Counter n={board?.counts.inWork} label="In work now" tone="orange" />
             <Counter n={board?.counts.unclaimed} label="Unclaimed" tone="yellow" />
             <Counter n={board?.counts.closedToday} label="Closed today" tone="green" />
+            {canProjects && <Counter n={projects?.length} label="Open projects" tone="blue" />}
           </div>
         </div>
       </header>
@@ -87,6 +113,50 @@ export function ShopFloor() {
           {!board && <div className="busy">Loading the floor…</div>}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
+          )}
+          {canProjects && projects && (
+            <div className="lane">
+              <div className="lane-label"><b>Projects</b><small>open now</small><span className="lane-n">{projects.length}</span></div>
+              <div className="lane-cards">
+                {projects.length === 0 && <div className="lane-empty">No open projects.</div>}
+                {projects.map((p) => {
+                  const mine = onProject === p.id;
+                  return (
+                    <div key={p.id} className={`ticket proj${sel === p.id ? " sel" : ""}`}
+                      onClick={() => setSel(sel === p.id ? null : p.id)} onDoubleClick={() => navigate(`/projects/${p.id}`)}>
+                      <div className="t-head">
+                        <span className="t-num">{p.name}</span>
+                        <span className="t-stamp">Project</span>
+                      </div>
+                      <div className="t-title">{p.reference || p.customer || "Open project"}</div>
+                      <div className="t-state">
+                        <span className={`pstat s-${p.status.toLowerCase()}`}>{p.status}</span>
+                        {p.running > 0 && <span className="timer on"><i />{p.running} on now</span>}
+                        <span className="closed-by">{hrs(p.totalHours)} h</span>
+                      </div>
+                      <div className="t-foot">
+                        <div><small>Orders</small>{p.orders}</div>
+                        <div><small>Open</small>{p.openOrders}</div>
+                        <div><small>Customer</small>{p.customer ?? "—"}</div>
+                      </div>
+                      {sel === p.id && (
+                        <div className="t-actions no-print" onClick={(e) => e.stopPropagation()}>
+                          <div className="t-row">
+                            {p.status === "Open" && canTime && !mine && <button className="go" onClick={() => postProject("clock", p.id)}>Clock on project</button>}
+                            {mine && <button className="stop" onClick={() => postProject("stop", p.id)}>Clock off</button>}
+                            {p.status === "Open" && can("wo.create") && <button onClick={() => navigate(`/work-orders/new?projectId=${p.id}`)}>+ Work order</button>}
+                            <button onClick={() => navigate(`/projects/${p.id}`)}>Open</button>
+                          </div>
+                          <div className="t-row small">
+                            <button disabled={!can("chargebacks.edit")} onClick={() => navigate(`/reports/chargebacks/new?projectId=${p.id}`)}>Build chargeback</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           )}
           {board && lanes.map((lane) => (lane.items.length > 0 || lane.key !== "hold") && (
             <div className="lane" key={lane.key}>

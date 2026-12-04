@@ -102,6 +102,14 @@ export function scopeLabel(r: Pick<CbRow, "scope" | "projectName" | "periodLabel
 }
 
 /** Money as typed in: blank stays blank (never shown as $0). */
+/** Open projects for the Shop Floor, with any that have people clocked on listed first. */
+export function floorProjects(rows: ProjectRow[]): ProjectRow[] {
+  return rows
+    .filter((p) => p.status === "Open")
+    .slice()
+    .sort((a, b) => (b.running - a.running) || a.name.localeCompare(b.name, "en"));
+}
+
 export function money(n: number | null | undefined): string {
   if (n === null || n === undefined) return "—";
   return n.toLocaleString("en-US", { style: "currency", currency: "USD" });
