@@ -53,6 +53,8 @@ public class WorkOrder
     public string Priority { get; set; } = "Normal";
     /// <summary>What was found, in the tech's own words. Optional; feeds the chargeback Findings section.</summary>
     public string? Findings { get; set; }
+    /// <summary>What work was done, in the tech's own words. Optional; blank until someone types it.</summary>
+    public string? WorkCompleted { get; set; }
     /// <summary>The order carries an 8D report (attached in its files). Not offered on Validation or FAI orders.</summary>
     public bool Include8D { get; set; }
     // Structured findings, like Sequfloh's: all optional and blank until someone types them. The Findings text above stays as it is.

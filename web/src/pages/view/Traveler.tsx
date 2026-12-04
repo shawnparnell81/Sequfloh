@@ -36,6 +36,8 @@ export function Traveler() {
           <dt>Sign-off</dt><dd>{w.signedOffByName ? (w.signOffRequired ? `Signed by ${w.signedOffByName}` : `Completed by ${w.signedOffByName}`) : w.signOffRequired ? "Required" : "By the person who closes the order"}</dd>
         </dl>
         {w.notes && <section><h2>Notes</h2><p className="pre">{w.notes}</p></section>}
+        <section><h2>Work completed</h2><p className="pre">{w.workCompleted || "—"}</p></section>
+        <section><h2>Findings</h2><p className="pre">{w.findings || "—"}</p></section>
         {w.kind === "repair" && w.parts.length > 0 && (
           <section><h2>Parts list</h2>
             <table><thead><tr><th>#</th><th>Part number</th><th>Description</th><th>Qty</th><th>Notes</th></tr></thead>

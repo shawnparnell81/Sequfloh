@@ -22,7 +22,7 @@ export type WoTime = { id: string; userId: string; userName: string; startedAt: 
 
 export type WoDetail = {
   card: WoCard; typeName: string; kind: "standard" | "repair" | "fai"; typeColor: string;
-  id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null; priority: string; findings: string | null; include8D: boolean;
+  id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null; priority: string; findings: string | null; workCompleted: string | null; include8D: boolean;
   dateDiscovered: string | null; discoveredBy: string | null; purchaseOrder: string | null; qtyAffected: number | null; warrantyClaim: string | null; recallNumber: string | null; repairMethod: string | null;
   partId: string | null; partNumber: string | null; partDescription: string | null; productLineId: string | null;
   drawing: WoDrawing | null;

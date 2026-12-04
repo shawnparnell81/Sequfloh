@@ -2448,6 +2448,10 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("WorkCompleted")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
                     b.Property<Guid?>("WorkInstructionId")
                         .HasColumnType("uuid");
 

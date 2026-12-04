@@ -350,4 +350,38 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("drawing").ValueKind);
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/wo/{id}/drawing/file")).StatusCode);
     }
+
+    [Fact]
+    public async Task Work_completed_and_findings_can_be_saved_and_stay_blank_when_empty()
+    {
+        var c = await app.SetupAdminAsync();
+        var t = await Type(c, "Test Inspection", "TI", "standard");
+        var id = (await Create(c, new
+        {
+            typeId = t, title = "Test inspection", partId = (Guid?)null, customer = (string?)null, quantity = (int?)null,
+            notes = (string?)null, workCompleted = "Replaced the seal", findings = "Leak at the housing, now sealed",
+            signOffRequired = false, workInstructionId = (Guid?)null, validationFormId = (Guid?)null, parts = (object[]?)null,
+        })).GetProperty("id").GetGuid();
+        var d = await Json(await c.GetAsync($"/api/wo/{id}"));
+        Assert.Equal("Replaced the seal", d.GetProperty("workCompleted").GetString());
+        Assert.Equal("Leak at the housing, now sealed", d.GetProperty("findings").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test inspection", signOffRequired = false, workCompleted = "Also torqued the cover", findings = "Pass after retest" })).StatusCode);
+        d = await Json(await c.GetAsync($"/api/wo/{id}"));
+        Assert.Equal("Also torqued the cover", d.GetProperty("workCompleted").GetString());
+        Assert.Equal("Pass after retest", d.GetProperty("findings").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test inspection", signOffRequired = false, workCompleted = "  ", findings = "" })).StatusCode);
+        d = await Json(await c.GetAsync($"/api/wo/{id}"));
+        Assert.Equal(JsonValueKind.Null, d.GetProperty("workCompleted").ValueKind);
+        Assert.Equal(JsonValueKind.Null, d.GetProperty("findings").ValueKind);
+
+        var tooLong = new string('x', 4001);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test inspection", signOffRequired = false, workCompleted = tooLong })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test inspection", signOffRequired = false, findings = tooLong })).StatusCode);
+
+        var blank = await Json(await c.GetAsync($"/api/wo/{(await Create(c, Wo(t, "Test blank"))).GetProperty("id").GetGuid()}"));
+        Assert.Equal(JsonValueKind.Null, blank.GetProperty("workCompleted").ValueKind);
+        Assert.Equal(JsonValueKind.Null, blank.GetProperty("findings").ValueKind);
+    }
 }

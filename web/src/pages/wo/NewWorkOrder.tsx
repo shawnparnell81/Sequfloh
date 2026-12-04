@@ -20,6 +20,8 @@ export function NewWorkOrder() {
   const [customer, setCustomer] = useState("");
   const [quantity, setQuantity] = useState("");
   const [notes, setNotes] = useState("");
+  const [workCompleted, setWorkCompleted] = useState("");
+  const [findings, setFindings] = useState("");
   const [signOff, setSignOff] = useState(false);
   const [priority, setPriority] = useState("Normal");
   const [include8D, setInclude8D] = useState(false);
@@ -44,6 +46,7 @@ export function NewWorkOrder() {
       const r = await api<{ id: string }>("/api/wo", {
         method: "POST", body: {
           typeId, title, partId: part?.id ?? null, partNumber: part?.partNumber ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null, notes: notes.trim() || null,
+          workCompleted: workCompleted.trim() || null, findings: findings.trim() || null,
           signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
           parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow, projectId: projectId || null, priority, include8D: type?.kind !== "fai" && include8D,
           drawingIds: drawings.map((d) => d.id),
@@ -80,6 +83,8 @@ export function NewWorkOrder() {
               <label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value)}>{(priorities.length ? priorities : [priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
               {projects.length > 0 && <label className="span2">Project <small>optional · the order's time rolls up to it</small><select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
               <label className="span2">Notes <small>optional</small><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+              <label className="span2">Work completed <small>optional</small><textarea rows={3} value={workCompleted} onChange={(e) => setWorkCompleted(e.target.value)} /></label>
+              <label className="span2">Findings <small>optional · good or bad</small><textarea rows={3} value={findings} onChange={(e) => setFindings(e.target.value)} /></label>
               <WoDrawingPicks partId={part?.id} selected={drawings} onChange={setDrawings} excludeIds={type.kind === "fai" && part?.drawing ? [part.drawing.id] : []}
                 hint={type.kind === "fai" ? "Optional extra drawings. The part's linked drawing comes in automatically." : "Optional · pick from the part or search. Nothing is added automatically."} />
             </div>

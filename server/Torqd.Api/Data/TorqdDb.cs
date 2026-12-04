@@ -248,6 +248,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.Priority).HasMaxLength(50).HasDefaultValue("Normal");
             e.Property(x => x.Findings).HasMaxLength(4000);
+            e.Property(x => x.WorkCompleted).HasMaxLength(4000);
             e.Property(x => x.DiscoveredBy).HasMaxLength(200);
             e.Property(x => x.PurchaseOrder).HasMaxLength(100);
             e.Property(x => x.WarrantyClaim).HasMaxLength(100);
