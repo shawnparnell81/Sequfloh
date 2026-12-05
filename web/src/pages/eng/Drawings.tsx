@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { DrawingFolder, DrawingRow, Line } from "../../lib/eng";
-import { numberFromFileName, REV_STATUSES, statusTone } from "../../lib/eng";
+import { numberFromFileName, REV_STATUSES, shouldListDrawings, statusTone } from "../../lib/eng";
 import { fromDrop, fromInput, type Picked } from "../../lib/files";
 import { PrintButton } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
@@ -35,6 +35,8 @@ export function Drawings() {
 
   const loadFolders = useCallback(() => api<DrawingFolder[]>("/api/eng/drawings/folders").then(setFolders).catch(() => undefined), []);
   const load = useCallback(() => {
+    // All drawings stays blank until something is typed in search. Opening a folder still lists that folder.
+    if (!shouldListDrawings(q, folderId)) { setRows([]); setSel(new Set()); return Promise.resolve(); }
     const f = folderId === "none" ? "&unfiled=true" : folderId ? `&folderId=${folderId}` : "";
     return api<DrawingRow[]>(`/api/eng/drawings?q=${encodeURIComponent(q)}${lineId ? `&lineId=${lineId}` : ""}${f}`).then((r) => { setRows(r); setSel((s) => new Set([...s].filter((id) => r.some((x) => x.id === id)))); }).catch((e) => setError(e.message));
   }, [q, lineId, folderId]);
@@ -128,8 +130,8 @@ export function Drawings() {
             </tbody>
           </table>
         )}
-        {rows && rows.length === 0 && (
-          <div className="drop-empty"><b>{q || lineId || folderId ? "No drawings match" : "No drawings yet"}</b>
+        {rows && rows.length === 0 && shouldListDrawings(q, folderId) && (
+          <div className="drop-empty"><b>No drawings match</b>
             {can("drawings.add") && !q && <span>Drop drawing files or a whole folder here. You confirm each drawing number and revision before anything is saved.</span>}</div>
         )}
       </div>

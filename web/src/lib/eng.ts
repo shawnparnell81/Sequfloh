@@ -64,6 +64,11 @@ export type WiDetail = {
 };
 export const REV_STATUSES = ["Draft", "Released", "Superseded"] as const;
 
+/** Search lists drawings only after something is typed. Opening a folder still lists that folder's drawings. */
+export function shouldListDrawings(q: string, folderId: string): boolean {
+  return folderId !== "" || q.trim().length > 0;
+}
+
 /** A suggested drawing number from a file name: the name without its extension, exactly as written. The person confirms or changes it. */
 export function numberFromFileName(name: string): string {
   const i = name.lastIndexOf(".");
