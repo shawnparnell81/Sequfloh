@@ -77,4 +77,26 @@ public class DrawingFolderTreeTests(TestApp app) : IAsyncLifetime
         var preview = await admin.PostAsJsonAsync("/api/eng/links/preview", new { });
         Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
     }
+
+    [Fact]
+    public async Task Folder_count_includes_drawings_in_subfolders_and_the_list_stays_that_folder_only()
+    {
+        var admin = await app.SetupAdminAsync();
+        var family = await Folder(admin, "Test Lift Support Drawings");
+        var all = await Folder(admin, "All", family);
+        var leaf = await Folder(admin, "Batch", all);
+        await Import(admin, leaf, "TEST-LS-1", "TEST-LS-2");
+        await Import(admin, family, "TEST-LS-TOP");
+
+        var list = (await Json(await admin.GetAsync("/api/eng/drawings/folders"))).EnumerateArray().ToList();
+        int CountOf(Guid id) => list.Single(f => f.GetProperty("id").GetGuid() == id).GetProperty("drawings").GetInt32();
+        Assert.Equal(3, CountOf(family));
+        Assert.Equal(2, CountOf(all));
+        Assert.Equal(2, CountOf(leaf));
+
+        // the drawings list still shows only the drawings sitting in that folder, not the ones in folders inside it
+        Assert.Equal(1, (await Json(await admin.GetAsync($"/api/eng/drawings?folderId={family}"))).GetArrayLength());
+        Assert.Equal(0, (await Json(await admin.GetAsync($"/api/eng/drawings?folderId={all}"))).GetArrayLength());
+        Assert.Equal(2, (await Json(await admin.GetAsync($"/api/eng/drawings?folderId={leaf}"))).GetArrayLength());
+    }
 }

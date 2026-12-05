@@ -154,8 +154,29 @@ public static class DrawingEndpoints
         }).RequireAny(Permissions.DrawingsDelete);
 
         // ---------- Drawing folders and Move to folder (never touches numbers, revisions or files) ----------
-        g.MapGet("/folders", async (TorqdDb db) => Results.Ok(await db.DrawingFolders.AsNoTracking().OrderBy(f => f.NameKey)
-            .Select(f => new { f.Id, f.Name, f.ParentId, drawings = db.Drawings.Count(d => d.FolderId == f.Id) }).ToListAsync())).RequireAny(Permissions.EngView);
+        // Each folder's count includes drawings in that folder and in the folders inside it.
+        g.MapGet("/folders", async (TorqdDb db) =>
+        {
+            var folders = await db.DrawingFolders.AsNoTracking().OrderBy(f => f.NameKey)
+                .Select(f => new { f.Id, f.Name, f.ParentId }).ToListAsync();
+            var direct = await db.Drawings.AsNoTracking().Where(d => d.FolderId != null)
+                .GroupBy(d => d.FolderId!.Value).Select(x => new { Id = x.Key, N = x.Count() })
+                .ToDictionaryAsync(x => x.Id, x => x.N);
+            var byId = folders.ToDictionary(f => f.Id);
+            var counts = folders.ToDictionary(f => f.Id, f => direct.GetValueOrDefault(f.Id));
+            foreach (var f in folders)
+            {
+                var n = direct.GetValueOrDefault(f.Id);
+                var parent = f.ParentId;
+                var seen = new HashSet<Guid> { f.Id };
+                while (parent is { } pid && seen.Add(pid) && byId.ContainsKey(pid))
+                {
+                    counts[pid] += n;
+                    parent = byId[pid].ParentId;
+                }
+            }
+            return Results.Ok(folders.Select(f => new { f.Id, f.Name, f.ParentId, drawings = counts[f.Id] }).ToList());
+        }).RequireAny(Permissions.EngView);
 
         g.MapPost("/folders", async (DrawingFolderSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
