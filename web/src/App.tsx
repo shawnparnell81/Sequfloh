@@ -49,6 +49,7 @@ import { BuiltEntry } from "./pages/forms/BuiltEntry";
 import { BuiltRecords } from "./pages/forms/BuiltRecords";
 import { SignInSettings } from "./pages/admin/SignInSettings";
 import { ImportsSettings } from "./pages/admin/ImportsSettings";
+import { XDriveSync } from "./pages/admin/XDriveSync";
 import { CompanySettings } from "./pages/admin/CompanySettings";
 import { AppSettings } from "./pages/admin/AppSettings";
 import { DropdownLists } from "./pages/admin/DropdownLists";
@@ -129,6 +130,7 @@ export function App() {
           {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
           {can("settings.manage") && <Route path="/admin/documents" element={<DocumentSettings />} />}
           {can("settings.manage") && <Route path="/admin/imports" element={<ImportsSettings />} />}
+          {can("settings.manage") && <Route path="/admin/xdrive-sync" element={<XDriveSync />} />}
           {can("settings.manage") && <Route path="/admin/company" element={<CompanySettings />} />}
           {can("settings.manage") && <Route path="/admin/settings" element={<AppSettings />} />}
           {can("settings.manage") && <Route path="/admin/dropdowns" element={<DropdownLists />} />}

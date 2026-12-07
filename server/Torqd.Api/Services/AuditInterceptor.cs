@@ -23,7 +23,7 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
     // Records the history never lists: its own table, key storage, chat traffic and logs that are history themselves.
     private static readonly HashSet<Type> Skip =
     [
-        typeof(AuditEntry), typeof(FileVersion), typeof(ReportRun),
+        typeof(AuditEntry), typeof(FileVersion), typeof(ReportRun), typeof(Sync.XDriveItem), typeof(Sync.XDriveRun),
         typeof(Forms.Built.FormEntryEvent),
         typeof(Message), typeof(MessageAttachment), typeof(MessageReaction), typeof(Conversation), typeof(ConversationMember),
         typeof(Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey),

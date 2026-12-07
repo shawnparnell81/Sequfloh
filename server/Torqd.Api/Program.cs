@@ -36,6 +36,7 @@ if (string.Equals(builder.Configuration["Storage:Provider"], "S3", StringCompari
 else
     builder.Services.AddSingleton<IFileStore, LocalFileStore>();
 builder.Services.AddScoped<FileService>();
+builder.Services.AddScoped<Torqd.Api.Sync.XDriveSync>();
 builder.Services.AddScoped<Torqd.Api.Engineering.DocumentApproval>();
 builder.Services.AddScoped<Torqd.Api.Forms.FormsService>();
 builder.Services.AddScoped<Torqd.Api.Reports.Quality.MonthlyQualityService>();
@@ -149,6 +150,7 @@ app.MapSystem();
 app.MapAuth();
 app.MapPeople();
 app.MapFiles();
+Torqd.Api.Sync.XDriveEndpoints.MapXDriveSync(app);
 app.MapOnlyOffice();
 app.MapEngineering();
 app.MapDrawings();

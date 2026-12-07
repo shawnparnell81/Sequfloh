@@ -1,0 +1,328 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+
+namespace Torqd.Tests;
+
+[Collection("db")]
+public class XDriveSyncTests(TestApp app) : IAsyncLifetime
+{
+    public Task InitializeAsync() => app.ResetAsync();
+    public Task DisposeAsync() => Task.CompletedTask;
+
+    private static async Task<JsonElement> Json(HttpResponseMessage r) => await r.Content.ReadFromJsonAsync<JsonElement>();
+    private static byte[] Text(string s) => Encoding.UTF8.GetBytes(s);
+    private static string Sha(byte[] b) => Convert.ToHexStringLower(SHA256.HashData(b));
+
+    private async Task<(HttpClient admin, HttpClient sync)> SetupAsync(bool enable = true)
+    {
+        var admin = await app.SetupAdminAsync();
+        var k = await admin.PostAsync("/api/admin/xdrive/key", null);
+        Assert.Equal(HttpStatusCode.OK, k.StatusCode);
+        var key = (await Json(k)).GetProperty("key").GetString()!;
+        if (enable) Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/admin/xdrive", new { enabled = true })).StatusCode);
+        return (admin, SyncClient(key));
+    }
+
+    private HttpClient SyncClient(string key)
+    {
+        var c = app.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Torqd", "1");
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        return c;
+    }
+
+    private static readonly Guid Run = Guid.NewGuid();
+
+    private static async Task<JsonElement> Check(HttpClient c, string target, string path, byte[]? bytes, DateTime modified, bool withHash = true, bool dryRun = false, long? size = null)
+    {
+        var r = await c.PostAsJsonAsync("/api/xdrive/check", new
+        {
+            runId = Run, kind = "scan", computer = "TEST-PC", dryRun,
+            items = new[] { new { target, path, size = size ?? bytes?.LongLength ?? 0, modified, sha256 = withHash && bytes is not null ? Sha(bytes) : null } },
+        });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return (await Json(r)).GetProperty("results")[0];
+    }
+
+    private static async Task<JsonElement> Upload(HttpClient c, string target, string path, byte[] bytes, DateTime modified)
+    {
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent(target), "target" }, { new StringContent(path), "path" }, { new StringContent(bytes.Length.ToString()), "size" },
+            { new StringContent(modified.ToString("O")), "modified" }, { new StringContent(Sha(bytes)), "sha256" }, { new StringContent(Run.ToString()), "runId" },
+            { new StringContent("scan"), "kind" }, { new ByteArrayContent(bytes), "file", Path.GetFileName(path) },
+        };
+        var r = await c.PostAsync("/api/xdrive/upload", form);
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return await Json(r);
+    }
+
+    private T Db<T>(Func<TorqdDb, T> f)
+    {
+        using var scope = app.Services.CreateScope();
+        return f(scope.ServiceProvider.GetRequiredService<TorqdDb>());
+    }
+
+    private async Task<string> CurrentSha(Guid fileId) => await Task.FromResult(Db(db =>
+        db.FileVersions.Where(v => v.FileId == fileId && db.Files.Any(f => f.Id == fileId && f.CurrentVersion == v.Number)).Select(v => v.Sha256).First()));
+
+    [Fact]
+    public async Task The_endpoint_needs_the_right_key_and_the_tick_box_on()
+    {
+        var (admin, sync) = await SetupAsync(enable: false);
+        Assert.Equal(HttpStatusCode.Forbidden, (await sync.GetAsync("/api/xdrive/ping")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/admin/xdrive", new { enabled = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await sync.GetAsync("/api/xdrive/ping")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SyncClient("xds_wrong").GetAsync("/api/xdrive/ping")).StatusCode);
+        var none = app.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await none.GetAsync("/api/xdrive/ping")).StatusCode);
+
+        // the key is never shown again and never stored as typed
+        var page = await (await admin.GetAsync("/api/admin/xdrive")).Content.ReadAsStringAsync();
+        Assert.DoesNotContain("xds_", page);
+        Assert.Contains("\"hasKey\":true", page);
+        Assert.DoesNotContain(Db(db => db.Settings.Select(s => s.Value).ToList()), v => v.StartsWith("xds_"));
+
+        // revoking stops the old key
+        Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync("/api/admin/xdrive/key")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await sync.GetAsync("/api/xdrive/ping")).StatusCode);
+
+        // only someone with settings.manage reaches the admin side
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Client().GetAsync("/api/admin/xdrive")).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_new_file_lands_in_the_matching_folders_with_exact_names_and_shows_in_the_history_as_the_sync()
+    {
+        var (admin, sync) = await SetupAsync();
+        var bytes = Text("procedure text");
+        var path = "ISO Compliance Documents/07_Quality_Logs/LST-NCR-001 - NCR Log - Rev A.xlsx";
+        var when = DateTime.UtcNow.AddMinutes(-5);
+        Assert.Equal("new", (await Check(sync, "files", path, bytes, when)).GetProperty("action").GetString());
+        var up = await Upload(sync, "files", path, bytes, when);
+        Assert.Equal("added", up.GetProperty("outcome").GetString());
+        var id = up.GetProperty("id").GetGuid();
+
+        var names = Db(db => db.Folders.OrderBy(f => f.CreatedAt).Select(f => f.Name).ToList());
+        Assert.Equal(["ISO Compliance Documents", "07_Quality_Logs"], names);
+        var file = Db(db => db.Files.First(f => f.Id == id));
+        Assert.Equal("LST-NCR-001 - NCR Log - Rev A.xlsx", file.Name);
+        Assert.Equal(1, file.CurrentVersion);
+
+        var history = await Json(await admin.GetAsync($"/api/history?type=file&id={id}"));
+        Assert.Contains(history.EnumerateArray(), h => h.ToString().Contains("X: Drive sync"));
+
+        // the next pass finds it already there
+        Assert.Equal("unchanged", (await Check(sync, "files", path, bytes, when)).GetProperty("action").GetString());
+        Assert.Equal("unchanged", (await Upload(sync, "files", path, bytes, when)).GetProperty("outcome").GetString());
+        Assert.Equal(1, Db(db => db.Files.Count()));
+
+        // the log shows the run
+        var log = await Json(await admin.GetAsync("/api/admin/xdrive"));
+        Assert.Equal(1, log.GetProperty("runs")[0].GetProperty("added").GetInt32());
+    }
+
+    [Fact]
+    public async Task Files_and_drawings_already_in_the_app_are_recognized_and_not_copied_again()
+    {
+        var (admin, sync) = await SetupAsync();
+        // a file already in the app, put there by the File Room upload, under an existing folder whose name differs only in case
+        var bytes = Text("existing blank form");
+        var form = new MultipartFormDataContent { { new StringContent("new"), "mode" }, { new ByteArrayContent(bytes), "files", "FRM-QA-001.docx" }, { new StringContent("ISO Compliance documents/03_Blank_Forms_Templates/FRM-QA-001.docx"), "paths" } };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/files/upload", form)).StatusCode);
+        var xPath = "ISO Compliance Documents/03_Blank_Forms_Templates/FRM-QA-001.docx";
+        Assert.Equal("need-hash", (await Check(sync, "files", xPath, bytes, DateTime.UtcNow, withHash: false)).GetProperty("action").GetString());
+        Assert.Equal("unchanged", (await Check(sync, "files", xPath, bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal("unchanged", (await Upload(sync, "files", xPath, bytes, DateTime.UtcNow)).GetProperty("outcome").GetString());
+        Assert.Equal(1, Db(db => db.Files.Count()));
+        Assert.Equal(2, Db(db => db.Folders.Count()));
+
+        // a drawing already in the app, in nested drawing folders like the X: drive
+        Guid top, sub;
+        var r1 = await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "CSA Drawings" });
+        top = (await Json(r1)).GetProperty("id").GetGuid();
+        var r2 = await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "SENSEN", parentId = top });
+        sub = (await Json(r2)).GetProperty("id").GetGuid();
+        var pdf = Text("%PDF-1.4 drawing 1001");
+        var di = new MultipartFormDataContent { { new StringContent("Released"), "status" }, { new StringContent(sub.ToString()), "folderId" }, { new StringContent("1001"), "numbers" }, { new StringContent(""), "revisions" }, { new ByteArrayContent(pdf), "files", "1001.pdf" } };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/eng/drawings/import", di)).StatusCode);
+        Assert.Equal("unchanged", (await Check(sync, "drawings", "CSA Drawings/SENSEN/1001.pdf", pdf, DateTime.UtcNow, withHash: false)).GetProperty("action").GetString());
+        Assert.Equal(1, Db(db => db.Drawings.Count()));
+
+        // a new drawing file creates a drawing named after the file, in the same folders, with a blank revision
+        var pdf2 = Text("%PDF-1.4 drawing 1002");
+        Assert.Equal("new", (await Check(sync, "drawings", "CSA Drawings/SENSEN/1002/1002 OLD.pdf", pdf2, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal("added", (await Upload(sync, "drawings", "CSA Drawings/SENSEN/1002/1002 OLD.pdf", pdf2, DateTime.UtcNow)).GetProperty("outcome").GetString());
+        var d = Db(db => db.Drawings.Include(x => x.Revisions).First(x => x.DrawingNumber == "1002 OLD"));
+        Assert.Equal("", d.Revisions.Single().Revision);
+        Assert.Equal("1002 OLD.pdf", d.Revisions.Single().FileName);
+        Assert.Equal("1002", Db(db => db.DrawingFolders.First(f => f.Id == d.FolderId).Name));
+
+        // a changed drawing is never revised on its own
+        var changed = Text("%PDF-1.4 drawing 1001 changed on X");
+        Assert.Equal("review", (await Upload(sync, "drawings", "CSA Drawings/SENSEN/1001.pdf", changed, DateTime.UtcNow)).GetProperty("outcome").GetString());
+        Assert.Equal(1, Db(db => db.DrawingRevisions.Count(r => r.FileName == "1001.pdf")));
+
+        // Fuel Pump drawings outside the ALL folder stay out, and temp files are never sent
+        Assert.Equal("skipped", (await Check(sync, "drawings", "Fuel Pump Drawings/NAPA/P100.pdf", pdf, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/~$FRM-QA-001.docx", bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/Thumbs.db", bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/work.tmp", bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+    }
+
+    [Fact]
+    public async Task A_changed_file_updates_the_same_record_and_master_files_and_procedures_keep_their_version()
+    {
+        var (_, sync) = await SetupAsync();
+        var t0 = DateTime.UtcNow.AddMinutes(-30);
+        var path = "ISO Compliance Documents/06_Test_Data_Projects/Plan.xlsx";
+        var id = (await Upload(sync, "files", path, Text("v1"), t0)).GetProperty("id").GetGuid();
+        var up = await Upload(sync, "files", path, Text("v2 changed"), t0.AddMinutes(10));
+        Assert.Equal("updated", up.GetProperty("outcome").GetString());
+        Assert.Equal(id, up.GetProperty("id").GetGuid());
+        Assert.Equal(2, Db(db => db.Files.First(f => f.Id == id).CurrentVersion));
+        Assert.Equal(Sha(Text("v2 changed")), await CurrentSha(id));
+
+        // Procedures save in place: same version number
+        var proc = "ISO Compliance documents/02_Procedures/Procedures/PRO-QA-001 - Control of Documents.docx";
+        var pid = (await Upload(sync, "files", proc, Text("p1"), t0)).GetProperty("id").GetGuid();
+        Assert.Equal("updated", (await Upload(sync, "files", proc, Text("p2 edited"), t0.AddMinutes(10))).GetProperty("outcome").GetString());
+        var pf = Db(db => db.Files.First(f => f.Id == pid));
+        Assert.Equal(1, pf.CurrentVersion);
+        Assert.Equal(1, Db(db => db.FileVersions.Count(v => v.FileId == pid)));
+        Assert.Equal(Sha(Text("p2 edited")), await CurrentSha(pid));
+    }
+
+    [Fact]
+    public async Task Nothing_in_the_app_is_ever_deleted_and_a_file_removed_in_the_app_is_not_added_back()
+    {
+        var (admin, sync) = await SetupAsync();
+        var t0 = DateTime.UtcNow.AddMinutes(-30);
+        var keep = (await Upload(sync, "files", "Projects/Keep.pdf", Text("keep"), t0)).GetProperty("id").GetGuid();
+        var gone = (await Upload(sync, "files", "Projects/Gone.pdf", Text("gone"), t0)).GetProperty("id").GetGuid();
+
+        // a later pass that no longer lists Keep.pdf (deleted on X:) leaves it alone: the sync has no way to delete
+        var end = await sync.PostAsJsonAsync($"/api/xdrive/runs/{Guid.NewGuid()}/end", new { scanned = 1, errors = Array.Empty<object>() });
+        Assert.Equal(HttpStatusCode.OK, end.StatusCode);
+        Assert.True(Db(db => db.Files.Any(f => f.Id == keep)));
+
+        // someone deletes Gone.pdf in the app: the sync doesn't put it back, and flags it
+        Assert.True((await admin.DeleteAsync($"/api/files/{gone}")).IsSuccessStatusCode);
+        Assert.False(Db(db => db.Files.Any(f => f.Id == gone)));
+        Assert.Equal("review", (await Upload(sync, "files", "Projects/Gone.pdf", Text("gone"), t0)).GetProperty("outcome").GetString());
+        Assert.Equal(1, Db(db => db.Files.Count()));
+        var log = await Json(await admin.GetAsync("/api/admin/xdrive"));
+        Assert.Contains(log.GetProperty("flagged").EnumerateArray(), f => f.GetProperty("path").GetString() == "Projects/Gone.pdf");
+    }
+
+    [Fact]
+    public async Task A_locked_validation_or_development_form_is_never_overwritten()
+    {
+        var (admin, sync) = await SetupAsync();
+        var t0 = DateTime.UtcNow.AddMinutes(-30);
+
+        // a File Room file the lock marked
+        var path = "Quality/Locked/FRM-VAL-001 CSA Validation - 1001.xlsx";
+        var id = (await Upload(sync, "files", path, Text("filled and submitted"), t0)).GetProperty("id").GetGuid();
+        Db(db => db.Database.ExecuteSqlRaw("update files set \"LockedAt\" = now() where \"Id\" = {0}", id));
+        var up = await Upload(sync, "files", path, Text("someone changed the X: copy"), t0.AddMinutes(10));
+        Assert.Equal("locked", up.GetProperty("outcome").GetString());
+        Assert.Equal(Sha(Text("filled and submitted")), await CurrentSha(id));
+        Assert.Equal(1, Db(db => db.Files.First(f => f.Id == id).CurrentVersion));
+
+        // a File Room file saved from a locked filled form
+        var path2 = "Quality/Locked/Saved copy.xlsx";
+        var id2 = (await Upload(sync, "files", path2, Text("saved copy"), t0)).GetProperty("id").GetGuid();
+        Db(db =>
+        {
+            var blank = new StoredFile { Name = "FRM-VAL-001.xlsx", NameKey = "frm-val-001.xlsx", Scope = FileScope.Form, CurrentVersion = 1 };
+            db.Files.Add(blank);
+            var t = new FormTemplate { Title = "FRM-VAL-001", TitleKey = "frm-val-001", Kind = FormKind.Validation, FileId = blank.Id };
+            db.FormTemplates.Add(t);
+            var filled = new FilledForm { TemplateId = t.Id, FileId = blank.Id, SavedFileId = id2, Status = FilledStatus.Submitted };
+            db.FilledForms.Add(filled);
+            Torqd.Api.Services.RecordLock.LockFilledAsync(db, filled, "System").GetAwaiter().GetResult();
+            return db.SaveChanges();
+        });
+        Assert.Equal("locked", (await Upload(sync, "files", path2, Text("changed on X"), t0.AddMinutes(10))).GetProperty("outcome").GetString());
+        Assert.Equal(Sha(Text("saved copy")), await CurrentSha(id2));
+
+        // both are listed in the sync log
+        var log = await Json(await admin.GetAsync("/api/admin/xdrive"));
+        Assert.Equal(2, log.GetProperty("flagged").EnumerateArray().Count(f => f.GetProperty("outcome").GetString() == "locked"));
+    }
+
+    [Fact]
+    public async Task A_new_validation_form_on_the_X_drive_also_goes_into_Filled_Forms_locked_and_later_X_changes_never_touch_it()
+    {
+        var (_, sync) = await SetupAsync();
+        var t0 = DateTime.UtcNow.AddMinutes(-30);
+        var path = "ISO Compliance Documents/06_Test_Data_Projects/Validation Documents/CSA/FRM-VAL-001 CSA Validation - 1001.xlsx";
+        var up = await Upload(sync, "files", path, Text("filled validation"), t0);
+        Assert.Equal("added", up.GetProperty("outcome").GetString());
+        var roomId = up.GetProperty("id").GetGuid();
+        var filled = Db(db => db.FilledForms.Single());
+        Assert.NotNull(filled.LockedAt);
+        Assert.Equal("06_Test_Data_Projects / Validation Documents / CSA", filled.Reference);
+        Assert.Equal(FormKind.Validation, Db(db => db.FormTemplates.First(t => t.Id == filled.TemplateId).Kind));
+        Assert.Equal("FRM-VAL-001 CSA Validation - 1001.xlsx", Db(db => db.Files.First(f => f.Id == filled.FileId).Name));
+
+        // a later change on the X: drive leaves both copies alone
+        Assert.Equal("locked", (await Upload(sync, "files", path, Text("changed later"), t0.AddMinutes(10))).GetProperty("outcome").GetString());
+        Assert.Equal(Sha(Text("filled validation")), await CurrentSha(roomId));
+        Assert.Equal(1, Db(db => db.FilledForms.Count()));
+
+        // a salt spray report goes into Filled Forms too, but isn't locked
+        var salt = "ISO Compliance Documents/06_Test_Data_Projects/Salt_Spray_Test Reports/SS-100.pdf";
+        Assert.Equal("added", (await Upload(sync, "files", salt, Text("salt"), t0)).GetProperty("outcome").GetString());
+        Assert.Null(Db(db => db.FilledForms.Single(f => f.Reference!.Contains("Salt")).LockedAt));
+    }
+
+    [Fact]
+    public async Task A_copy_edited_in_the_app_since_the_last_sync_is_flagged_not_overwritten()
+    {
+        var (admin, sync) = await SetupAsync();
+        var t0 = DateTime.UtcNow.AddMinutes(-30);
+        var path = "Quality/Log.xlsx";
+        var id = (await Upload(sync, "files", path, Text("x1"), t0)).GetProperty("id").GetGuid();
+
+        // edited in the app
+        var v = new MultipartFormDataContent { { new ByteArrayContent(Text("edited in app")), "file", "Log.xlsx" } };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/files/{id}/versions", v)).StatusCode);
+
+        // X: copy unchanged: nothing to do
+        Assert.Equal("unchanged", (await Check(sync, "files", path, Text("x1"), t0)).GetProperty("action").GetString());
+        // X: copy changed too: flagged, app copy kept
+        var res = await Upload(sync, "files", path, Text("x2 on X"), t0.AddMinutes(20));
+        Assert.Equal("conflict", res.GetProperty("outcome").GetString());
+        Assert.Equal(Sha(Text("edited in app")), await CurrentSha(id));
+
+        // a file that was never synced and is newer in the app than on X: is also left alone
+        var form = new MultipartFormDataContent { { new StringContent("new"), "mode" }, { new ByteArrayContent(Text("app copy")), "files", "Other.xlsx" }, { new StringContent("Quality/Other.xlsx"), "paths" } };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/files/upload", form)).StatusCode);
+        Assert.Equal("conflict", (await Upload(sync, "files", "Quality/Other.xlsx", Text("old X copy!"), DateTime.UtcNow.AddDays(-30))).GetProperty("outcome").GetString());
+
+        var log = await Json(await admin.GetAsync("/api/admin/xdrive"));
+        Assert.Equal(2, log.GetProperty("flagged").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task A_dry_run_changes_nothing()
+    {
+        var (_, sync) = await SetupAsync();
+        Assert.Equal("new", (await Check(sync, "files", "Projects/New.pdf", Text("n"), DateTime.UtcNow, dryRun: true)).GetProperty("action").GetString());
+        Assert.Equal("skipped", (await Check(sync, "files", "Projects/~$New.docx", Text("n"), DateTime.UtcNow, dryRun: true)).GetProperty("action").GetString());
+        Assert.Equal(0, Db(db => db.XDriveItems.Count()));
+        Assert.Equal(0, Db(db => db.XDriveRuns.Count()));
+        Assert.Equal(0, Db(db => db.Files.Count()));
+        Assert.Equal(0, Db(db => db.Folders.Count()));
+    }
+}

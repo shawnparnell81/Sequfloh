@@ -1,0 +1,411 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Torqd.Api.Data;
+using Torqd.Api.Domain;
+using Torqd.Api.Engineering;
+using Torqd.Api.Files;
+using Torqd.Api.Services;
+
+namespace Torqd.Api.Sync;
+
+public record SyncCheckItem(string Target, string Path, long Size, DateTime Modified, string? Sha256);
+public record SyncCheckRequest(Guid RunId, string? Kind, string? Computer, bool DryRun, List<SyncCheckItem>? Items);
+public record SyncProblem(string Path, string Message);
+public record SyncRunEnd(int Scanned, List<SyncProblem>? Errors);
+public record XDriveSettingsSave(bool Enabled);
+
+/// <summary>
+/// What the sync should do with one X: drive path. new and update mean "send the file"; need-hash means "the size matches, send its hash";
+/// the rest are final: unchanged, skipped (quietly left out), conflict, locked, review (a person has to look) and error.
+/// </summary>
+public record SyncDecision(string Action, string? Message = null)
+{
+    public StoredFile? File { get; init; }
+    public Drawing? Drawing { get; init; }
+    public bool SavesInPlace { get; init; }
+    /// <summary>Set when the two copies were found identical: the app copy's content, kept as the baseline for spotting later edits in the app.</summary>
+    public string? AppSha { get; init; }
+    public static bool Flagged(string outcome) => outcome is "conflict" or "locked" or "review" or "error";
+}
+
+public static class XDriveKeys
+{
+    public const string Enabled = "xdrive.enabled";
+    public const string KeyHash = "xdrive.keyHash";
+    public const string KeyMadeAt = "xdrive.keyMadeAt";
+    public const string KeyMadeBy = "xdrive.keyMadeBy";
+    public const string ActorName = "X: Drive sync";
+    public const int MaxBatch = 500;
+
+    public static string Hash(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+    public static string NewKey() => "xds_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+}
+
+/// <summary>
+/// One-way sync from the company X: drive into the app. Paths keep their exact names: the File Room tree and the drawing folders were built
+/// to match the X: drive, so a path is found by walking those folders by name (ignoring case only). Nothing is ever deleted, renamed or renumbered,
+/// no revision is ever added on its own, a locked Validation or Development form is never overwritten, and a copy changed in the app since the
+/// last sync is flagged instead of overwritten. Every change is recorded in the change history as "X: Drive sync".
+/// </summary>
+public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IFileStore store, AuditTrail audit, IServiceProvider services)
+{
+    public static readonly Actor SyncActor = new(null, XDriveKeys.ActorName);
+
+    private Dictionary<(Guid?, string), Guid>? _folders;
+    private Dictionary<(Guid?, string), Guid>? _drawingFolders;
+
+    // Fuel Pump drawings: only the ALL folder is in the app, as with the drawings import.
+    private static readonly HashSet<string> FuelPumpLeftOut = ["oreilly's", "o'reilly's", "oreillys", "o'reilly", "oreilly", "napa", "bobcat"];
+
+    /// <summary>Temp and lock files are never synced: Office owner files (~$), LibreOffice locks, Thumbs.db, desktop.ini and .tmp files.</summary>
+    public static bool IsTempName(string name)
+    {
+        var n = name.ToLowerInvariant();
+        return n.StartsWith("~$") || n.StartsWith(".~lock") || n is "thumbs.db" or "desktop.ini" or ".ds_store" || n.EndsWith(".tmp") || n.EndsWith(".crdownload") || n.EndsWith(".partial");
+    }
+
+    public static string PathKey(string[] segs) => string.Join('/', segs).ToLowerInvariant();
+
+    // ---------- deciding ----------
+
+    public async Task<SyncDecision> DecideAsync(SyncCheckItem item, CancellationToken ct)
+    {
+        if (!SyncTarget.Known(item.Target)) return new("error", "Unknown target.");
+        var segs = FileNames.SplitPath(item.Path);
+        if (segs is null) return new("error", "That path isn't allowed.");
+        if (segs.Any(IsTempName)) return new("skipped", "Temp or lock file.");
+        foreach (var s in segs)
+            if (FileNames.Problem(s) is { } p) return new("error", $"\"{s}\": {p}");
+        var rec = await db.XDriveItems.AsNoTracking().FirstOrDefaultAsync(x => x.Target == item.Target && x.PathKey == PathKey(segs), ct);
+        return item.Target == SyncTarget.Files ? await DecideFileAsync(item, segs, rec, ct) : await DecideDrawingAsync(item, segs, rec, ct);
+    }
+
+    private static bool SameTime(DateTime? a, DateTime b) => a is { } x && Math.Abs((x - b).TotalSeconds) < 2;
+
+    private async Task<SyncDecision> DecideFileAsync(SyncCheckItem item, string[] segs, XDriveItem? rec, CancellationToken ct)
+    {
+        var name = segs[^1];
+        var key = FileNames.Key(name);
+        var (found, folderId) = await FindFolderAsync(segs[..^1], drawings: false, ct);
+        var f = found ? await db.Files.FirstOrDefaultAsync(x => x.FolderId == folderId && x.Scope == FileScope.Files && x.NameKey == key, ct) : null;
+        if (f is null)
+        {
+            if (rec is { RecordId: not null } && rec.LastOutcome is "added" or "updated" or "unchanged")
+                return new("review", "It was moved, renamed or deleted in the app after an earlier sync, so it isn't added back.");
+            if (found && await db.Folders.AnyAsync(x => x.ParentId == folderId && x.NameKey == key, ct))
+                return new("error", "A folder with that name is already in that place in the app.");
+            return new("new");
+        }
+        if (f.ArchivedAt is not null) return new("review", "This file is archived in the app, so the sync leaves it alone.") { File = f };
+        if (rec is not null && rec.RecordId == f.Id && rec.LastSize == item.Size && SameTime(rec.LastModified, item.Modified))
+            return new("unchanged") { File = f };
+
+        var cur = await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.FileId == f.Id && v.Number == f.CurrentVersion, ct);
+        if (cur is null) return new("error", "The app copy's current version wasn't found.") { File = f };
+        var sha = item.Sha256?.Trim().ToLowerInvariant();
+        if (sha is null && cur.Size == item.Size) return new("need-hash") { File = f };
+        if (sha is not null && cur.Sha256 == sha) return new("unchanged") { File = f, AppSha = cur.Sha256 };
+        if (sha is not null && rec is not null && rec.RecordId == f.Id && rec.LastSha == sha)
+            return new("unchanged", "The X: copy hasn't changed since the last sync.") { File = f };
+
+        // The X: copy differs from the app copy.
+        if (await IsLockedFormFileAsync(f, ct)) return new("locked", "This is a locked Validation or Development form. It is never changed.") { File = f };
+        var inPlace = await docs.SavesInPlaceAsync(f, ct);
+        if (f.CheckedOutById is not null && !inPlace)
+            return new("review", $"Checked out in the app by {f.CheckedOutByName}. It will sync after it's checked in.") { File = f };
+        if (rec is not null && rec.RecordId == f.Id && rec.AppSha is not null)
+            return cur.Sha256 != rec.AppSha
+                ? new("conflict", "Changed in the app since the last sync and changed on the X: drive too, so neither copy was overwritten. Compare them and keep the right one.") { File = f }
+                : new("update") { File = f, SavesInPlace = inPlace };
+        // Never synced before: only an X: copy saved after the app copy replaces it.
+        if (item.Modified > cur.UploadedAt) return new("update") { File = f, SavesInPlace = inPlace };
+        return new("conflict", "The app copy is different and newer than the X: copy, so it wasn't overwritten.") { File = f };
+    }
+
+    private async Task<SyncDecision> DecideDrawingAsync(SyncCheckItem item, string[] segs, XDriveItem? rec, CancellationToken ct)
+    {
+        if (segs.Length > 2 && segs[0].Equals("Fuel Pump Drawings", StringComparison.OrdinalIgnoreCase) && FuelPumpLeftOut.Contains(segs[1].ToLowerInvariant()))
+            return new("skipped", "Fuel Pump drawings: only the ALL folder is in the app.");
+        if (segs.Length < 2) return new("skipped", "Drawings are synced from inside the drawing family folders only.");
+        var name = segs[^1];
+        var key = FileNames.Key(name);
+        var (found, folderId) = await FindFolderAsync(segs[..^1], drawings: true, ct);
+        if (found)
+        {
+            var inFolder = await db.Drawings.Where(d => d.FolderId == folderId)
+                .Select(d => new { d, revs = d.Revisions.OrderByDescending(r => r.Seq).Select(r => new { r.FileName, r.Size }).ToList() })
+                .ToListAsync(ct);
+            var latest = inFolder.FirstOrDefault(x => x.revs.Count > 0 && FileNames.Key(x.revs[0].FileName) == key);
+            if (latest is not null)
+            {
+                if (latest.revs[0].Size == item.Size) return new("unchanged") { Drawing = latest.d };
+                if (rec is not null && rec.RecordId == latest.d.Id && rec.LastSize == item.Size) return new("unchanged", "The X: copy hasn't changed since the last sync.") { Drawing = latest.d };
+                return new("review", $"Changed on the X: drive. Drawing revisions are only added by a person: open drawing {latest.d.DrawingNumber} and use Revise.") { Drawing = latest.d };
+            }
+            // an older revision's file still sitting on the X: drive
+            var older = inFolder.FirstOrDefault(x => x.revs.Any(r => FileNames.Key(r.FileName) == key));
+            if (older is not null) return new("unchanged", "This is an earlier revision's file.") { Drawing = older.d };
+        }
+        if (rec is { RecordId: not null } && rec.LastOutcome is "added" or "unchanged")
+            return new("review", "It was moved or deleted in the app after an earlier sync, so it isn't added back.");
+        return new("new");
+    }
+
+    /// <summary>
+    /// A completed Validation or Development form is locked (see <see cref="RecordLock"/>): nobody can change it, so the sync never does either.
+    /// Locked are: a file the lock marked, the file of a locked filled form or the File Room copy it was saved to, and the File Room original under
+    /// 06_Test_Data_Projects that a locked filled form was copied from (same folder and file name).
+    /// </summary>
+    public async Task<bool> IsLockedFormFileAsync(StoredFile f, CancellationToken ct)
+    {
+        if (f.LockedAt is not null) return true;
+        if (await db.FilledForms.AnyAsync(x => (x.FileId == f.Id || x.SavedFileId == f.Id) && x.LockedAt != null, ct)) return true;
+        var reference = await FilledReferenceAsync(f.FolderId);
+        return reference is not null && await (from ff in db.FilledForms join x in db.Files on ff.FileId equals x.Id
+                                              where ff.LockedAt != null && ff.Reference == reference && x.NameKey == f.NameKey select ff.Id).AnyAsync(ct);
+    }
+
+    /// <summary>The Filled Forms reference for a File Room folder under ISO Compliance documents / 06_Test_Data_Projects ("06_Test_Data_Projects / Validation Documents / ..."), as the filled forms import wrote it.</summary>
+    private async Task<string?> FilledReferenceAsync(Guid? folderId)
+    {
+        if (folderId is null) return null;
+        var trail = await files.BreadcrumbAsync(folderId);
+        if (trail.Count < 2 || trail[0].ParentId is not null || trail[0].NameKey != "iso compliance documents" || trail[1].NameKey != "06_test_data_projects") return null;
+        return string.Join(" / ", trail.Skip(1).Select(t => t.Name));
+    }
+
+    /// <summary>Which Filled Forms section a new File Room file belongs to, the same way the filled forms import decided it. None outside 06_Test_Data_Projects.</summary>
+    private static (string Kind, string Label)? FilledSection(string[] segs)
+    {
+        if (segs.Length < 3 || FileNames.Key(segs[0]) != "iso compliance documents" || FileNames.Key(segs[1]) != "06_test_data_projects") return null;
+        if (Forms.FilledImport.SkipExtensions.Contains(Path.GetExtension(FileNames.Key(segs[^1])))) return null;
+        foreach (var s in segs[2..^1])
+            if (Forms.FilledImport.Sections.TryGetValue(FileNames.Key(s), out var m)) return m;
+        if (FileNames.Key(segs[^1]).StartsWith("lst-dev-001")) return (FormKind.Development, "Development");
+        return null;
+    }
+
+    private async Task<(bool found, Guid? id)> FindFolderAsync(string[] segs, bool drawings, CancellationToken ct)
+    {
+        var map = drawings
+            ? _drawingFolders ??= (await db.DrawingFolders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct)).GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id)
+            : _folders ??= (await db.Folders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct)).GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+        Guid? current = null;
+        foreach (var s in segs)
+        {
+            if (!map.TryGetValue((current, FileNames.Key(s)), out var id)) return (false, null);
+            current = id;
+        }
+        return (true, current);
+    }
+
+    // ---------- applying ----------
+
+    /// <summary>Checks a batch without changing anything when dryRun is set; otherwise records unchanged and flagged paths so the log and later runs know them.</summary>
+    public async Task<List<object>> CheckAsync(SyncCheckRequest req, CancellationToken ct)
+    {
+        var results = new List<object>();
+        var run = req.DryRun ? null : await RunAsync(req.RunId, req.Kind, req.Computer, ct);
+        foreach (var item in req.Items ?? [])
+        {
+            SyncDecision d;
+            try { d = await DecideAsync(item, ct); }
+            catch (Exception e) { d = new("error", Short(e.Message)); }
+            results.Add(new { target = item.Target, path = item.Path, action = d.Action, message = d.Message });
+            if (run is null || d.Action is "new" or "update" or "need-hash") continue;
+            Count(run, d.Action, item.Path, d.Message);
+            if (FileNames.SplitPath(item.Path) is { } segs && !segs.Any(IsTempName))
+                await RememberAsync(item, segs, d.Action, d.Message, d.File?.Id ?? d.Drawing?.Id, d.AppSha, appSize: null, synced: false, ct);
+        }
+        if (run is not null) { run.LastAt = DateTime.UtcNow; await db.SaveChangesAsync(ct); }
+        return results;
+    }
+
+    public async Task<(string outcome, string? message, Guid? id)> UploadAsync(SyncCheckItem declared, IFormFile upload, Guid runId, string? kind, string? computer, CancellationToken ct)
+    {
+        string sha;
+        await using (var s = upload.OpenReadStream()) sha = Convert.ToHexStringLower(await SHA256.HashDataAsync(s, ct));
+        if (declared.Sha256 is { } given && !string.Equals(given.Trim(), sha, StringComparison.OrdinalIgnoreCase))
+            return ("error", "The file changed while it was being sent. It will be sent again on the next pass.", null);
+        if (upload.Length != declared.Size)
+            return ("error", "The file changed while it was being sent. It will be sent again on the next pass.", null);
+        var item = declared with { Sha256 = sha };
+        var run = await RunAsync(runId, kind, computer, ct);
+        var segs = FileNames.SplitPath(item.Path);
+        SyncDecision d;
+        try { d = await DecideAsync(item, ct); }
+        catch (Exception e) { d = new("error", Short(e.Message)); }
+
+        (string outcome, string? message, Guid? id, string? appSha, long? appSize) r;
+        try
+        {
+            r = d.Action switch
+            {
+                "new" when item.Target == SyncTarget.Files => await AddFileAsync(segs!, upload, ct),
+                "new" => await AddDrawingAsync(segs!, upload, ct),
+                "update" => await UpdateFileAsync(d, upload, ct),
+                "need-hash" => ("unchanged", null, d.File?.Id, null, null),
+                _ => (d.Action, d.Message, d.File?.Id ?? d.Drawing?.Id, null, null),
+            };
+        }
+        catch (LockedRecordException)
+        {
+            // the app refused the save because the record is locked (the same refusal a person gets as a 409)
+            db.ChangeTracker.Clear();
+            run = await RunAsync(runId, kind, computer, ct);
+            r = ("locked", "This record is locked in the app. It is never changed.", d.File?.Id, null, null);
+        }
+        run = await RunAsync(runId, kind, computer, ct);
+        Count(run, r.outcome, item.Path, r.message);
+        if (segs is not null && !segs.Any(IsTempName))
+            await RememberAsync(item, segs, r.outcome, r.message, r.id, r.appSha, r.appSize, synced: r.outcome is "added" or "updated", ct);
+        run.LastAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(ct);
+        return (r.outcome, r.message, r.id);
+    }
+
+    private async Task<(string, string?, Guid?, string?, long?)> AddFileAsync(string[] segs, IFormFile upload, CancellationToken ct)
+    {
+        var (folderId, err) = await files.EnsureFolderPathAsync(null, segs[..^1], SyncActor);
+        if (err is not null) return ("error", err, null, null, null);
+        await using var s = upload.OpenReadStream();
+        var res = await files.AddAsync(folderId, segs[^1], s, AddMode.New, SyncActor, XDriveKeys.ActorName, ct);
+        if (res.Outcome != "created" || res.File is null) return (res.Outcome == "conflict" ? "review" : "error", res.Message, res.File?.Id, null, null);
+        string? note;
+        try { note = await AddFilledCopyAsync(segs, res.File, upload, ct); }
+        catch (Exception e) when (e is not OperationCanceledException) { db.ChangeTracker.Clear(); note = $"Added to the File Room, but the Filled Forms copy failed: {Short(e.Message)}"; }
+        return ("added", note, res.File.Id, await CurrentShaAsync(res.File, ct), res.File.Size);
+    }
+
+    /// <summary>
+    /// A new file under 06_Test_Data_Projects also goes into Filled Forms, like the filled forms import did: same file name, the folder as its reference.
+    /// A Validation or Development copy is completed and locked in the same save that creates it.
+    /// </summary>
+    private async Task<string?> AddFilledCopyAsync(string[] segs, StoredFile roomFile, IFormFile upload, CancellationToken ct)
+    {
+        if (FilledSection(segs) is not { } section) return null;
+        var reference = await FilledReferenceAsync(roomFile.FolderId);
+        if (reference is null) return null;
+        var already = await (from ff in db.FilledForms join x in db.Files on ff.FileId equals x.Id join t in db.FormTemplates on ff.TemplateId equals t.Id
+                             where t.Kind == section.Kind && ff.Reference == reference && x.NameKey == roomFile.NameKey select ff.Id).AnyAsync(ct);
+        if (already) return null;
+        var templateId = await Forms.FilledImport.PlaceholderAsync(services, section.Kind, section.Label, SyncActor);
+        var filled = new FilledForm { TemplateId = templateId, Reference = reference, TemplateVersion = 1, CreatedByName = XDriveKeys.ActorName, UpdatedByName = XDriveKeys.ActorName };
+        await using var s = upload.OpenReadStream();
+        var r = await files.AddOwnedAsync(FileScope.Filled, filled.Id, null, roomFile.Name, s, SyncActor, $"Copied from the File Room: {reference}", ct);
+        if (r.File is null) return $"Added to the File Room, but the Filled Forms copy failed: {r.Message}";
+        filled.FileId = r.File.Id;
+        db.FilledForms.Add(filled);
+        if (RecordLock.AppliesTo(section.Kind)) await RecordLock.LockFilledAsync(db, filled, "System");
+        await db.SaveChangesAsync(ct);
+        return RecordLock.AppliesTo(section.Kind) ? $"Also added to Filled Forms ({section.Label}) and locked." : $"Also added to Filled Forms ({section.Label}).";
+    }
+
+    private async Task<(string, string?, Guid?, string?, long?)> UpdateFileAsync(SyncDecision d, IFormFile upload, CancellationToken ct)
+    {
+        var f = d.File!;
+        await using var s = upload.OpenReadStream();
+        // Master files and Procedures save in place and keep their version number; other files get a new version, as an upload in the app does.
+        var res = d.SavesInPlace
+            ? await files.SaveInPlaceAsync(f, s, SyncActor, endOfSession: true, ct)
+            : await files.AddVersionAsync(f, s, SyncActor, XDriveKeys.ActorName, ct);
+        if (res.Outcome is not ("saved" or "versioned")) return (res.Outcome == "locked" ? "review" : "error", res.Message, f.Id, null, null);
+        return ("updated", null, f.Id, await CurrentShaAsync(f, ct), f.Size);
+    }
+
+    private async Task<(string, string?, Guid?, string?, long?)> AddDrawingAsync(string[] segs, IFormFile upload, CancellationToken ct)
+    {
+        var name = segs[^1];
+        var number = Path.GetFileNameWithoutExtension(name).Trim();
+        if (number.Length == 0 || number.Length > 100) return ("error", "The drawing number (the file name without its extension) is empty or too long.", null, null, null);
+        var (folderId, err) = await EnsureDrawingFolderPathAsync(segs[..^1], ct);
+        if (err is not null) return ("error", err, null, null, null);
+        var storageKey = StorageKeys.New();
+        await using (var s = upload.OpenReadStream()) await store.PutAsync(storageKey, s, FileNames.ContentType(name), ct);
+        // Same as the drawings import: one drawing per file, the number is the file name without its extension, the revision is left blank for a person to type.
+        var d = new Drawing { DrawingNumber = number, NumberKey = DrawingKeys.Key(number), FolderId = folderId, CreatedByName = XDriveKeys.ActorName, UpdatedByName = XDriveKeys.ActorName };
+        d.Revisions.Add(new DrawingRevision
+        {
+            Seq = 1, Revision = "", Status = RevisionStatus.Released, FileName = name, StorageKey = storageKey, ContentType = FileNames.ContentType(name), Size = upload.Length,
+            CreatedByName = XDriveKeys.ActorName, StatusChangedAt = DateTime.UtcNow, StatusChangedByName = XDriveKeys.ActorName,
+        });
+        db.Drawings.Add(d);
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync("create", "drawing", d.Id.ToString(), $"Added drawing {number} ({name}) from the X: drive");
+        return ("added", null, d.Id, null, upload.Length);
+    }
+
+    private async Task<(Guid? id, string? error)> EnsureDrawingFolderPathAsync(string[] segs, CancellationToken ct)
+    {
+        Guid? current = null;
+        foreach (var seg in segs)
+        {
+            var key = FileNames.Key(seg);
+            var existing = await db.DrawingFolders.Where(f => f.ParentId == current && f.NameKey == key).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
+            if (existing is { } id) { current = id; continue; }
+            var folder = new DrawingFolder { ParentId = current, Name = seg, NameKey = key, CreatedByName = XDriveKeys.ActorName };
+            db.DrawingFolders.Add(folder);
+            await db.SaveChangesAsync(ct);
+            await audit.RecordAsync("create", "drawing-folder", folder.Id.ToString(), $"Created drawing folder {seg} from the X: drive");
+            current = folder.Id;
+        }
+        _drawingFolders = null;
+        return (current, null);
+    }
+
+    private async Task<string?> CurrentShaAsync(StoredFile f, CancellationToken ct) =>
+        await db.FileVersions.AsNoTracking().Where(v => v.FileId == f.Id && v.Number == f.CurrentVersion).Select(v => v.Sha256).FirstOrDefaultAsync(ct);
+
+    // ---------- bookkeeping ----------
+
+    public async Task<XDriveRun> RunAsync(Guid id, string? kind, string? computer, CancellationToken ct)
+    {
+        var run = await db.XDriveRuns.FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (run is not null) return run;
+        run = new XDriveRun { Id = id, Kind = kind is "watch" ? "watch" : "scan", Computer = computer is { Length: > 0 } c ? c[..Math.Min(c.Length, 100)] : null };
+        db.XDriveRuns.Add(run);
+        await db.SaveChangesAsync(ct);
+        return run;
+    }
+
+    private static void Count(XDriveRun run, string outcome, string path, string? message)
+    {
+        switch (outcome)
+        {
+            case "added": run.Added++; break;
+            case "updated": run.Updated++; break;
+            case "unchanged": run.Unchanged++; break;
+            case "error": run.Errors++; run.Note($"{path}: {message}"); break;
+            default:
+                run.Skipped++;
+                if (SyncDecision.Flagged(outcome)) run.Note($"{path}: {message}");
+                break;
+        }
+    }
+
+    private async Task RememberAsync(SyncCheckItem item, string[] segs, string outcome, string? message, Guid? recordId, string? appSha, long? appSize, bool synced, CancellationToken ct)
+    {
+        var key = PathKey(segs);
+        var row = await db.XDriveItems.FirstOrDefaultAsync(x => x.Target == item.Target && x.PathKey == key, ct);
+        if (row is null) { row = new XDriveItem { Target = item.Target, PathKey = key }; db.XDriveItems.Add(row); }
+        row.Path = string.Join('/', segs);
+        row.LastOutcome = outcome;
+        row.LastMessage = message is null ? null : Short(message);
+        row.LastSeenAt = DateTime.UtcNow;
+        if (recordId is not null) row.RecordId = recordId;
+        // The baseline (what both copies looked like) moves only when they match: after a sync, or when they're found the same.
+        if (synced || outcome == "unchanged")
+        {
+            row.LastSha = item.Sha256 ?? row.LastSha;
+            row.LastSize = item.Size;
+            row.LastModified = item.Modified;
+            row.SyncedAt = DateTime.UtcNow;
+            if (appSha is not null) row.AppSha = appSha;
+            row.AppSize = appSize ?? row.AppSize;
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static string Short(string s) => s.Length > 600 ? s[..600] : s;
+}

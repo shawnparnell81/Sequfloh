@@ -227,3 +227,15 @@ it is decided to switch over.
 dotnet tool restore
 cd server/Torqd.Api && dotnet ef migrations add <Name> -o Data/Migrations
 ```
+
+## X: Drive sync
+- One-way copy of new and changed files from the company X: drive into the app, run by a small PowerShell program on a Windows computer that can see the drive (kept outside this repo).
+- Admin > X: Drive sync (`settings.manage`): a tick box that turns it on, a sync key that is shown once when it's made (only its hash is kept) and can be revoked, and the sync log (each run's counts, and the paths that need a look).
+- The program checks paths in batches (`POST /api/xdrive/check`, size and time first, a hash only when the size matches) and sends only new or changed files (`POST /api/xdrive/upload` with the relative path, bytes, SHA-256 and last-modified time). A dry run changes nothing.
+- File Room paths are found by folder name (ignoring case) from the top of the File Room, so `X:\Engineering\ISO Compliance Documents\...` lands in `ISO Compliance documents/...`. Drawing paths are found the same way in the drawing folders. Missing folders are made with the exact X: names; file names are never changed.
+- A file already in the app at the same path is matched, never copied again. A changed file updates the same record: master files and Procedures save in place with no version change, other files get a new version. A changed drawing is never revised automatically; it is listed for a person to Revise. Fuel Pump drawings outside the ALL folder are left out, as in the drawings import.
+- Nothing in the app is deleted when a file is removed from the X: drive, and a file removed or moved in the app isn't added back.
+- Locked Validation and Development forms are never changed (a refused save is logged as locked). A new file under `06_Test_Data_Projects` also goes into Filled Forms, the same way the filled forms import did, and Validation and Development copies are locked when they are created.
+- A copy changed in the app since the last sync, or one that's newer in the app than on the X: drive, is listed instead of overwritten.
+- Every change is in the change history as "X: Drive sync".
+

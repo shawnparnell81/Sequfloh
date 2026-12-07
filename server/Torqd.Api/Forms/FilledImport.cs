@@ -14,14 +14,14 @@ namespace Torqd.Api.Forms;
 public static class FilledImport
 {
     /// <summary>Top folder under 06_Test_Data_Projects (lower case) to the Filled Forms section it goes to.</summary>
-    static readonly Dictionary<string, (string Kind, string Label)> Sections = new()
+    internal static readonly Dictionary<string, (string Kind, string Label)> Sections = new()
     {
         ["validation documents"] = (FormKind.Validation, "Validation"),
         ["development_documents"] = (FormKind.Development, "Development"),
         ["salt_spray_test reports"] = (FormKind.SaltSpray, "Salt Spray Test Reports"),
         ["supplier_comparisions"] = (FormKind.Supplier, "Supplier Comparisons"),
     };
-    static readonly string[] SkipExtensions = [".rar", ".jpg"];
+    internal static readonly string[] SkipExtensions = [".rar", ".jpg"];
 
     public record Item(StoredFile File, string Folder, string Kind, string Label);
 

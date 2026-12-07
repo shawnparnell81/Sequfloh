@@ -14,6 +14,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<RoleTimeScope> RoleTimeScopes => Set<RoleTimeScope>();
     public DbSet<AppSetting> Settings => Set<AppSetting>();
+    public DbSet<Sync.XDriveItem> XDriveItems => Set<Sync.XDriveItem>();
+    public DbSet<Sync.XDriveRun> XDriveRuns => Set<Sync.XDriveRun>();
     public DbSet<DocumentEditApproval> DocumentEditApprovals => Set<DocumentEditApproval>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<Folder> Folders => Set<Folder>();
@@ -77,6 +79,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        Sync.XDriveModel.Configure(b);
         b.Entity<Endpoints.DropdownList>(e =>
         {
             e.ToTable("dropdown_lists");
