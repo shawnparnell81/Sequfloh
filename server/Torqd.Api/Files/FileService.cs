@@ -144,6 +144,38 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit, Documen
         return new("versioned", file);
     }
 
+    /// <summary>
+    /// Saves an edit into the file's current version without adding a version or changing its number. Used for master files, which are edited
+    /// directly. Who saved and when is kept on the version and in the audit trail. No check-out is needed, and a check-out held by someone else doesn't block it.
+    /// </summary>
+    public async Task<AddResult> SaveInPlaceAsync(StoredFile file, Stream content, Actor actor, bool endOfSession, CancellationToken ct)
+    {
+        var current = await db.FileVersions.FirstOrDefaultAsync(v => v.FileId == file.Id && v.Number == file.CurrentVersion, ct);
+        if (current is null) return new("invalid", file, "The file's current version wasn't found.");
+        var oldKey = current.StorageKey;
+        var stored = await StoreAsync(content, file.ContentType, ct);
+        current.StorageKey = stored.Key;
+        current.Size = stored.Size;
+        current.Sha256 = stored.Sha;
+        current.UploadedAt = DateTime.UtcNow;
+        current.UploadedById = actor.Id;
+        current.UploadedByName = actor.Name;
+        current.Note = "Saved in place";
+        file.Size = stored.Size;
+        file.UpdatedAt = DateTime.UtcNow;
+        file.UpdatedByName = actor.Name;
+        if (endOfSession) file.EditorRev++;
+        try { await db.SaveChangesAsync(ct); }
+        catch
+        {
+            await SafeDeleteAsync(stored.Key);
+            throw;
+        }
+        await SafeDeleteAsync(oldKey);
+        await audit.RecordAsync("edit", "file", file.Id.ToString(), $"Saved {file.Name} (version {file.CurrentVersion}, not changed)");
+        return new("saved", file);
+    }
+
     public async Task<List<Guid>> DescendantFolderIdsAsync(Guid rootId)
     {
         var all = new List<Guid> { rootId };

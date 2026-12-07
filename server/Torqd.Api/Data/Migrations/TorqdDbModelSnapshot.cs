@@ -1845,6 +1845,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<int>("CurrentVersion")
                         .HasColumnType("integer");
 
+                    b.Property<int>("EditorRev")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("FolderId")
                         .HasColumnType("uuid");
 

@@ -95,6 +95,16 @@ public class DocumentApproval(TorqdDb db, AuditTrail audit)
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>The master files (the Master Documents and Master Equipment List tabs' files) are edited directly: no check-out, and saving never changes the version.</summary>
+    public async Task<bool> IsMasterFileAsync(StoredFile file, CancellationToken ct = default)
+    {
+        if (file.Scope != FileScope.Files) return false;
+        await EnsureDefaultsAsync();
+        var keys = new[] { EngDocSettings.MasterDocumentsFileKey, EngDocSettings.CalibrationFileKey };
+        var ids = await db.Settings.AsNoTracking().Where(s => keys.Contains(s.Key)).Select(s => s.Value).ToListAsync(ct);
+        return ids.Contains(file.Id.ToString());
+    }
+
     public async Task<string?> AreaForFileAsync(StoredFile file, CancellationToken ct = default)
     {
         await EnsureDefaultsAsync();

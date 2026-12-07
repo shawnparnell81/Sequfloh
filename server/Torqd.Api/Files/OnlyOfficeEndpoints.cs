@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
+using Torqd.Api.Engineering;
 using Torqd.Api.Endpoints;
 using Torqd.Api.Services;
 
@@ -26,7 +27,7 @@ public static class OnlyOfficeEndpoints
 
     public static void MapOnlyOffice(this WebApplication app)
     {
-        app.MapGet("/api/files/{id:guid}/editor", async (Guid id, string? edit, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt) =>
+        app.MapGet("/api/files/{id:guid}/editor", async (Guid id, string? edit, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt, DocumentApproval docs) =>
         {
             var o = opt.Value;
             if (!o.Configured) return Validate.Problem("The document server is not configured yet.", 503);
@@ -35,7 +36,9 @@ public static class OnlyOfficeEndpoints
             var ext = FileNames.Extension(f.Name);
             if (!Editable(ext)) return Validate.Problem("This type of file doesn't open in the editor.", 415);
             var me = (await current.GetAsync())!;
-            var free = f.CheckedOutById is null || f.CheckedOutById == me.Id;
+            // Master files are edited directly: a check-out never gets in the way, and saving never changes the version.
+            var master = await docs.IsMasterFileAsync(f);
+            var free = master || f.CheckedOutById is null || f.CheckedOutById == me.Id;
             bool canEdit;
             // A filled form can only change while it's a Draft.
             var filledStatus = await db.FilledForms.Where(x => x.FileId == f.Id).Select(x => x.Status).FirstOrDefaultAsync();
@@ -78,7 +81,7 @@ public static class OnlyOfficeEndpoints
                 ["document"] = new Dictionary<string, object>
                 {
                     ["fileType"] = ext,
-                    ["key"] = $"{id:N}-{f.CurrentVersion}",
+                    ["key"] = master ? $"{id:N}-{f.CurrentVersion}-{f.EditorRev}" : $"{id:N}-{f.CurrentVersion}",
                     ["title"] = f.Name,
                     ["url"] = $"{appUrl}/api/onlyoffice/content/{id}?t={contentToken}",
                     ["permissions"] = new { edit = canEdit, download = true, print = true },
@@ -92,7 +95,7 @@ public static class OnlyOfficeEndpoints
                 },
             };
             config["token"] = Jwt.Sign(config, o.JwtSecret);
-            return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config });
+            return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config, savesInPlace = master });
         }).RequireAny(Permissions.FilesView, Permissions.WoView, Permissions.FormsView, Permissions.EngView);
 
         // The document server fetches the file here. No cookie: the signed token is the permission.
@@ -111,7 +114,7 @@ public static class OnlyOfficeEndpoints
 
         // The document server sends saves here. Saved documents become a new version under the same name.
         app.MapPost("/api/onlyoffice/callback/{id:guid}", async (Guid id, string? t, HttpRequest request, TorqdDb db, FileService files,
-            IOptions<DocumentServerOptions> opt, IHttpClientFactory http, CancellationToken ct) =>
+            IOptions<DocumentServerOptions> opt, IHttpClientFactory http, DocumentApproval docs, CancellationToken ct) =>
         {
             var o = opt.Value;
             if (!o.Configured) return Results.StatusCode(503);
@@ -145,7 +148,14 @@ public static class OnlyOfficeEndpoints
 
             using var client = http.CreateClient("onlyoffice");
             await using var stream = await client.GetStreamAsync(url, ct);
-            var r = await files.AddVersionAsync(f, stream, new Actor(user?.Id, user?.DisplayName), "Saved from the editor", ct);
+            var who = new Actor(user?.Id, user?.DisplayName);
+            if (await docs.IsMasterFileAsync(f, ct))
+            {
+                // A master file is saved in place. A save while the editor stays open (6) keeps the same editor key; the final save (2) starts a fresh one.
+                var saved = await files.SaveInPlaceAsync(f, stream, who, endOfSession: status == 2, ct);
+                return Results.Json(new { error = saved.Outcome == "saved" ? 0 : 1 });
+            }
+            var r = await files.AddVersionAsync(f, stream, who, "Saved from the editor", ct);
             return Results.Json(new { error = r.Outcome == "versioned" ? 0 : 1 });
         });
     }

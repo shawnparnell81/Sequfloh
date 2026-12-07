@@ -23,6 +23,7 @@ Quality, engineering and shop-floor system. ASP.NET Core API (.NET 10), React + 
 - Upload files or whole folders (button or drag and drop from the desktop), import a zip as folders and files,
   export any folder (or everything) as a zip with the same names and structure.
 - Drag a file or folder row onto a folder or the folder path to move it. A folder can't be moved inside itself.
+- Master files (the files behind Engineering's Master Documents and Master Equipment List tabs) are edited directly in the editor: no check-out, a check-out never blocks them, and saving writes into the current version without changing its number (who saved and when stays on the version and in the audit trail).
 - Versions: every version is kept and downloadable. Check-out locks a file for everyone else until the holder
   checks it in (optionally with the edited file and a note) or undoes it; `files.release` lets an Admin-chosen role release someone else's.
 - Preview: PDF and images inline; Excel (every sheet, saved values), CSV and Word text. Downloads are always the original bytes.

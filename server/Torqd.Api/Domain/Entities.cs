@@ -96,6 +96,8 @@ public class StoredFile
     public string ContentType { get; set; } = "application/octet-stream";
     public long Size { get; set; }
     public int CurrentVersion { get; set; }
+    /// <summary>For master files saved in place: counts completed editor sessions, so the document server gets a fresh copy next time without the version number moving.</summary>
+    public int EditorRev { get; set; }
     public Guid? CheckedOutById { get; set; }
     public string? CheckedOutByName { get; set; }
     public DateTime? CheckedOutAt { get; set; }
