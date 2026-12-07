@@ -141,8 +141,11 @@ public static class ImportEndpoints
             if (r.File is null) return Validate.Problem(r.Message ?? "Couldn't import it.");
             filled.FileId = r.File.Id;
             db.FilledForms.Add(filled);
+            // A completed Validation or Development form is locked from the moment it is imported.
+            var locksNow = RecordLock.AppliesTo(kind);
+            if (locksNow) await RecordLock.LockFilledAsync(db, filled, actor.Name);
             await db.SaveChangesAsync(ct);
-            await audit.RecordAsync("create", "filled-form", filled.Id.ToString(), $"Imported completed form {name}");
+            await audit.RecordAsync("create", "filled-form", filled.Id.ToString(), locksNow ? $"Imported completed form {name} (locked)" : $"Imported completed form {name}");
             return Results.Ok(new { id = filled.Id, outcome = "created" });
         }).RequireAny(Permissions.FormsFill).ImportsOn();
 

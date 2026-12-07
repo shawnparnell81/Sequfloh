@@ -109,6 +109,8 @@ public class StoredFile
     /// <summary>Archived files are kept with all versions but left out of the Explorer and search until restored.</summary>
     public DateTime? ArchivedAt { get; set; }
     public string? ArchivedByName { get; set; }
+    /// <summary>Set when this file is a completed Validation or Development record. A locked file can't be changed, moved, renamed, replaced or deleted by anyone.</summary>
+    public DateTime? LockedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string? CreatedByName { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

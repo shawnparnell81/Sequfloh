@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Files;
+using Torqd.Api.Services;
 
 namespace Torqd.Api.Forms;
 
@@ -48,6 +49,7 @@ public class FormsService(TorqdDb db, IFileStore store, FileService files)
 
     /// <summary>A file that is a filled form can only change while it's a Draft.</summary>
     public async Task<string?> LockedAsync(Guid fileId) =>
-        await db.FilledForms.Where(f => f.FileId == fileId).Select(f => f.Status).FirstOrDefaultAsync() is { } s && s != FilledStatus.Draft
+        await db.FilledForms.AnyAsync(f => f.FileId == fileId && f.LockedAt != null) ? RecordLock.Message
+        : await db.FilledForms.Where(f => f.FileId == fileId).Select(f => f.Status).FirstOrDefaultAsync() is { } s && s != FilledStatus.Draft
             ? $"This form is {s.ToLowerInvariant()}. Reopen it to change it." : null;
 }

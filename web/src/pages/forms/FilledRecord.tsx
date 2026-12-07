@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import { kindLabel, type FilledDetail } from "../../lib/forms";
+import { kindLabel, locksOnComplete, type FilledDetail } from "../../lib/forms";
 import { fmtSize } from "../../lib/files";
 import { openFull } from "../../lib/wo";
 import { RecordBar } from "../../components/RecordBar";
@@ -24,6 +24,7 @@ export function FilledRecord() {
   const [editing, setEditing] = useState(false);
   const [reference, setReference] = useState("");
   const [copying, setCopying] = useState(false);
+  const [completing, setCompleting] = useState(false);
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   useTabTitle(d ? d.filled.reference ?? d.filled.templateTitle : undefined);
@@ -31,7 +32,8 @@ export function FilledRecord() {
   useEffect(() => { load(); }, [load]);
   if (!d) return <FormsFrame title="Filled Forms">{error ? <div className="error">{error}</div> : <div className="busy">Opening…</div>}</FormsFrame>;
   const f = d.filled;
-  const draft = f.status === "Draft";
+  const locked = !!f.lockedAt;
+  const draft = f.status === "Draft" && !locked;
   const full = () => { if (!openFull(`/view/filled/${f.id}`, `filled-${f.id}`)) setError(BLOCKED); };
   const act = async (fn: () => Promise<unknown>) => {
     try { await fn(); setError(""); setStale(false); await load(); return true; }
@@ -51,11 +53,11 @@ export function FilledRecord() {
       <article className={`record form-record k-${f.templateKind}`}>
         <div className="record-head">
           <div>
-            <div className="record-kind">Filled form · {kindLabel(f.templateKind)}</div>
+            <div className="record-kind">Filled form · {kindLabel(f.templateKind)}{locked && <> · <span className="tag t-warn">Locked, completed record</span></>}</div>
             <h1 className="record-title">{f.reference ?? f.templateTitle}</h1>
             <div className="record-sub"><Link to={`/forms/${f.templateId}`}>{f.templateTitle}</Link> · <span className="mono">{f.fileName}</span> · version {f.version}</div>
           </div>
-          <RecordBar editing={editing} canEdit={can("forms.filled.edit")} canDelete={can("forms.delete")} recordName={`this filled ${f.templateTitle}`}
+          <RecordBar locked={locked} editing={editing} canEdit={can("forms.filled.edit")} canDelete={can("forms.delete")} recordName={`this filled ${f.templateTitle}`}
             onEdit={() => { setReference(f.reference ?? ""); setEditing(true); }}
             onSave={async () => { if (await act(() => api(`/api/forms/filled/${f.id}`, { method: "PUT", body: { reference: reference.trim() || null, updatedAt: f.updatedAt } }))) setEditing(false); }}
             onCancel={() => (editing ? setEditing(false) : navigate("/forms/filled"))}
@@ -75,6 +77,7 @@ export function FilledRecord() {
           <a className="btn" href={`/api/forms/filled/${f.id}/content`}>Download</a>
           {draft && can("forms.filled.edit") && <label className="btn">Upload filled copy<input type="file" hidden accept={`.${f.fileName.split(".").pop()}`} onChange={(e) => e.target.files?.[0] && replace(e.target.files[0])} /></label>}
           {can("forms.fill") && <button className="btn dark" onClick={() => setCopying(true)}>Copy to reuse</button>}
+          {draft && locksOnComplete(f.templateKind) && (can("forms.fill") || can("wo.work")) && <button className="btn primary" onClick={() => setCompleting(true)}>Mark complete</button>}
         </div>
         <div className="file-actions save-row no-print"><span className="save-label">Completed copy</span>
           <SaveCompleted filledId={f.id} fileName={f.fileName} workOrderNumber={f.workOrderNumber} onSaved={() => load()} />
@@ -93,6 +96,18 @@ export function FilledRecord() {
 
       {copying && <FillDialog title="Copy to reuse" note={`Starts a new copy with everything filled in on this copy, under the same file name. This copy isn't changed.`} onClose={() => setCopying(false)}
         onGo={async (body) => { const r = await api<{ id: string }>(`/api/forms/filled/${f.id}/copy`, { method: "POST", body }); setCopying(false); navigate(`/forms/filled/${r.id}`); }} />}
+      {completing && (
+        <div className="modal-back" onClick={() => setCompleting(false)}>
+          <div className="modal" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>
+            <h2>Mark this form complete?</h2>
+            <p>Once it is complete it is locked for everyone, Admin included. It can't be edited, saved over, deleted, cancelled, moved or renamed, and there is no unlock. You can still view, print, download and copy it to start a new one.</p>
+            <div className="modal-actions">
+              <button className="rb" onClick={() => setCompleting(false)}>Not yet</button>
+              <button className="rb primary" onClick={async () => { setCompleting(false); await act(() => api(`/api/forms/filled/${f.id}/submit`, { method: "POST" })); }}>Mark complete and lock</button>
+            </div>
+          </div>
+        </div>
+      )}
       <ChangeHistory type="filled-form" id={f.id} />
     </FormsFrame>
   );

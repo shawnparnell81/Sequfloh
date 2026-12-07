@@ -313,6 +313,8 @@ public static class WorkOrderEndpoints
             // Logged time has to stay counted, so an order with any time on it can be cancelled but not deleted.
             if (await db.TimeEntries.AnyAsync(t => t.WorkOrderId == id, ct) || await db.CrewSessions.AnyAsync(c => c.WorkOrderId == id, ct))
                 return Validate.Problem("This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.", 409);
+            if (await db.Files.AnyAsync(f => f.WorkOrderId == id && f.LockedAt != null, ct))
+                return Validate.Problem("This order has a completed form, which is locked, so it can't be deleted.", 409);
             var keys = await db.FileVersions.Where(v => db.Files.Any(f => f.Id == v.FileId && f.WorkOrderId == id)).Select(v => v.StorageKey).ToListAsync(ct);
             if (!await db.WorkOrderIssuedNumbers.AnyAsync(x => x.NumberKey == w.NumberKey, ct))
                 db.WorkOrderIssuedNumbers.Add(new WorkOrderIssuedNumber { Number = w.Number, NumberKey = w.NumberKey });
@@ -611,7 +613,7 @@ public static class WorkOrderEndpoints
             if (f is null) return Results.NotFound();
             var wo = await db.WorkOrders.AsNoTracking().Where(w => w.Id == f.WorkOrderId).Select(w => new { w.Id, w.Number, w.Status }).FirstAsync();
             var filled = await db.FilledForms.AsNoTracking().Where(x => x.FileId == fid)
-                .Select(x => new { x.Id, x.Status, templateTitle = db.FormTemplates.Where(t => t.Id == x.TemplateId).Select(t => t.Title).FirstOrDefault() }).FirstOrDefaultAsync();
+                .Select(x => new { x.Id, x.Status, x.LockedAt, x.LockedByName, templateKind = db.FormTemplates.Where(t => t.Id == x.TemplateId).Select(t => t.Kind).FirstOrDefault(), templateTitle = db.FormTemplates.Where(t => t.Id == x.TemplateId).Select(t => t.Title).FirstOrDefault() }).FirstOrDefaultAsync();
             return Results.Ok(new { file = FileEndpoints.FileDto(f), workOrder = wo, filled });
         }).RequireAny(Permissions.WoView);
 
@@ -650,6 +652,7 @@ public static class WorkOrderEndpoints
         {
             var f = await db.Files.FirstOrDefaultAsync(x => x.Id == fid && x.WorkOrderId != null, ct);
             if (f is null) return Results.NotFound();
+            if (f.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             await db.WorkOrderTestFiles.Where(t => t.FileId == f.Id).ExecuteDeleteAsync(ct);
             await files.DeleteFileAsync(f, ct);
             await audit.RecordAsync("delete", "work-order", f.WorkOrderId.ToString()!, $"Deleted {f.Name} from the order");

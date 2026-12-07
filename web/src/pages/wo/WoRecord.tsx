@@ -223,6 +223,7 @@ export function WoRecord() {
                     <em>{w.filledForm ? "Open filled copy ↗" : "Fill in full screen ↗"}</em></button>
                 : <div className="doc-tile empty"><span className="dt-kind">Validation form</span><b>None linked</b><small>{can("wo.edit") ? "Edit the order to pick one." : "None was picked."}</small></div>
             )}
+            {w.kind === "fai" && w.validationForm && w.filledForm && <Link className="doc-tile-link no-print" to={`/forms/filled/${w.filledForm.filledId}`}>Form record: mark complete or view</Link>}
             {w.kind === "repair" && (
               w.workInstruction
                 ? <button className="doc-tile wi" onClick={() => full(`/view/wo/${w.id}/wi`, `wi-${w.id}`)}>

@@ -86,6 +86,9 @@ public class FilledForm
     public string? SignOffNote { get; set; }
     /// <summary>The File Explorer copy the person last saved this completed form to (the work order keeps its own link).</summary>
     public Guid? SavedFileId { get; set; }
+    /// <summary>Set when a Validation or Development form is completed. From then on nobody can edit, delete, cancel or reopen it.</summary>
+    public DateTime? LockedAt { get; set; }
+    public string? LockedByName { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string? CreatedByName { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

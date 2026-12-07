@@ -820,6 +820,12 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<Guid>("FileId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("LockedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LockedByName")
+                        .HasColumnType("text");
+
                     b.Property<string>("Reference")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
@@ -1865,6 +1871,9 @@ namespace Torqd.Api.Data.Migrations
 
                     b.Property<Guid?>("FolderId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LockedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -3038,6 +3047,12 @@ namespace Torqd.Api.Data.Migrations
 
                     b.Property<Guid?>("DrawingId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("LockedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LockedByName")
+                        .HasColumnType("text");
 
                     b.Property<Guid?>("PartId")
                         .HasColumnType("uuid");

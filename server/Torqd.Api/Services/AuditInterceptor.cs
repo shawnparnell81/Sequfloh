@@ -84,6 +84,8 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
                 throw new InvalidOperationException("The change history can't be edited or deleted.");
         }
 
+        await GuardLocksAsync(db, entries);
+
         var work = new List<(AuditEntry Row, List<Pending> Fields)>();
         foreach (var e in entries)
         {
@@ -143,6 +145,43 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
             db.AuditEntries.Add(row);
             scope.AddAuto(row);
         }
+    }
+
+    // ---- completed (locked) records ----
+
+    private static bool WasLocked(EntityEntry e) => e.Property("LockedAt").OriginalValue is not null;
+
+    /// <summary>
+    /// A completed Validation or Development record, and the file behind it, can't be changed or deleted by anyone. Setting the lock itself is allowed
+    /// (it isn't locked yet when that save runs); the only change a locked filled form accepts is the bookkeeping for "Save to Files".
+    /// </summary>
+    private static async Task GuardLocksAsync(TorqdDb db, List<EntityEntry> entries)
+    {
+        static bool Changing(EntityEntry e) => e.State is EntityState.Modified or EntityState.Deleted;
+        foreach (var e in entries.Where(Changing))
+        {
+            switch (e.Entity)
+            {
+                case FilledForm when WasLocked(e):
+                    if (e.State == EntityState.Deleted || e.Properties.Any(p => p.IsModified && p.Metadata.Name is not ("SavedFileId" or "UpdatedAt" or "UpdatedByName")))
+                        throw new LockedRecordException(RecordLock.Message);
+                    break;
+                case StoredFile when WasLocked(e):
+                    if (e.State == EntityState.Deleted || e.Properties.Any(p => p.IsModified && !Equals(p.OriginalValue, p.CurrentValue)))
+                        throw new LockedRecordException(RecordLock.Message);
+                    break;
+                case Forms.Built.FormEntry when WasLocked(e):
+                    throw new LockedRecordException(RecordLock.Message);
+            }
+        }
+
+        // New or changed versions of a locked file, and signatures on a locked record.
+        var versionFiles = entries.Where(e => e.Entity is FileVersion).Select(e => ((FileVersion)e.Entity).FileId).Distinct().ToList();
+        if (versionFiles.Count > 0 && await db.Files.AsNoTracking().AnyAsync(f => versionFiles.Contains(f.Id) && f.LockedAt != null))
+            throw new LockedRecordException(RecordLock.Message);
+        var signed = entries.Where(e => e.Entity is Forms.Built.FormEntrySignature).Select(e => e.State == EntityState.Deleted ? (Guid)e.Property("EntryId").OriginalValue! : ((Forms.Built.FormEntrySignature)e.Entity).EntryId).Distinct().ToList();
+        if (signed.Count > 0 && await db.FormEntries.AsNoTracking().AnyAsync(x => signed.Contains(x.Id) && x.LockedAt != null))
+            throw new LockedRecordException(RecordLock.Message);
     }
 
     // ---- what changed ----

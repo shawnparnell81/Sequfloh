@@ -88,6 +88,18 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
+// A completed (locked) Validation or Development record can't be changed. Anything that tries gets a plain message, not a server error.
+app.Use(async (ctx, next) =>
+{
+    try { await next(); }
+    catch (Torqd.Api.Services.LockedRecordException e) when (!ctx.Response.HasStarted)
+    {
+        ctx.Response.Clear();
+        ctx.Response.StatusCode = 409;
+        await ctx.Response.WriteAsJsonAsync(new { error = e.Message });
+    }
+});
+
 // The build being served is the bundle named in index.html. Every API reply says which it is; a page that sends an older
 // build (or none, as pages from before this check do) is told to drop its cache, so its next load gets the current build.
 var indexHtml = Path.Combine(app.Environment.WebRootPath ?? "wwwroot", "index.html");

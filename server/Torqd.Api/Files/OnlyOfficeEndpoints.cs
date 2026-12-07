@@ -68,6 +68,7 @@ public static class OnlyOfficeEndpoints
                 if (!await current.HasAsync(Permissions.FilesView)) return Validate.Problem("You don't have access to this file.", 403);
                 canEdit = free && await current.HasAsync(Permissions.FilesUpload);
             }
+            if (f.LockedAt is not null) canEdit = false; // a completed Validation or Development record opens view-only for everyone
             var exp = DateTimeOffset.UtcNow.AddHours(8).ToUnixTimeSeconds();
             var appUrl = o.AppUrl.TrimEnd('/');
             var contentToken = Jwt.Sign(new { purpose = "content", fileId = id, version = f.CurrentVersion, exp }, o.JwtSecret);
@@ -142,7 +143,7 @@ public static class OnlyOfficeEndpoints
             if (!SameServer(url, o.Url)) return Results.Json(new { error = 1 });
 
             var f = await db.Files.FirstOrDefaultAsync(x => x.Id == id, ct);
-            if (f is null) return Results.Json(new { error = 1 });
+            if (f is null || f.LockedAt is not null) return Results.Json(new { error = 1 });
             Guid? userId = data.TryGetProperty("users", out var users) && users.ValueKind == JsonValueKind.Array && users.GetArrayLength() > 0
                 && Guid.TryParse(users[0].GetString(), out var uid) ? uid : null;
             var user = userId is { } x ? await db.Users.AsNoTracking().FirstOrDefaultAsync(z => z.Id == x, ct) : null;

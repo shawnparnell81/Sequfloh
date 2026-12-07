@@ -84,8 +84,9 @@ public class ImportsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await filler.PutAsJsonAsync($"/api/forms/filled/{id}", new { reference = "Changed" })).StatusCode);
 
         var editor = await UserWith(c, "editor@example.test", "forms.view", "forms.filled.edit");
-        Assert.Equal(HttpStatusCode.OK, (await editor.PutAsJsonAsync($"/api/forms/filled/{id}", new { reference = folder })).StatusCode);
-        Assert.NotEqual(HttpStatusCode.Forbidden, (await editor.PostAsync($"/api/forms/filled/{id}/version", File("VAL-TEST-1 - Test FPI.xlsx", "changed"))).StatusCode);
+        // An imported Validation form is completed, so it is locked even for people who may edit filled forms.
+        Assert.Equal(HttpStatusCode.Conflict, (await editor.PutAsJsonAsync($"/api/forms/filled/{id}", new { reference = folder })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await editor.PostAsync($"/api/forms/filled/{id}/version", File("VAL-TEST-1 - Test FPI.xlsx", "changed"))).StatusCode);
         Assert.Contains((await Json(await c.GetAsync("/api/permissions"))).EnumerateArray(), p => p.GetProperty("key").GetString() == "forms.filled.edit");
     }
 

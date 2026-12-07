@@ -182,6 +182,7 @@ public static class FormEndpoints
         {
             var f = await db.FilledForms.FirstOrDefaultAsync(x => x.Id == id);
             if (f is null) return Results.NotFound();
+            if (f.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             if ((req.Reference?.Length ?? 0) > 200) return Validate.Problem("The reference is too long.");
             if (StaleSave.IfStale(req.UpdatedAt, f.UpdatedAt) is { } stale) return stale;
             f.Reference = Clean(req.Reference); f.UpdatedAt = DateTime.UtcNow; f.UpdatedByName = (await current.GetAsync())?.DisplayName;
@@ -201,9 +202,23 @@ public static class FormEndpoints
             return Results.Created($"/api/forms/filled/{f.Id}", new { id = f.Id, fileId = f.FileId });
         }).RequireAny(Permissions.FormsFill);
 
-        g.MapPost("/filled/{id:guid}/submit", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
-            Move(db, current, audit, id, [FilledStatus.Draft], "Submitted", (f, me) => { f.Status = FilledStatus.Submitted; f.SubmittedAt = DateTime.UtcNow; f.SubmittedByName = me; }))
-            .RequireAny(Permissions.FormsFill);
+        // Submitting (Mark complete) a Validation or Development form locks it for everyone, Admin included. There is no unlock.
+        g.MapPost("/filled/{id:guid}/submit", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var f = await db.FilledForms.FirstOrDefaultAsync(x => x.Id == id);
+            if (f is null) return Results.NotFound();
+            if (f.LockedAt is not null) return Validate.Problem("This form is already complete and locked.", 409);
+            if (f.Status != FilledStatus.Draft) return Validate.Problem($"Can't do that while the form is {f.Status.ToLowerInvariant()}.", 409);
+            var kind = await db.FormTemplates.Where(t => t.Id == f.TemplateId).Select(t => t.Kind).FirstAsync();
+            var me = (await current.GetAsync())?.DisplayName;
+            f.Status = FilledStatus.Submitted; f.SubmittedAt = DateTime.UtcNow; f.SubmittedByName = me;
+            var locks = RecordLock.AppliesTo(kind);
+            if (locks) await RecordLock.LockFilledAsync(db, f, me, f.SubmittedAt);
+            f.UpdatedAt = DateTime.UtcNow; f.UpdatedByName = me;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync(locks ? "lock" : "edit", "filled-form", id.ToString(), locks ? "Marked complete. The form is now locked and can't be changed by anyone" : "Submitted a filled form");
+            return Results.Ok(new { id, status = f.Status, locked = locks });
+        }).RequireAny(Permissions.FormsFill, Permissions.WoWork);
 
         g.MapPost("/filled/{id:guid}/signoff", (Guid id, FormNote req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
             (req.Note?.Length ?? 0) > 1000 ? Task.FromResult(Validate.Problem("The note is too long.")) :
@@ -220,6 +235,7 @@ public static class FormEndpoints
         {
             var ff = await db.FilledForms.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (ff is null) return Results.NotFound();
+            if (ff.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             if (ff.Status != FilledStatus.Draft) return Validate.Problem($"This form is {ff.Status.ToLowerInvariant()}. Reopen it to change it.", 409);
             var f = await db.Files.FirstAsync(x => x.Id == ff.FileId, ct);
             if (!request.HasFormContentType || (await request.ReadFormAsync(ct)).Files.GetFile("file") is not { } up) return Validate.Problem("Choose the filled file.");
@@ -250,6 +266,7 @@ public static class FormEndpoints
             var r = await files.AddAsync(req.FolderId, f.Name, ms, req.AsNewVersion ? AddMode.Version : AddMode.New, me, "Saved from a completed form", ct);
             if (r.Outcome == "conflict") return Results.Json(new { error = $"{f.Name} is already in that folder.", conflict = true, existingFileId = r.File?.Id }, statusCode: 409);
             if (r.File is null || r.Outcome is not ("created" or "versioned")) return Validate.Problem(r.Message ?? "Couldn't save it there.", 409);
+            if (ff.LockedAt is not null) r.File.LockedAt = ff.LockedAt; // the copy of a completed Validation or Development form is locked too
             ff.SavedFileId = r.File.Id; ff.UpdatedAt = DateTime.UtcNow; ff.UpdatedByName = me.Name;
             await db.SaveChangesAsync(ct);
             await audit.RecordAsync("create", "file", r.File.Id.ToString(), $"Saved completed form {f.Name} to Files");
@@ -272,6 +289,7 @@ public static class FormEndpoints
         {
             var ff = await db.FilledForms.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
             if (ff is null) return Results.NotFound();
+            if (ff.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             var f = await db.Files.FirstAsync(x => x.Id == ff.FileId, ct);
             await files.DeleteFileAsync(f, ct); // the filled record goes with its file
             await audit.RecordAsync("delete", "filled-form", id.ToString(), $"Deleted a filled {f.Name}");
@@ -412,7 +430,7 @@ public static class FormEndpoints
 
     public record FilledRow(Guid Id, Guid TemplateId, string TemplateTitle, string TemplateKind, Guid FileId, string FileName, int Version, Guid? WorkOrderId, string? WorkOrderNumber,
         string? Reference, string Status, int TemplateVersion, Guid? CopiedFromId, DateTime CreatedAt, string? CreatedByName, DateTime UpdatedAt, string? UpdatedByName,
-        DateTime? SubmittedAt, string? SubmittedByName, DateTime? SignedOffAt, string? SignedOffByName);
+        DateTime? SubmittedAt, string? SubmittedByName, DateTime? SignedOffAt, string? SignedOffByName, DateTime? LockedAt, string? LockedByName);
 
     public static IQueryable<FilledRow> FilledQuery(TorqdDb db, IQueryable<FilledForm> q) =>
         from f in q
@@ -422,7 +440,7 @@ public static class FormEndpoints
         select new FilledRow(f.Id, t.Id, t.Title, t.Kind, file.Id, file.Name, file.CurrentVersion, f.WorkOrderId,
             db.WorkOrders.Where(w => w.Id == f.WorkOrderId).Select(w => w.Number).FirstOrDefault(),
             f.Reference, f.Status, f.TemplateVersion, f.CopiedFromId, f.CreatedAt, f.CreatedByName, f.UpdatedAt, f.UpdatedByName,
-            f.SubmittedAt, f.SubmittedByName, f.SignedOffAt, f.SignedOffByName);
+            f.SubmittedAt, f.SubmittedByName, f.SignedOffAt, f.SignedOffByName, f.LockedAt, f.LockedByName);
 
     private static async Task<List<object>> RowsAsync(TorqdDb db, List<FormTemplate> list)
     {
@@ -481,6 +499,7 @@ public static class FormEndpoints
     {
         var f = await db.FilledForms.FirstOrDefaultAsync(x => x.Id == id);
         if (f is null) return Results.NotFound();
+        if (f.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
         if (!from.Contains(f.Status)) return Validate.Problem($"Can't do that while the form is {f.Status.ToLowerInvariant()}.", 409);
         var me = (await current.GetAsync())?.DisplayName;
         change(f, me);

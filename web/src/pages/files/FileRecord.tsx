@@ -41,6 +41,7 @@ export function FileRecord() {
   const f = d.file;
   const b = typeBadge(f.extension);
   const master = !!f.isMasterFile;
+  const locked = !!f.locked;
   const mine = !master && f.checkedOutById === meId;
   const lockedByOther = !master && !!f.checkedOutById && !mine;
   const view = shown ?? f.version;
@@ -80,7 +81,7 @@ export function FileRecord() {
 
       <div className="file-layout">
         <article className={`record file-card print-area ${dragOver ? "drop" : ""}`}
-          onDragOver={(e) => { if (can("files.upload") && !lockedByOther && Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDragOver(true); } }}
+          onDragOver={(e) => { if (can("files.upload") && !locked && !lockedByOther && Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); setDragOver(true); } }}
           onDragLeave={() => setDragOver(false)}
           onDrop={(e) => { e.preventDefault(); setDragOver(false); newVersion(e.dataTransfer.files[0]); }}>
           <div className="record-head">
@@ -88,7 +89,7 @@ export function FileRecord() {
               <div className="record-kind"><span className={`ftype ${b.tone}`}>{b.label}</span> File · version {f.version} {f.archivedAt && <span className="pstat s-cancelled">Archived</span>}</div>
               <h1 className="record-title file-name">{f.name}</h1>
             </div>
-            <RecordBar editing={editing} saving={saving} canEdit={can("files.edit") && !lockedByOther} canDelete={can("files.delete") && !lockedByOther}
+            <RecordBar locked={locked} editing={editing} saving={saving} canEdit={can("files.edit") && !lockedByOther} canDelete={can("files.delete") && !lockedByOther}
               onEdit={startEdit} onSave={save} onCancel={() => (editing ? setEditing(false) : back())}
               onDelete={async () => { try { await api(`/api/files/${f.id}`, { method: "DELETE" }); back(); } catch (e) { setError((e as Error).message); } }}
               recordName={`"${f.name}" and all its versions`} />
@@ -125,19 +126,19 @@ export function FileRecord() {
               </button>
             )}
             <EditApproval area="policies-procedures" fileId={f.id} name={f.name} />
-            {can("files.upload") && !master && !f.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/checkout`, { method: "POST" }))}>Check out</button>}
+            {can("files.upload") && !master && !locked && !f.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/checkout`, { method: "POST" }))}>Check out</button>}
             {mine && <button className="btn" onClick={() => setCheckin({ file: null, note: "" })}>Check in</button>}
             {(mine || (lockedByOther && can("files.release"))) && (
               <button className="btn ghost" onClick={() => act(() => api(`/api/files/${f.id}/undo-checkout`, { method: "POST" }))}>{mine ? "Undo check-out" : "Release check-out"}</button>
             )}
-            {can("files.upload") && !lockedByOther && !mine && <button className="btn" onClick={() => versionInput.current?.click()}>Upload new version</button>}
+            {can("files.upload") && !locked && !lockedByOther && !mine && <button className="btn" onClick={() => versionInput.current?.click()}>Upload new version</button>}
             {can("files.share") && !f.archivedAt && <button className="btn ghost" onClick={() => setSharing(true)}>Share</button>}
-            {can("files.archive") && !f.archivedAt && <button className="btn ghost" disabled={!master && !!f.checkedOutById} title={!master && f.checkedOutById ? "Check it in first." : undefined} onClick={() => act(() => api(`/api/files/${f.id}/archive`, { method: "POST" }))}>Archive</button>}
+            {can("files.archive") && !locked && !f.archivedAt && <button className="btn ghost" disabled={!master && !!f.checkedOutById} title={!master && f.checkedOutById ? "Check it in first." : undefined} onClick={() => act(() => api(`/api/files/${f.id}/archive`, { method: "POST" }))}>Archive</button>}
             {can("files.archive") && f.archivedAt && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/restore`, { method: "POST" }))}>Restore</button>}
             {sharing && <ShareDialog kind="file" targetId={f.id} name={f.name} onClose={() => setSharing(false)} />}
             <input ref={versionInput} type="file" hidden onChange={(e) => { newVersion(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
-          {can("files.upload") && !lockedByOther && <div className="drop-hint no-print">Drop a file on this card to save it as the next version. The name stays {f.name}.</div>}
+          {can("files.upload") && !locked && !lockedByOther && <div className="drop-hint no-print">Drop a file on this card to save it as the next version. The name stays {f.name}.</div>}
         </article>
 
         <aside className="versions">

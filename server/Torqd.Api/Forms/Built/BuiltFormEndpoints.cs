@@ -223,6 +223,7 @@ public static class BuiltFormEndpoints
         {
             var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
+            if (e.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             if (e.Status != FilledStatus.Draft) return Validate.Problem($"This record is {e.Status.ToLowerInvariant()}. Reopen it to change it.", 409);
             if ((req.Reference?.Length ?? 0) > 200) return Validate.Problem("The reference is too long.");
             if (StaleSave.IfStale(req.UpdatedAt, e.UpdatedAt) is { } stale) return stale;
@@ -242,12 +243,14 @@ public static class BuiltFormEndpoints
         {
             var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
+            if (e.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             if (e.Status != FilledStatus.Draft) return Validate.Problem("Only a draft can be submitted.", 409);
             var def = await DefinitionOf(db, e);
             try { FormDefinitions.Apply(def, Values(e), true); }
             catch (FormulaException x) { return Validate.Problem(x.Message); }
             var me = (await current.GetAsync())?.DisplayName;
             e.Status = FilledStatus.Submitted; e.SubmittedAt = DateTime.UtcNow; e.SubmittedByName = me; e.UpdatedAt = DateTime.UtcNow; e.UpdatedByName = me;
+            if (await db.FormDesigns.FirstOrDefaultAsync(d => d.Id == e.DesignId) is { } design && RecordLock.AppliesTo(design)) await RecordLock.LockEntryAsync(db, e, me);
             db.FormEntryEvents.Add(new FormEntryEvent { EntryId = e.Id, UserName = me, Action = "Submitted" });
             await db.SaveChangesAsync();
             return Results.Ok(await EntryDetail(db, e));
@@ -260,6 +263,7 @@ public static class BuiltFormEndpoints
         {
             var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
+            if (e.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             if (e.Status == FilledStatus.Draft) return Validate.Problem("Submit the record before signing it.", 409);
             if (e.Status == FilledStatus.SignedOff) return Validate.Problem("This record is already signed off.", 409);
             var def = await DefinitionOf(db, e);
@@ -296,6 +300,7 @@ public static class BuiltFormEndpoints
         {
             var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id);
             if (e is null) return Results.NotFound();
+            if (e.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             if (e.Status == FilledStatus.Draft) return Validate.Problem("This record is already a draft.", 409);
             var me = (await current.GetAsync())?.DisplayName;
             var signs = await db.FormEntrySignatures.Where(s => s.EntryId == id).ToListAsync();
@@ -311,6 +316,7 @@ public static class BuiltFormEndpoints
         {
             var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (e is null) return Results.NotFound();
+            if (e.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             if (e.Status != FilledStatus.Draft) return Validate.Problem($"This record is {e.Status.ToLowerInvariant()}. Reopen it to change it.", 409);
             if (!request.HasFormContentType || (await request.ReadFormAsync(ct)).Files.GetFile("file") is not { } up) return Validate.Problem("Choose a file.");
             await using var s = up.OpenReadStream();
@@ -334,6 +340,7 @@ public static class BuiltFormEndpoints
         {
             var e = await db.FormEntries.FirstOrDefaultAsync(x => x.Id == id, ct);
             if (e is null) return Results.NotFound();
+            if (e.LockedAt is not null) return Validate.Problem(RecordLock.Message, 409);
             var attached = await db.Files.Where(f => f.Scope == FileScope.Entry && f.OwnerId == id).ToListAsync(ct);
             db.FormEntries.Remove(e);
             await db.SaveChangesAsync(ct);

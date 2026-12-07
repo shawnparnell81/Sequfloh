@@ -417,6 +417,6 @@ public static class FileEndpoints
     {
         f.Id, f.FolderId, f.Name, f.ContentType, f.Size, version = f.CurrentVersion, f.CheckedOutById, f.CheckedOutByName, f.CheckedOutAt,
         f.CreatedAt, f.CreatedByName, f.UpdatedAt, f.UpdatedByName, extension = FileNames.Extension(f.Name), inline = FileNames.Inline(f.Name),
-        f.ArchivedAt, f.ArchivedByName, isMasterFile,
+        f.ArchivedAt, f.ArchivedByName, isMasterFile, locked = f.LockedAt != null,
     };
 }

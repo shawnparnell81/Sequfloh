@@ -8,6 +8,7 @@ export type FilledRow = {
   workOrderId: string | null; workOrderNumber: string | null; reference: string | null; status: string; templateVersion: number; copiedFromId: string | null;
   createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
   submittedAt: string | null; submittedByName: string | null; signedOffAt: string | null; signedOffByName: string | null;
+  lockedAt: string | null; lockedByName: string | null;
 };
 export type Version = { number: number; size: number; uploadedAt: string; uploadedByName: string | null; note: string | null };
 export type FormDetail = { template: FormRow; description: string | null; versions: Version[]; filled: FilledRow[]; assignedLines: { id: string; name: string; assignedByName: string | null; assignedAt: string }[] };
@@ -17,6 +18,8 @@ export type LineAssignments = { lineId: string; lineName: string; isHidden: bool
 export const FORM_KINDS: [string, string][] = [["general", "General"], ["validation", "Validation"], ["fai", "FAI"], ["development", "Development"], ["salt-spray", "Salt Spray Test Reports"], ["supplier", "Supplier Comparisons"]];
 export const kindLabel = (k: string) => FORM_KINDS.find(([v]) => v === k)?.[1] ?? k;
 export const assignable = (k: string) => k === "validation" || k === "fai" || k === "development";
+/** Validation and Development forms lock for everyone when they are completed. */
+export const locksOnComplete = (k: string) => k === "validation" || k === "development";
 export const filledTone = (s: string) => (s === "Signed off" ? "ok" : s === "Submitted" ? "warn" : "draft");
 
 /** Product-line assignment folders. FAI forms sit with Validation, the way they always have. */

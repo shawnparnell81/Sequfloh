@@ -119,6 +119,13 @@ Built to `docs/chargeback-rules.md` (Sequfloh's rules). There's no inventory, sh
   - Every report has Print, **Save as PDF** (a full-window paper view and the browser's print dialog), **Export Excel** (`Monthly report N - Title.xlsx`, one sheet per ticked section), Edit, Cancel with a reason, Reopen and Delete (its own permission). Permissions: see, create and edit, delete.
 - Not built: a message thread on each work order, @mentions, and scheduled or emailed reports. Dates in the app stay as they are while that decision is open.
 
+## Completed Validation and Development records are locked
+- **Mark complete** on a Validation or Development filled form (its record page, or the link on an FAI work order) submits it and locks it. Imported completed Validation and Development forms lock the moment they are imported. Salt spray, supplier, general and FAI forms are not locked.
+- A locked record, and the file behind it (including a copy made with Save to Files), can't be edited, saved over, replaced, moved, renamed, archived, checked out, deleted or cancelled by anyone, Admin included. There is no unlock button or permission, and Reopen and Sign-off are refused. The editor opens it view-only. Viewing, printing, downloading, Copy to reuse and Save to Files still work.
+- The rule is enforced when the database saves (`AuditInterceptor.GuardLocksAsync`), so no screen, endpoint or import can get around it; the API answers 409 with a plain message. Folder delete and work order delete refuse while they hold a locked record.
+- Anything that creates a completed Validation or Development filled form calls `RecordLock.AppliesTo(kind)` and `RecordLock.LockFilledAsync(db, filled, by)` before it saves (the import endpoint does; the X: drive sync should too).
+- The change history records the lock (who, when). Built forms whose Document ID subject is VAL or DEV lock when submitted.
+
 ## Dates: MM/DD/YYYY everywhere (Shawn's decision, 11/28/2026)
 - Every screen, report, print and PDF view, and every Excel and CSV download shows dates as MM/DD/YYYY with a
   zero-padded month and day (11/28/2026), and times as 11/28/2026 8:30 PM.

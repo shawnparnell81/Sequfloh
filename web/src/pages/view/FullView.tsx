@@ -135,7 +135,7 @@ export function FullFormStart() {
 }
 
 type EditorCfg = { documentServerUrl: string; config: Record<string, unknown> };
-type WoFileInfo = { file: FileRec; workOrder: { id: string; number: string; status: string }; filled: { id: string; status: string; templateTitle: string | null } | null };
+type WoFileInfo = { file: FileRec; workOrder: { id: string; number: string; status: string }; filled: { id: string; status: string; lockedAt: string | null; templateTitle: string | null } | null };
 const EDITABLE = ["xlsx", "xlsm", "xls", "ods", "csv", "docx", "docm", "doc", "odt", "rtf", "txt", "pptx", "pdf"];
 
 type FullSpec = {
@@ -204,7 +204,7 @@ export function FullWoFile() {
   if (!info) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
   const f = info.file;
   const open = ["New", "In work", "On hold"].includes(info.workOrder.status);
-  const locked = info.filled && info.filled.status !== "Draft";
+  const locked = info.filled && (info.filled.status !== "Draft" || !!info.filled.lockedAt);
   const kind = info.filled ? "Validation form" : "Order file";
   return <FullFile spec={{
     kind, title: info.filled?.templateTitle ?? f.name, file: f,
@@ -212,7 +212,7 @@ export function FullWoFile() {
     editorSub: `${info.workOrder.number} · ${locked ? `${info.filled!.status.toLowerCase()}, view only` : "saves back to this order"}`,
     previewUrl: `/api/wo-files/${f.id}/preview?v=${f.version}`, inlineUrl: `/api/wo-files/${f.id}/content?inline=true&v=${f.version}`, downloadUrl: `/api/wo-files/${f.id}/content`,
     uploadUrl: can("wo.work") && open && !locked ? `/api/wo-files/${f.id}/version` : null, uploadTo: `on ${info.workOrder.number}`,
-    strip: locked ? <><b>{info.filled!.status}.</b> This form is locked. Reopen it from Forms to change it.</>
+    strip: locked ? <><b>Locked, completed record.</b> It can be viewed, printed and downloaded. Nobody can change it.</>
       : <><b>Preview.</b> {PREVIEW_NOTE} — it saves back to {info.workOrder.number} under the same name. {info.filled && "The blank form is never changed."}</>,
     onSaved: load, filled: info.filled ? { id: info.filled.id, workOrderNumber: info.workOrder.number } : null,
   }} />;
@@ -256,7 +256,7 @@ export function FullBlank() {
   }} />;
 }
 
-type FilledInfo = { filled: { id: string; templateTitle: string; fileId: string; fileName: string; version: number; status: string; reference: string | null; workOrderNumber: string | null } };
+type FilledInfo = { filled: { id: string; templateTitle: string; fileId: string; fileName: string; version: number; status: string; lockedAt: string | null; reference: string | null; workOrderNumber: string | null } };
 /** A filled form, full window. Saves go to this filled copy as new versions while it's a Draft. */
 export function FullFilled() {
   const { id } = useParams();
@@ -268,7 +268,7 @@ export function FullFilled() {
   if (error) return <div className="fv"><TopBar kind="Filled form" title="Couldn't open" /><div className="fv-msg error">{error}</div></div>;
   if (!d) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
   const f = d.filled;
-  const draft = f.status === "Draft";
+  const draft = f.status === "Draft" && !f.lockedAt;
   const where = [f.reference, f.workOrderNumber].filter(Boolean).join(" · ");
   return <FullFile spec={{
     kind: "Filled form", title: f.templateTitle, file: { id: f.fileId, name: f.fileName, extension: f.fileName.split(".").pop() ?? "", version: f.version },
@@ -277,7 +277,7 @@ export function FullFilled() {
     previewUrl: `/api/forms/filled/${f.id}/preview?v=${f.version}`, inlineUrl: `/api/forms/filled/${f.id}/content?inline=true&v=${f.version}`, downloadUrl: `/api/forms/filled/${f.id}/content`,
     uploadUrl: draft && can("forms.filled.edit") ? `/api/forms/filled/${f.id}/version` : null, uploadTo: "on this filled copy",
     strip: draft ? <><b>Preview.</b> {PREVIEW_NOTE} — it saves to this filled copy under the same name. The blank is never changed.</>
-      : <><b>{f.status}.</b> This copy is locked. Reopen it to change it.</>,
+      : <><b>{f.lockedAt ? "Locked, completed record." : `${f.status}.`}</b> {f.lockedAt ? "It can be viewed, printed and downloaded. Nobody can change it." : "This copy is locked. Reopen it to change it."}</>,
     onSaved: load, filled: { id: f.id, workOrderNumber: f.workOrderNumber },
   }} />;
 }

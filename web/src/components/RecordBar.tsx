@@ -13,6 +13,8 @@ type Props = {
   recordName: string;
   /** Why Delete is off, when it's off for a reason other than permission. */
   deleteReason?: string;
+  /** A completed, locked record: Edit, Cancel and Delete are not offered at all. Print stays. */
+  locked?: boolean;
 };
 
 const NO_PERMISSION = "You don't have permission. An Admin can grant it.";
@@ -24,14 +26,14 @@ export function RecordBar(p: Props) {
   return (
     <div className="recordbar no-print" role="toolbar" aria-label="Record actions">
       <button className="rb" onClick={() => window.print()} disabled={p.isNew}>Print</button>
-      {p.editing ? (
+      {p.locked ? <span className="tag t-warn" title="Completed. Nobody can edit, delete or cancel it.">Locked, completed record</span> : p.editing ? (
         <button className="rb primary" onClick={p.onSave} disabled={p.saving}>{p.saving ? "Saving…" : "Save"}</button>
       ) : (
         <button className="rb" onClick={p.onEdit} disabled={!p.canEdit} title={p.canEdit ? undefined : NO_PERMISSION}>Edit</button>
       )}
-      <button className="rb" onClick={p.onCancel}>Cancel</button>
-      <button className="rb danger" onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew || !!p.deleteReason}
-        title={p.deleteReason ?? (p.canDelete ? undefined : NO_PERMISSION)}>Delete</button>
+      {!p.locked && <button className="rb" onClick={p.onCancel}>Cancel</button>}
+      {!p.locked && <button className="rb danger" onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew || !!p.deleteReason}
+        title={p.deleteReason ?? (p.canDelete ? undefined : NO_PERMISSION)}>Delete</button>}
 
       {confirming && (
         <div className="modal-back" onClick={() => !busy && setConfirming(false)}>

@@ -80,6 +80,9 @@ public class FormEntry
     public DateTime? SubmittedAt { get; set; }
     public string? SubmittedByName { get; set; }
     public DateTime? SignedOffAt { get; set; }
+    /// <summary>Set when a Validation or Development record is submitted. From then on nobody can edit, delete or reopen it.</summary>
+    public DateTime? LockedAt { get; set; }
+    public string? LockedByName { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string? CreatedByName { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;

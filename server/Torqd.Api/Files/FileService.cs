@@ -214,6 +214,8 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit, Documen
             .Select(f => f.Name).FirstOrDefaultAsync(ct);
         if (locked is not null) return $"{locked} is checked out by someone else, so this folder can't be deleted yet.";
 
+        if (await db.Files.AnyAsync(f => f.FolderId != null && ids.Contains(f.FolderId.Value) && f.LockedAt != null, ct))
+            return "This folder holds a completed record, which is locked, so the folder can't be deleted.";
         var keys = await db.FileVersions.Where(v => db.Files.Any(f => f.Id == v.FileId && f.FolderId != null && ids.Contains(f.FolderId.Value)))
             .Select(v => v.StorageKey).ToListAsync(ct);
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
