@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { clock, HAS_TIME, hours, initials, totalSeconds, type Board, type WoCard, type WoType } from "../../lib/wo";
+import { clock, HAS_TIME, hours, initials, totalSeconds, type Board, type FaiReviewItem, type WoCard, type WoType } from "../../lib/wo";
+import { fmtDate } from "../admin/AdminFrame";
 import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
@@ -18,6 +19,8 @@ export function ShopFloor() {
   const me = state.status === "signedIn" ? state.me : null;
   const navigate = useNavigate();
   const [board, setBoard] = useState<Board | null>(null);
+  const [review, setReview] = useState<FaiReviewItem[]>([]);
+  const [revSel, setRevSel] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);
   const [onProject, setOnProject] = useState<string | null>(null);
   const [types, setTypes] = useState<WoType[]>([]);
@@ -34,6 +37,7 @@ export function ShopFloor() {
       const b = await api<Board>(`/api/wo/board?since=${encodeURIComponent(startOfToday())}`);
       skew.current = Date.parse(b.serverNow) - Date.now();
       setBoard(b);
+      api<FaiReviewItem[]>("/api/wo/fai-review").then(setReview).catch(() => undefined);
     } catch (e) { setError((e as Error).message); }
     if (canProjects) {
       try { setProjects(floorProjects(await api<ProjectRow[]>("/api/projects?status=Open"))); }
@@ -113,6 +117,43 @@ export function ShopFloor() {
           {!board && <div className="busy">Loading the floor…</div>}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
+          )}
+          {board && (can("fai.review") || review.length > 0) && (
+            <div className="lane fai-review">
+              <div className="lane-label"><b>FAI Engineering Review</b><small>failed at close</small><span className="lane-n">{review.length}</span></div>
+              <div className="lane-cards">
+                {review.length === 0 && <div className="lane-empty">Nothing waiting for review.</div>}
+                {review.map((o) => (
+                  <div key={o.id} className={`ticket c-${o.card.typeColor}${revSel === o.id ? " sel" : ""}`}
+                    onClick={() => setRevSel(revSel === o.id ? null : o.id)} onDoubleClick={() => navigate(`/work-orders/${o.id}`)}>
+                    <div className="t-head">
+                      <span className="t-num mono">{o.number}</span>
+                      <span className="t-stamp">{o.card.typeName}</span>
+                    </div>
+                    <div className="t-title">{o.title}</div>
+                    <div className="t-state">
+                      <span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status === "FAI review" ? "Failed · awaiting review" : "Failed · not accepted"}</span>
+                    </div>
+                    {o.faiResultNote && <div className="t-title">Failed by {o.faiResultByName}: {o.faiResultNote}</div>}
+                    {o.status === "FAI not accepted" && o.faiDecisionNote && <div className="t-title">Not accepted by {o.faiDecidedByName}{o.faiDecidedAt && ` · ${fmtDate(o.faiDecidedAt)}`}: {o.faiDecisionNote}</div>}
+                    <div className="t-foot">
+                      <div><small>Line</small>{o.card.lineName ?? "—"}</div>
+                      <div><small>Part</small><span className="mono">{o.partNumber ?? "—"}</span></div>
+                      <div><small>Customer</small>{o.customer ?? "—"}</div>
+                    </div>
+                    {revSel === o.id && (
+                      <div className="t-actions no-print" onClick={(e) => e.stopPropagation()}>
+                        <div className="t-row">
+                          {can("fai.review") && o.status === "FAI review" && <button className="close" onClick={() => ask("fai-concession", o)}>Pass with concession</button>}
+                          {can("fai.review") && o.status === "FAI review" && <button className="del" onClick={() => ask("fai-reject", o)}>Not accepted</button>}
+                          <button onClick={() => navigate(`/work-orders/${o.id}`)}>Open</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
           {canProjects && projects && (
             <div className="lane">

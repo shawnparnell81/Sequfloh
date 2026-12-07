@@ -16,6 +16,13 @@ export type WoCard = {
 export type OnFloor = { userId: string; userName: string; workOrderId: string | null; workOrderNumber: string | null; activity: string | null; startedAt: string };
 export type Board = { serverNow: string; counts: { inWork: number; unclaimed: number; onHold: number; closedToday: number }; orders: WoCard[]; onFloor: OnFloor[] };
 
+/** A failed FAI order on the FAI Engineering Review list: waiting for a decision, or not accepted. */
+export type FaiReviewItem = {
+  card: WoCard; id: string; number: string; title: string; status: string; partNumber: string | null; customer: string | null;
+  faiResult: string | null; faiDisposition: string | null; faiConcessionReason: string | null; faiResultNote: string | null; faiResultAt: string | null; faiResultByName: string | null;
+  faiDecisionNote: string | null; faiDecidedAt: string | null; faiDecidedByName: string | null;
+};
+
 export type WoPartLine = { id?: string; partNumber: string; description: string | null; quantity: number; notes: string | null };
 export type WoFile = { id: string; name: string; size: number; version: number; extension: string; updatedAt: string; updatedByName: string | null };
 export type WoTime = { id: string; userId: string; userName: string; startedAt: string; endedAt: string | null; note: string | null; source: string };
@@ -34,6 +41,8 @@ export type WoDetail = {
   signOffRequired: boolean; signedOffAt: string | null; signedOffByName: string | null; signOffNote: string | null;
   holdReason: string | null; startedAt: string | null; closedAt: string | null; closedByName: string | null; closeNote: string | null;
   cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null;
+  faiResult: string | null; faiDisposition: string | null; faiConcessionReason: string | null; faiResultNote: string | null; faiResultAt: string | null; faiResultByName: string | null;
+  faiDecisionNote: string | null; faiDecidedAt: string | null; faiDecidedByName: string | null;
   createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
   parts: WoPartLine[]; time: WoTime[]; files: WoFile[];
   project: { id: string; name: string; status: string } | null;

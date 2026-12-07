@@ -46,7 +46,7 @@ public static class ReportEndpoints
             lines = await db.ProductLines.AsNoTracking().OrderBy(l => l.NameKey).Select(l => new { l.Id, l.Name }).ToListAsync(),
             projects = await db.Projects.AsNoTracking().OrderBy(p => p.NameKey).Select(p => new { p.Id, p.Name, p.Status }).ToListAsync(),
             people = await people.OrderBy(u => u.DisplayName).Select(u => new { u.Id, name = u.DisplayName }).ToListAsync(),
-            statuses = new[] { WoStatus.New, WoStatus.InWork, WoStatus.OnHold, WoStatus.Closed, WoStatus.Cancelled },
+            statuses = WoStatus.All,
             sections = ReportSections.ByKind,
         });
         }).RequireAny(Permissions.ReportsView, Permissions.ReportsEdit);
@@ -166,7 +166,7 @@ public static class ReportEndpoints
             if (req.Kind == ReportKind.Time && !(await TimeAccess.ForAsync(db, current)).CanSee(u))
                 return "You can only report on people whose time you can see.";
         }
-        if (ProjectEndpoints.Clean(req.FilterStatus) is { } s && !new[] { WoStatus.New, WoStatus.InWork, WoStatus.OnHold, WoStatus.Closed, WoStatus.Cancelled }.Contains(s)) return "That status doesn't exist.";
+        if (ProjectEndpoints.Clean(req.FilterStatus) is { } s && !WoStatus.All.Contains(s)) return "That status doesn't exist.";
         return null;
     }
 

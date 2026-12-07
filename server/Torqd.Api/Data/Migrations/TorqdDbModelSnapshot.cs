@@ -2335,6 +2335,36 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<Guid?>("DrawingRevisionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("FaiConcessionReason")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("FaiDecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FaiDecidedById")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("FaiDecidedByName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FaiDecisionNote")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FaiDisposition")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FaiResult")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("FaiResultAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FaiResultByName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("FaiResultNote")
+                        .HasColumnType("text");
+
                     b.Property<string>("Findings")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");

@@ -35,7 +35,24 @@ public static class WoStatus
     public const string OnHold = "On hold";
     public const string Closed = "Closed";
     public const string Cancelled = "Cancelled";
+    /// <summary>FAI only: failed at close and waiting for an engineer to decide. Not open for work.</summary>
+    public const string FaiReview = "FAI review";
+    /// <summary>FAI only: an engineer did not accept the failed result. Stays visible with the reviewer's note.</summary>
+    public const string FaiNotAccepted = "FAI not accepted";
     public static readonly string[] Open = [New, InWork, OnHold];
+    public static readonly string[] All = [New, InWork, OnHold, FaiReview, FaiNotAccepted, Closed, Cancelled];
+}
+
+/// <summary>The result picked when an FAI work order is closed, and what became of it.</summary>
+public static class FaiResults
+{
+    public const string Pass = "Pass";
+    public const string Fail = "Fail";
+    public const string PassWithConcession = "Pass with concession";
+    public const string PendingReview = "Pending review";
+    public const string NotAccepted = "Not accepted";
+    /// <summary>The only concession reasons the person closing the order may use. Reviewers may pass any failure with a note.</summary>
+    public static readonly string[] TechConcessionReasons = ["Paint thickness", "Hardware code"];
 }
 
 public class WorkOrder
@@ -99,6 +116,21 @@ public class WorkOrder
     public Guid? ClosedById { get; set; }
     public string? ClosedByName { get; set; }
     public string? CloseNote { get; set; }
+
+    /// <summary>FAI: "Pass" or "Fail", as picked at close. Anything on the filled form is for information only.</summary>
+    public string? FaiResult { get; set; }
+    /// <summary>FAI: Pass, Pass with concession, Pending review or Not accepted.</summary>
+    public string? FaiDisposition { get; set; }
+    public string? FaiConcessionReason { get; set; }
+    public string? FaiResultNote { get; set; }
+    public DateTime? FaiResultAt { get; set; }
+    public string? FaiResultByName { get; set; }
+    /// <summary>FAI: the engineering reviewer's decision on a failed order.</summary>
+    public string? FaiDecisionNote { get; set; }
+    public DateTime? FaiDecidedAt { get; set; }
+    public Guid? FaiDecidedById { get; set; }
+    public string? FaiDecidedByName { get; set; }
+
     public DateTime? CancelledAt { get; set; }
     public string? CancelledByName { get; set; }
     public string? CancelReason { get; set; }

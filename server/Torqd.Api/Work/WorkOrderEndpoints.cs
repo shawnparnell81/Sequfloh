@@ -22,6 +22,10 @@ public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity
     Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null);
 public record WoNumber(string? Number);
 public record WoReason(string? Reason);
+/// <summary>Closing an order. For an FAI order, FaiResult ("Pass" or "Fail") is required; ConcessionReason only goes with a Fail.</summary>
+public record WoClose(string? Reason, string? FaiResult = null, string? ConcessionReason = null);
+/// <summary>An engineering reviewer's decision on an FAI order that failed: "concession" or "not-accepted", with a note.</summary>
+public record FaiDecision(string? Decision, string? Note);
 public record WoCrewAdd(Guid UserId);
 public record WoDrawingLink(Guid DrawingId);
 
@@ -367,25 +371,74 @@ public static class WorkOrderEndpoints
                 w.HoldReason = null;
             })).RequireAny(Permissions.WoWork, Permissions.WoEdit);
 
-        g.MapPost("/{id:guid}/close", async (Guid id, WoReason req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        g.MapPost("/{id:guid}/close", async (Guid id, WoClose req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
             var me = (await current.GetAsync())!;
             if ((req.Reason?.Length ?? 0) > 1000) return Validate.Problem("The closing note is too long.");
             var pre = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (pre is { SignOffRequired: true, SignedOffAt: null }) return Validate.Problem("This order needs sign-off before it can close.", 409);
-            return await Move(db, current, audit, id, WoStatus.Open, "Closed", async w =>
+            var fai = pre is not null && await db.WorkOrderTypes.AsNoTracking().AnyAsync(t => t.Id == pre.TypeId && t.Kind == WoKind.Fai);
+            var note = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim();
+            var plan = fai ? FaiClosePlan.For(req.FaiResult, req.ConcessionReason, note) : null;
+            if (plan is { Error: { } planError }) return Validate.Problem(planError);
+            return await Move(db, current, audit, id, WoStatus.Open, plan?.Verb ?? "Closed", async w =>
             {
                 await WorkClock.StopAllOnAsync(db, id);
+                w.HoldReason = null;
+                if (plan is not null)
+                {
+                    w.FaiResult = plan.Result; w.FaiDisposition = plan.Disposition; w.FaiConcessionReason = plan.Reason; w.FaiResultNote = note;
+                    w.FaiResultAt = DateTime.UtcNow; w.FaiResultByName = me.DisplayName;
+                    w.FaiDecisionNote = null; w.FaiDecidedAt = null; w.FaiDecidedById = null; w.FaiDecidedByName = null;
+                    if (plan.GoesToReview) { w.Status = WoStatus.FaiReview; return; }
+                }
                 w.Status = WoStatus.Closed; w.ClosedAt = DateTime.UtcNow; w.ClosedById = me.Id; w.ClosedByName = me.DisplayName;
-                w.CloseNote = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim(); w.HoldReason = null;
+                w.CloseNote = note;
                 // An order without a separate sign-off is signed off by the person who completes it, so a closed order always shows signed off.
                 if (!w.SignOffRequired) { w.SignedOffAt = w.ClosedAt; w.SignedOffById = me.Id; w.SignedOffByName = me.DisplayName; w.SignOffNote = CompletedNote; }
-            });
+            }, plan?.AuditDetail);
         }).RequireAny(Permissions.WoClose);
 
-        g.MapPost("/{id:guid}/reopen", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
-            Move(db, current, audit, id, [WoStatus.Closed, WoStatus.Cancelled], "Reopened", async w =>
+        // FAI Engineering Review: failed FAI orders waiting for a decision, and those an engineer did not accept (kept visible with the note).
+        g.MapGet("/fai-review", async (TorqdDb db) =>
+        {
+            var list = await db.WorkOrders.AsNoTracking().Where(x => x.Status == WoStatus.FaiReview || x.Status == WoStatus.FaiNotAccepted)
+                .OrderBy(x => x.Status == WoStatus.FaiReview ? 0 : 1).ThenBy(x => x.FaiResultAt).ToListAsync();
+            var cards = await Cards(db, list);
+            return Results.Ok(list.Select((w, i) => new
             {
+                card = cards[i], w.Id, w.Number, w.Title, w.Status, w.PartNumber, w.Customer,
+                w.FaiResult, w.FaiDisposition, w.FaiConcessionReason, w.FaiResultNote, w.FaiResultAt, w.FaiResultByName,
+                w.FaiDecisionNote, w.FaiDecidedAt, w.FaiDecidedByName,
+            }));
+        }).RequireAny(Permissions.WoView);
+
+        g.MapPost("/{id:guid}/fai-decision", async (Guid id, FaiDecision req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var me = (await current.GetAsync())!;
+            var concession = string.Equals(req.Decision, "concession", StringComparison.OrdinalIgnoreCase);
+            if (!concession && !string.Equals(req.Decision, "not-accepted", StringComparison.OrdinalIgnoreCase)) return Validate.Problem("Pick Pass with concession or Not accepted.");
+            if (Validate.Required(req.Note, "Note", 1000) is { } err) return Validate.Problem(err);
+            var note = req.Note!.Trim();
+            return await Move(db, current, audit, id, [WoStatus.FaiReview], concession ? "Passed with concession" : "Did not accept the FAI result on", w =>
+            {
+                w.FaiDecisionNote = note; w.FaiDecidedAt = DateTime.UtcNow; w.FaiDecidedById = me.Id; w.FaiDecidedByName = me.DisplayName;
+                if (concession)
+                {
+                    w.FaiDisposition = FaiResults.PassWithConcession;
+                    w.Status = WoStatus.Closed; w.ClosedAt = w.FaiDecidedAt; w.ClosedById = me.Id; w.ClosedByName = me.DisplayName; w.CloseNote = note;
+                    if (!w.SignOffRequired) { w.SignedOffAt = w.ClosedAt; w.SignedOffById = me.Id; w.SignedOffByName = me.DisplayName; w.SignOffNote = CompletedNote; }
+                }
+                else { w.FaiDisposition = FaiResults.NotAccepted; w.Status = WoStatus.FaiNotAccepted; }
+                return Task.CompletedTask;
+            }, $"FAI {(concession ? FaiResults.PassWithConcession : FaiResults.NotAccepted)} decided by {me.DisplayName}: {note}");
+        }).RequireAny(Permissions.FaiReview);
+
+        g.MapPost("/{id:guid}/reopen", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            Move(db, current, audit, id, [WoStatus.Closed, WoStatus.Cancelled, WoStatus.FaiNotAccepted], "Reopened", async w =>
+            {
+                w.FaiResult = null; w.FaiDisposition = null; w.FaiConcessionReason = null; w.FaiResultNote = null; w.FaiResultAt = null; w.FaiResultByName = null;
+                w.FaiDecisionNote = null; w.FaiDecidedAt = null; w.FaiDecidedById = null; w.FaiDecidedByName = null;
                 w.Status = await db.WorkOrderCrew.AnyAsync(c => c.WorkOrderId == id) ? WoStatus.InWork : WoStatus.New;
                 w.ClosedAt = null; w.ClosedById = null; w.ClosedByName = null; w.CloseNote = null;
                 if (!w.SignOffRequired) { w.SignedOffAt = null; w.SignedOffById = null; w.SignedOffByName = null; w.SignOffNote = null; }
@@ -905,7 +958,7 @@ public static class WorkOrderEndpoints
         await WorkClock.StartAsync(db, me, id, null);
     }
 
-    private static async Task<IResult> Move(TorqdDb db, CurrentUser current, AuditTrail audit, Guid id, string[] from, string verb, Func<WorkOrder, Task> change)
+    private static async Task<IResult> Move(TorqdDb db, CurrentUser current, AuditTrail audit, Guid id, string[] from, string verb, Func<WorkOrder, Task> change, string? detail = null)
     {
         var w = await db.WorkOrders.FirstOrDefaultAsync(x => x.Id == id);
         if (w is null) return Results.NotFound();
@@ -913,7 +966,7 @@ public static class WorkOrderEndpoints
         await change(w);
         w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
         await db.SaveChangesAsync();
-        await audit.RecordAsync("edit", "work-order", id.ToString(), $"{verb} {w.Number}");
+        await audit.RecordAsync("edit", "work-order", id.ToString(), detail is null ? $"{verb} {w.Number}" : $"{verb} {w.Number}. {detail}");
         return Results.Ok(new { id, status = w.Status });
     }
 
@@ -1011,9 +1064,35 @@ public static class WorkOrderEndpoints
             workInstruction = wi, validationForm = blank, filledForm = filled,
             w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,
             w.HoldReason, w.StartedAt, w.ClosedAt, w.ClosedByName, w.CloseNote, w.CancelledAt, w.CancelledByName, w.CancelReason,
+            w.FaiResult, w.FaiDisposition, w.FaiConcessionReason, w.FaiResultNote, w.FaiResultAt, w.FaiResultByName, w.FaiDecisionNote, w.FaiDecidedAt, w.FaiDecidedByName,
             w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName,
             parts, time, files = files.Select(FileEndpoints.FileDto),
             project = w.ProjectId is { } pjid ? await db.Projects.AsNoTracking().Where(p => p.Id == pjid).Select(p => new { p.Id, p.Name, p.Status }).FirstOrDefaultAsync() : null,
         };
+    }
+}
+
+/// <summary>What closing an FAI order does, given the Pass/Fail picked at close. The result on the filled form plays no part.</summary>
+public record FaiClosePlan(string? Error, string Result, string Disposition, string? Reason, bool GoesToReview, string Verb, string AuditDetail)
+{
+    public static FaiClosePlan For(string? result, string? concessionReason, string? note)
+    {
+        FaiClosePlan Bad(string m) => new(m, "", "", null, false, "", "");
+        var pass = string.Equals(result?.Trim(), FaiResults.Pass, StringComparison.OrdinalIgnoreCase);
+        var fail = string.Equals(result?.Trim(), FaiResults.Fail, StringComparison.OrdinalIgnoreCase);
+        if (!pass && !fail) return Bad("Pick Pass or Fail before closing an FAI work order.");
+        var reason = string.IsNullOrWhiteSpace(concessionReason) ? null : concessionReason.Trim();
+        if (pass)
+        {
+            if (reason is not null) return Bad("A concession only goes with a Fail.");
+            return new(null, FaiResults.Pass, FaiResults.Pass, null, false, "Closed", "FAI result: Pass");
+        }
+        if (reason is null)
+            return new(null, FaiResults.Fail, FaiResults.PendingReview, null, true, "Sent to FAI engineering review", "FAI result: Fail");
+        var allowed = FaiResults.TechConcessionReasons.FirstOrDefault(r => string.Equals(r, reason, StringComparison.OrdinalIgnoreCase));
+        if (allowed is null) return Bad("Only paint thickness or hardware code can be passed with a concession at close. Any other failure goes to engineering review.");
+        if (string.IsNullOrWhiteSpace(note)) return Bad("Add a note for the concession.");
+        return new(null, FaiResults.Fail, FaiResults.PassWithConcession, allowed, false, "Closed with concession",
+            $"FAI result: Fail, pass with concession for {allowed}: {note}");
     }
 }

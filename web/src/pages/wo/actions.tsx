@@ -3,8 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { Modal } from "../../components/Modal";
 
-type Target = { id: string; number: string };
-type Ask = { kind: "hold" | "close" | "cancel" | "delete" | "signoff"; wo: Target };
+type Target = { id: string; number: string; kind?: string };
+type Ask = { kind: "hold" | "close" | "cancel" | "delete" | "signoff" | "fai-concession" | "fai-reject"; wo: Target };
+
+/** The only concession reasons the person closing an FAI order may use. Anything else that fails goes to engineering review. */
+export const TECH_CONCESSIONS = ["Paint thickness", "Hardware code"];
 
 const COPY: Record<Ask["kind"], { title: (n: string) => string; label?: string; required?: boolean; button: string; tone: string; note?: string }> = {
   hold: { title: (n) => `Put ${n} on hold`, label: "Reason", required: true, button: "Put on hold", tone: "primary", note: "Every clock running on it stops." },
@@ -12,6 +15,8 @@ const COPY: Record<Ask["kind"], { title: (n: string) => string; label?: string; 
   cancel: { title: (n) => `Cancel ${n}`, label: "Reason", required: true, button: "Cancel order", tone: "danger solid", note: "The order stays on record as cancelled. Every clock running on it stops." },
   delete: { title: (n) => `Delete ${n}?`, button: "Delete", tone: "danger solid", note: "Its parts list, filled forms and attachments go with it. This can't be undone. Orders with time logged can only be cancelled." },
   signoff: { title: (n) => `Sign off ${n}`, label: "Note (optional)", button: "Sign off", tone: "approve", note: "Your name and the time are recorded." },
+  "fai-concession": { title: (n) => `Pass ${n} with concession`, label: "Note", required: true, button: "Pass with concession", tone: "approve", note: "This closes the order with the concession recorded. Your name and the time are recorded." },
+  "fai-reject": { title: (n) => `Not accepted: ${n}`, label: "Note", required: true, button: "Not accepted", tone: "danger solid", note: "The order stays listed as not accepted, with your note." },
 };
 
 /** The confirm-and-reason dialogs every work order action shares, on the board and on the record. */
@@ -19,6 +24,8 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
   const [a, setA] = useState<Ask | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+  const [reason, setReason] = useState("");
   const navigate = useNavigate();
 
   const post = async (wo: Target, verb: string) => {
@@ -30,19 +37,41 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
     setBusy(true);
     try {
       if (a.kind === "delete") { await api(`/api/wo/${a.wo.id}`, { method: "DELETE" }); navigate("/work-orders"); }
+      else if (a.kind === "fai-concession" || a.kind === "fai-reject") await api(`/api/wo/${a.wo.id}/fai-decision`, { method: "POST", body: { decision: a.kind === "fai-concession" ? "concession" : "not-accepted", note: text.trim() } });
+      else if (a.kind === "close" && a.wo.kind === "fai") await api(`/api/wo/${a.wo.id}/close`, { method: "POST", body: { reason: text.trim() || null, faiResult: result, concessionReason: result === "Fail" && reason ? reason : null } });
       else await api(`/api/wo/${a.wo.id}/${a.kind}`, { method: "POST", body: { reason: text.trim() || null } });
       const k = a.kind; setA(null); onDone(k);
     } catch (e) { onError((e as Error).message); setA(null); } finally { setBusy(false); }
   };
 
   const c = a ? COPY[a.kind] : null;
+  const faiClose = a?.kind === "close" && a.wo.kind === "fai";
+  const concession = faiClose && result === "Fail" && !!reason;
   const dialog = a && c ? (
     <Modal title={c.title(a.wo.number)} onClose={() => !busy && setA(null)}
-      actions={<button className={`rb ${c.tone}`} disabled={busy || (c.required && !text.trim())} onClick={run}>{busy ? "Working…" : c.button}</button>}>
+      actions={<button className={`rb ${faiClose && result === "Fail" && !reason ? "primary" : c.tone}`}
+        disabled={busy || (c.required && !text.trim()) || (faiClose && (!result || (concession && !text.trim())))} onClick={run}>
+        {busy ? "Working…" : faiClose ? (result === "Fail" ? (reason ? "Pass with concession" : "Send to engineering review") : c.button) : c.button}</button>}>
       {c.note && <p className="muted">{c.note}</p>}
-      {c.label && <label>{c.label}<textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} autoFocus /></label>}
+      {faiClose && (
+        <>
+          <label>Result<select value={result} onChange={(e) => { setResult(e.target.value); setReason(""); }} autoFocus>
+            <option value="">Pick Pass or Fail…</option><option value="Pass">Pass</option><option value="Fail">Fail</option>
+          </select></label>
+          {result === "Fail" && (
+            <label>Concession reason
+              <select value={reason} onChange={(e) => setReason(e.target.value)}>
+                <option value="">None, send to FAI Engineering Review</option>
+                {TECH_CONCESSIONS.map((r) => <option key={r} value={r}>{r}</option>)}
+              </select>
+              <small className="hint">Only paint thickness or hardware code can be passed with a concession here. Any other failure goes to the FAI Engineering Review list on the Shop Floor.</small>
+            </label>
+          )}
+        </>
+      )}
+      {c.label && <label>{faiClose ? (concession ? "Concession note (required)" : c.label) : c.label}<textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} autoFocus={!faiClose} /></label>}
     </Modal>
   ) : null;
 
-  return { ask: (kind, wo) => { setText(""); setA({ kind, wo }); }, post, dialog };
+  return { ask: (kind, wo) => { setText(""); setResult(""); setReason(""); setA({ kind, wo }); }, post, dialog };
 }

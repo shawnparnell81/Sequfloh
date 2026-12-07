@@ -40,6 +40,8 @@ public static class Permissions
     public const string WoCancel = "wo.cancel";
     public const string WoDelete = "wo.delete";
     public const string WoSignOff = "wo.signoff";
+    /// <summary>Decide an FAI work order that failed at close: pass with concession or not accepted. Admin grants this on a role; no role is hard-coded.</summary>
+    public const string FaiReview = "fai.review";
     public const string WoTypes = "wo.types";
     public const string TimeLog = "time.log";
     public const string InspView = "inspections.view";
@@ -112,6 +114,7 @@ public static class Permissions
         new(WoCancel, "Work orders", "Cancel orders", "Cancel a work order with a reason."),
         new(WoDelete, "Work orders", "Delete work orders", "Delete a work order with its parts list, filled forms and time."),
         new(WoSignOff, "Work orders", "Sign off", "Sign off orders that were made with sign-off turned on."),
+        new(FaiReview, "Work orders", "FAI engineering review", "Decide FAI work orders that failed at close from the FAI Engineering Review list on the Shop Floor: pass with concession (closes the order) or not accepted, each with a note."),
         new(WoTypes, "Work orders", "Manage work order types", "Add work order types, set prefixes and numbers, turn types on and off, and pick the validation forms folder."),
         new(InspView, "Inspection requests", "See inspection requests", "Open the inspection request list and each request."),
         new(InspCreate, "Inspection requests", "Make inspection requests", "Fill in a new inspection request."),

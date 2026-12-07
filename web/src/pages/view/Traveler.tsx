@@ -33,6 +33,8 @@ export function Traveler() {
           ))}
           {w.workInstruction && <><dt>Work instruction</dt><dd className="mono">{w.workInstruction.number} rev {w.workInstruction.revision}</dd></>}
           {w.validationForm && <><dt>Validation form</dt><dd>{w.validationForm.name}</dd></>}
+          {w.faiResult && <><dt>FAI result</dt><dd>{w.faiResult}{w.faiDisposition && w.faiDisposition !== w.faiResult && ` · ${w.faiDisposition}`}{w.faiConcessionReason && ` (${w.faiConcessionReason})`}{w.faiResultByName && ` · ${w.faiResultByName}`}{w.faiResultAt && ` · ${fmtDate(w.faiResultAt)}`}{w.faiResultNote && ` · ${w.faiResultNote}`}</dd></>}
+          {w.faiDecidedByName && <><dt>FAI decision</dt><dd>{w.faiDisposition} · {w.faiDecidedByName}{w.faiDecidedAt && ` · ${fmtDate(w.faiDecidedAt)}`} · {w.faiDecisionNote}</dd></>}
           <dt>Sign-off</dt><dd>{w.signedOffByName ? (w.signOffRequired ? `Signed by ${w.signedOffByName}` : `Completed by ${w.signedOffByName}`) : w.signOffRequired ? "Required" : "By the person who closes the order"}</dd>
         </dl>
         {w.notes && <section><h2>Notes</h2><p className="pre">{w.notes}</p></section>}

@@ -83,7 +83,7 @@ export function WoRecord() {
       <article className={`record wo-head c-${w.typeColor}`}>
         <div className="record-head">
           <div>
-            <div className="record-kind"><span className={`typetag c-${w.typeColor}`}>{w.typeName}</span> <span className={`wstat s-${w.status.replace(" ", "-").toLowerCase()}`}>{w.status}</span>
+            <div className="record-kind"><span className={`typetag c-${w.typeColor}`}>{w.typeName}</span> <span className={`wstat s-${w.status.replace(/ /g, "-").toLowerCase()}`}>{w.status}</span>
               {(w.signOffRequired || w.signedOffAt) && <span className={`so${w.signedOffAt ? " ok" : ""}`}>{w.signedOffAt ? "Signed off" : "Sign-off needed"}</span>}</div>
             <h1 className="record-title mono">{w.number}{can("wo.edit") && <button className="mini ghost no-print" onClick={() => setRenumber(w.number)}>Edit number</button>}</h1>
             <div className="record-sub">{w.title}</div>
@@ -109,6 +109,8 @@ export function WoRecord() {
         )}
         {w.status === "Cancelled" && <div className="banner cancel">Cancelled by {w.cancelledByName} · {w.cancelledAt && fmtDate(w.cancelledAt)} · {w.cancelReason}</div>}
         {w.status === "Closed" && <div className="banner closed">Closed by <b>{w.closedByName}</b> · {w.closedAt && fmtDate(w.closedAt)}{w.closeNote && ` · ${w.closeNote}`}</div>}
+        {w.status === "FAI review" && <div className="banner hold">Failed FAI result, waiting for engineering review{w.faiResultNote && ` · ${w.faiResultNote}`}</div>}
+        {w.status === "FAI not accepted" && <div className="banner cancel">FAI result not accepted by <b>{w.faiDecidedByName}</b> · {w.faiDecidedAt && fmtDate(w.faiDecidedAt)} · {w.faiDecisionNote}</div>}
 
         <div className="wo-actions no-print">
           {["New", "In work"].includes(w.status) && !mineRunning && <button className="btn primary" onClick={() => post(w, "start")}>{w.card.crew.length === 0 || onCrew ? "Clock on job" : "Join"}</button>}
@@ -119,7 +121,7 @@ export function WoRecord() {
           {w.signOffRequired && !w.signedOffAt && open && can("wo.signoff") && <button className="btn approve" onClick={() => ask("signoff", w)}>Sign off</button>}
           {w.signedOffAt && open && can("wo.signoff") && <button className="btn ghost" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
           {open && can("wo.close") && <button className="btn dark" onClick={() => ask("close", w)}>Close order</button>}
-          {!open && can("wo.close") && <button className="btn" onClick={() => post(w, "reopen")}>Reopen</button>}
+          {["Closed", "Cancelled", "FAI not accepted"].includes(w.status) && can("wo.close") && <button className="btn" onClick={() => post(w, "reopen")}>Reopen</button>}
           <button className="btn" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
           {can("wo.create") && <button className="btn ghost" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}
           {open && can("wo.cancel") && <button className="btn ghost danger-text" onClick={() => ask("cancel", w)}>Cancel order</button>}
@@ -163,6 +165,8 @@ export function WoRecord() {
             {w.startedAt && <><dt>Started</dt><dd>{fmtDate(w.startedAt)}</dd></>}
             <dt>Sign-off</dt><dd>{!w.signOffRequired && w.signedOffAt ? <span className="sig">Completed and signed off by {w.signedOffByName} · {fmtDate(w.signedOffAt)}</span> : !w.signOffRequired && w.status === "Closed" && w.closedByName ? <span className="sig">Completed by {w.closedByName}{w.closedAt ? ` · ${fmtDate(w.closedAt)}` : ""}</span> : !w.signOffRequired ? "Signed off by the person who closes the order" : w.signedOffAt ? <span className="sig">Signed by {w.signedOffByName} · {fmtDate(w.signedOffAt)}{w.signOffNote && ` · ${w.signOffNote}`}</span> : "Needed before closing"}</dd>
             {w.notes && <><dt>Notes</dt><dd className="pre">{w.notes}</dd></>}
+            {w.faiResult && <><dt>FAI result</dt><dd>{w.faiResult}{w.faiDisposition && w.faiDisposition !== w.faiResult && ` · ${w.faiDisposition}`}{w.faiConcessionReason && ` (${w.faiConcessionReason})`}{w.faiResultByName && ` · picked by ${w.faiResultByName}`}{w.faiResultAt && ` · ${fmtDate(w.faiResultAt)}`}{w.faiResultNote && ` · ${w.faiResultNote}`}</dd></>}
+            {w.faiDecidedByName && <><dt>FAI decision</dt><dd>{w.faiDisposition} · {w.faiDecidedByName}{w.faiDecidedAt && ` · ${fmtDate(w.faiDecidedAt)}`} · {w.faiDecisionNote}</dd></>}
             <dt>Work completed</dt><dd className="pre">{w.workCompleted ?? "—"}</dd>
             <dt>Findings</dt><dd className="pre">{w.findings ?? "—"}</dd>
             {w.dateDiscovered && <><dt>Date discovered</dt><dd>{fmtYmd(w.dateDiscovered)}</dd></>}

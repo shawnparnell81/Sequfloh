@@ -129,7 +129,7 @@ export function ProjectRecord() {
           {p.orders.map((o) => (
             <tr key={o.id} onClick={() => navigate(`/work-orders/${o.id}`)}>
               <td className="strong mono">{o.number}</td><td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td><td>{o.title}</td>
-              <td><span className={`wstat s-${o.status.replace(" ", "-").toLowerCase()}`}>{o.status}</span></td>
+              <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span></td>
               <td>{o.crew.map((c) => c.userName).join(", ") || "—"}</td>
               <td className="num mono">{hrs(p.orderHours[o.id])}</td>
               <td className="no-print">{can("projects.edit") && <button className="mini ghost" onClick={(e) => { e.stopPropagation(); if (confirm(`Take ${o.number} out of this project? Its time stays on the order.`)) act(() => api(`/api/projects/${p.id}/work-orders/${o.id}`, { method: "DELETE" })); }}>Remove</button>}</td>

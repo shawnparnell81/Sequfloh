@@ -7,7 +7,7 @@ import { Hero } from "../../components/Hero";
 import { NewInspectionButton } from "../../lib/floor";
 import { fmtDate } from "../admin/AdminFrame";
 
-const STATUSES = [["open", "Open"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
+const STATUSES = [["open", "Open"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
 export function WorkOrders() {
   const { can } = useAuth();
@@ -56,7 +56,7 @@ export function WorkOrders() {
                 <td className="mono">{o.partNumber ?? "—"}</td>
                 <td>{o.lineName ?? "—"}</td>
                 <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>
-                <td><span className={`wstat s-${o.status.replace(" ", "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
+                <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
                 <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}>{initials(c.userName)}</i>)}</span></td>
                 <td className="num mono">{hours(totalSeconds(o, Date.now()))}</td>
                 <td>{fmtDate(o.createdAt)}</td>
