@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, upload } from "../../lib/api";
+import { api, ApiError, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { kindLabel, type FilledDetail } from "../../lib/forms";
@@ -24,20 +24,29 @@ export function FilledRecord() {
   const [reference, setReference] = useState("");
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
   useTabTitle(d ? d.filled.reference ?? d.filled.templateTitle : undefined);
-  const load = useCallback(() => api<FilledDetail>(`/api/forms/filled/${id}`).then(setD).catch((e) => setError(e.message)), [id]);
+  const load = useCallback(() => api<FilledDetail>(`/api/forms/filled/${id}`).then((x) => { setD(x); setStale(false); }).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
   if (!d) return <FormsFrame title="Filled Forms">{error ? <div className="error">{error}</div> : <div className="busy">Opening…</div>}</FormsFrame>;
   const f = d.filled;
   const draft = f.status === "Draft";
   const full = () => { if (!openFull(`/view/filled/${f.id}`, `filled-${f.id}`)) setError(BLOCKED); };
-  const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); return true; } catch (e) { setError((e as Error).message); return false; } };
+  const act = async (fn: () => Promise<unknown>) => {
+    try { await fn(); setError(""); setStale(false); await load(); return true; }
+    catch (e) {
+      if (e instanceof ApiError && e.status === 409 && e.message === "Someone saved this form since you opened it. Reload to see their changes.") {
+        setStale(true); setError(e.message); return false;
+      }
+      setError((e as Error).message); return false;
+    }
+  };
   const replace = (file: File) => act(async () => { const fd = new FormData(); fd.append("file", file); await upload(`/api/forms/filled/${f.id}/version`, fd); });
 
   return (
     <FormsFrame title="Filled Forms">
       <nav className="crumbs no-print"><Link to="/forms/filled">Filled forms</Link><span><i>/</i><a>{f.reference ?? f.templateTitle}</a></span></nav>
-      {error && <div className="error" onClick={() => setError("")}>{error}</div>}
+      {error && <div className="error">{error}{stale && <button type="button" className="btn" style={{ marginLeft: "0.75rem" }} onClick={() => { setError(""); load(); }}>Reload</button>}</div>}
       <article className={`record form-record k-${f.templateKind}`}>
         <div className="record-head">
           <div>
@@ -47,7 +56,7 @@ export function FilledRecord() {
           </div>
           <RecordBar editing={editing} canEdit={can("forms.filled.edit")} canDelete={can("forms.delete")} recordName={`this filled ${f.templateTitle}`}
             onEdit={() => { setReference(f.reference ?? ""); setEditing(true); }}
-            onSave={async () => { if (await act(() => api(`/api/forms/filled/${f.id}`, { method: "PUT", body: { reference: reference.trim() || null } }))) setEditing(false); }}
+            onSave={async () => { if (await act(() => api(`/api/forms/filled/${f.id}`, { method: "PUT", body: { reference: reference.trim() || null, updatedAt: f.updatedAt } }))) setEditing(false); }}
             onCancel={() => (editing ? setEditing(false) : navigate("/forms/filled"))}
             onDelete={async () => { try { await api(`/api/forms/filled/${f.id}`, { method: "DELETE" }); navigate("/forms/filled"); } catch (e) { setError((e as Error).message); } }} />
         </div>

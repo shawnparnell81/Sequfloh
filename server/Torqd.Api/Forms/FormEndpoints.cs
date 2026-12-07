@@ -11,7 +11,7 @@ namespace Torqd.Api.Forms;
 
 public record FormSave(string Title, string Kind, string? Category, string? Description, bool IsRetired);
 public record FillRequest(Guid? WorkOrderId, string? Reference);
-public record FilledSave(string? Reference);
+public record FilledSave(string? Reference, DateTime? UpdatedAt);
 public record FormNote(string? Note);
 public record AssignRequest(Guid ProductLineId, Guid TemplateId);
 public record SaveToFilesRequest(Guid? FolderId, bool AsNewVersion = false);
@@ -183,6 +183,7 @@ public static class FormEndpoints
             var f = await db.FilledForms.FirstOrDefaultAsync(x => x.Id == id);
             if (f is null) return Results.NotFound();
             if ((req.Reference?.Length ?? 0) > 200) return Validate.Problem("The reference is too long.");
+            if (StaleSave.IfStale(req.UpdatedAt, f.UpdatedAt) is { } stale) return stale;
             f.Reference = Clean(req.Reference); f.UpdatedAt = DateTime.UtcNow; f.UpdatedByName = (await current.GetAsync())?.DisplayName;
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "filled-form", id.ToString(), "Edited a filled form's reference");

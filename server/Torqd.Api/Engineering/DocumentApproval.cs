@@ -105,6 +105,10 @@ public class DocumentApproval(TorqdDb db, AuditTrail audit)
         return ids.Contains(file.Id.ToString());
     }
 
+    /// <summary>Master files and files in the Procedures folder are edited directly: no check-out, and saving never changes the version.</summary>
+    public async Task<bool> SavesInPlaceAsync(StoredFile file, CancellationToken ct = default) =>
+        await IsMasterFileAsync(file, ct) || await AreaForFileAsync(file, ct) == "policies-procedures";
+
     public async Task<string?> AreaForFileAsync(StoredFile file, CancellationToken ct = default)
     {
         await EnsureDefaultsAsync();

@@ -11,7 +11,7 @@ public record DesignSave(string Title, string? DocumentId, string? Category, str
 public record DefinitionSave(JsonElement Definition);
 public record ReleaseRequest(string? Rev, string? ChangeDescription, string? Password);
 public record EntryStart(Guid? WorkOrderId, Guid? PartId, Guid? DrawingId, string? Reference);
-public record EntrySave(Dictionary<string, string?> Values, string? Reference);
+public record EntrySave(Dictionary<string, string?> Values, string? Reference, DateTime? UpdatedAt);
 public record SignRequest(string BlockKey, string? Password, string? Signature);
 
 /// <summary>Forms built in TORQ'D: the designer's working definition, released versions, and records filled from them.</summary>
@@ -225,6 +225,7 @@ public static class BuiltFormEndpoints
             if (e is null) return Results.NotFound();
             if (e.Status != FilledStatus.Draft) return Validate.Problem($"This record is {e.Status.ToLowerInvariant()}. Reopen it to change it.", 409);
             if ((req.Reference?.Length ?? 0) > 200) return Validate.Problem("The reference is too long.");
+            if (StaleSave.IfStale(req.UpdatedAt, e.UpdatedAt) is { } stale) return stale;
             var def = await DefinitionOf(db, e);
             Dictionary<string, string?> values;
             try { values = FormDefinitions.Apply(def, req.Values, false); }

@@ -124,7 +124,7 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit, Documen
 
     public async Task<AddResult> AddVersionAsync(StoredFile file, Stream content, Actor actor, string? note, CancellationToken ct)
     {
-        if (file.CheckedOutById is { } holder && holder != actor.Id)
+        if (file.CheckedOutById is { } holder && holder != actor.Id && !await approvals.IsMasterFileAsync(file, ct))
             return new("locked", file, $"{file.Name} is checked out by {file.CheckedOutByName}.");
         var stored = await StoreAsync(content, file.ContentType, ct);
         var next = (await db.FileVersions.Where(v => v.FileId == file.Id).MaxAsync(v => (int?)v.Number, ct) ?? 0) + 1;
@@ -145,7 +145,7 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit, Documen
     }
 
     /// <summary>
-    /// Saves an edit into the file's current version without adding a version or changing its number. Used for master files, which are edited
+    /// Saves an edit into the file's current version without adding a version or changing its number. Used for master files and Procedures files, which are edited
     /// directly. Who saved and when is kept on the version and in the audit trail. No check-out is needed, and a check-out held by someone else doesn't block it.
     /// </summary>
     public async Task<AddResult> SaveInPlaceAsync(StoredFile file, Stream content, Actor actor, bool endOfSession, CancellationToken ct)
@@ -173,7 +173,15 @@ public class FileService(TorqdDb db, IFileStore store, AuditTrail audit, Documen
         }
         await SafeDeleteAsync(oldKey);
         await audit.RecordAsync("edit", "file", file.Id.ToString(), $"Saved {file.Name} (version {file.CurrentVersion}, not changed)");
+        await approvals.NoteSavedAsync(file, actor, ct);
         return new("saved", file);
+    }
+
+    /// <summary>Starts a fresh editor session key after the last person closes, so the next open gets the latest saved content. Does not change the version number.</summary>
+    public async Task EndEditorSessionAsync(StoredFile file, CancellationToken ct)
+    {
+        file.EditorRev++;
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task<List<Guid>> DescendantFolderIdsAsync(Guid rootId)

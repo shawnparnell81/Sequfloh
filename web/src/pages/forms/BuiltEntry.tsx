@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, upload } from "../../lib/api";
+import { api, ApiError, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtDateTime } from "../../lib/dates";
@@ -22,12 +22,13 @@ export function BuiltEntry() {
   const [dirty, setDirty] = useState(false);
   const [problem, setProblem] = useState("");
   const [error, setError] = useState("");
+  const [stale, setStale] = useState(false);
   const [note, setNote] = useState("");
   const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
   const [signing, setSigning] = useState<string | null>(null);
   const seq = useRef(0);
   useTabTitle(d?.entry.recordNo);
-  const take = (x: EntryDetail & { files?: { id: string; name: string }[] }) => { setD(x); setValues(x.values); setReference(x.entry.reference ?? ""); setFiles(x.files ?? []); setDirty(false); setProblem(""); };
+  const take = (x: EntryDetail & { files?: { id: string; name: string }[] }) => { setD(x); setValues(x.values); setReference(x.entry.reference ?? ""); setFiles(x.files ?? []); setDirty(false); setProblem(""); setStale(false); };
   const load = useCallback(() => api<EntryDetail>(`/api/forms/built/entries/${id}`).then(take).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
   const draft = d?.entry.status === "Draft";
@@ -58,11 +59,20 @@ export function BuiltEntry() {
   const e = d.entry;
   const run = async (path: string, body?: unknown, method = "POST") => {
     try { const r = await api<EntryDetail>(`/api/forms/built/entries/${e.id}${path}`, { method, body }); take(r); setError(""); return true; }
-    catch (x) { setError((x as Error).message); return false; }
+    catch (x) {
+      if (x instanceof ApiError && x.status === 409 && x.message === "Someone saved this form since you opened it. Reload to see their changes.") {
+        setStale(true);
+        setError(x.message);
+        return false;
+      }
+      setError((x as Error).message);
+      return false;
+    }
   };
-  const save = async () => { if (await run("", { values, reference: reference || null }, "PUT")) setNote("Saved."); };
+  const saveBody = { values, reference: reference || null, updatedAt: d.entry.updatedAt };
+  const save = async () => { if (await run("", saveBody, "PUT")) setNote("Saved."); };
   const submit = async () => {
-    if (dirty && !(await run("", { values, reference: reference || null }, "PUT"))) return;
+    if (dirty && !(await run("", saveBody, "PUT"))) return;
     if (await run("/submit")) setNote("Submitted.");
   };
   const attach = async (key: string, file: File) => {
@@ -78,7 +88,7 @@ export function BuiltEntry() {
   return (
     <FormsFrame title="Records">
       <nav className="crumbs no-print"><Link to="/forms/records">Records</Link><span><i>/</i><a>{e.recordNo}</a></span></nav>
-      {error && <div className="error" onClick={() => setError("")}>{error}</div>}
+      {error && <div className="error">{error}{stale && <button type="button" className="btn" style={{ marginLeft: "0.75rem" }} onClick={() => { setError(""); load(); }}>Reload</button>}</div>}
       {note && <div className="note-ok no-print" onClick={() => setNote("")}>{note}</div>}
       <div className="doc-bar no-print">
         <div className="crumbs-line"><b className="mono">{e.recordNo}</b> <span className={`tag t-${statusTone(e.status)}`}>{e.status}</span>

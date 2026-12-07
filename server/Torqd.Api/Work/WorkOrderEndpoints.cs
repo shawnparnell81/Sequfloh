@@ -1066,7 +1066,7 @@ public static class WorkOrderEndpoints
             w.HoldReason, w.StartedAt, w.ClosedAt, w.ClosedByName, w.CloseNote, w.CancelledAt, w.CancelledByName, w.CancelReason,
             w.FaiResult, w.FaiDisposition, w.FaiConcessionReason, w.FaiResultNote, w.FaiResultAt, w.FaiResultByName, w.FaiDecisionNote, w.FaiDecidedAt, w.FaiDecidedByName,
             w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName,
-            parts, time, files = files.Select(FileEndpoints.FileDto),
+            parts, time, files = files.Select(f => FileEndpoints.FileDto(f)),
             project = w.ProjectId is { } pjid ? await db.Projects.AsNoTracking().Where(p => p.Id == pjid).Select(p => new { p.Id, p.Name, p.Status }).FirstOrDefaultAsync() : null,
         };
     }

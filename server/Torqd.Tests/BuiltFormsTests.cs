@@ -230,4 +230,27 @@ public class BuiltFormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Test Tech", sg.GetProperty("signedByName").GetString());
         Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync($"/api/forms/built/entries/{eid}/sign", new { blockKey = "__completed", password = "test-password-2", signature = "Test Tech" })).StatusCode);
     }
+    [Fact]
+    public async Task Saving_a_built_record_is_refused_when_someone_else_saved_since_it_was_opened()
+    {
+        var c = await app.SetupAdminAsync();
+        var id = await Released(c);
+        var start = await Json(await c.PostAsJsonAsync($"/api/forms/built/{id}/entries", new { reference = "Test Lot 1" }));
+        var eid = start.GetProperty("id").GetGuid();
+        var opened = await Json(await c.GetAsync($"/api/forms/built/entries/{eid}"));
+        var t0 = opened.GetProperty("entry").GetProperty("updatedAt").GetString();
+
+        var first = await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L1" }, reference = "A", updatedAt = t0 });
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        var stale = await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L2" }, reference = "B", updatedAt = t0 });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("Someone saved this form since you opened it. Reload to see their changes.", (await Json(stale)).GetProperty("error").GetString());
+
+        var still = await Json(await c.GetAsync($"/api/forms/built/entries/{eid}"));
+        Assert.Equal("L1", still.GetProperty("values").GetProperty("lot").GetString());
+        Assert.Equal("A", still.GetProperty("entry").GetProperty("reference").GetString());
+        var t1 = still.GetProperty("entry").GetProperty("updatedAt").GetString();
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/built/entries/{eid}", new { values = new Dictionary<string, string?> { ["lot"] = "L3" }, reference = "C", updatedAt = t1 })).StatusCode);
+    }
 }

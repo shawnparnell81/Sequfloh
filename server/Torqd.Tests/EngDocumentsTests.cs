@@ -187,9 +187,11 @@ public class EngDocumentsTests(TestApp app) : IAsyncLifetime
         var ed = await Json(await c.GetAsync($"/api/files/{master}/editor"));
         Assert.True(ed.GetProperty("savesInPlace").GetBoolean());
         Assert.Equal("edit", ed.GetProperty("config").GetProperty("editorConfig").GetProperty("mode").GetString());
-        Assert.EndsWith("-1-0", ed.GetProperty("config").GetProperty("document").GetProperty("key").GetString());
+        Assert.EndsWith("-0", ed.GetProperty("config").GetProperty("document").GetProperty("key").GetString());
         var plain = await Json(await c.GetAsync($"/api/files/{other}/editor"));
         Assert.False(plain.GetProperty("savesInPlace").GetBoolean());
+        Assert.True((await Json(await c.GetAsync($"/api/files/{master}"))).GetProperty("file").GetProperty("isMasterFile").GetBoolean());
+        Assert.False((await Json(await c.GetAsync($"/api/files/{other}"))).GetProperty("file").GetProperty("isMasterFile").GetBoolean());
 
         using (var scope = configured.Services.CreateScope())
         {
@@ -212,6 +214,87 @@ public class EngDocumentsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(1, detail.GetProperty("versions").GetArrayLength());
         Assert.Equal("master-edit-2 longer", await (await c.GetAsync($"/api/files/{master}/download")).Content.ReadAsStringAsync());
         var next = await Json(await c.GetAsync($"/api/files/{master}/editor"));
-        Assert.EndsWith("-1-1", next.GetProperty("config").GetProperty("document").GetProperty("key").GetString());
+        Assert.EndsWith("-1", next.GetProperty("config").GetProperty("document").GetProperty("key").GetString());
+    }
+
+    [Fact]
+    public async Task A_procedures_file_is_edited_in_place_with_no_check_out_and_saving_never_changes_its_version()
+    {
+        const string secret = "test-secret-not-real-0123456789";
+        using var configured = app.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("DocumentServer:Url", "https://docs.example.test");
+            b.UseSetting("DocumentServer:JwtSecret", secret);
+            b.UseSetting("DocumentServer:AppUrl", "https://app.example.test");
+        });
+        var c = configured.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Torqd", "1");
+        await c.PostAsJsonAsync("/api/setup", new { displayName = "Test Admin", email = "test.admin@example.test", password = "test-password-1", roleName = "Test Admin Role" });
+        var (_, procedures, _) = await Tree(c);
+        var proc = await Upload(c, procedures, "PRO-GEN-001 - Control of Documents - Rev B.docx", "proc-v1");
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"/api/files/{proc}/checkout", null)).StatusCode);
+        var ed = await Json(await c.GetAsync($"/api/files/{proc}/editor"));
+        Assert.True(ed.GetProperty("savesInPlace").GetBoolean());
+        Assert.Equal("edit", ed.GetProperty("config").GetProperty("editorConfig").GetProperty("mode").GetString());
+        Assert.EndsWith("-0", ed.GetProperty("config").GetProperty("document").GetProperty("key").GetString());
+        Assert.False((await Json(await c.GetAsync($"/api/files/{proc}"))).GetProperty("file").GetProperty("isMasterFile").GetBoolean());
+
+        using (var scope = configured.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<FileService>();
+            var db = scope.ServiceProvider.GetRequiredService<TorqdDb>();
+            var file = await db.Files.FirstAsync(f => f.Id == proc);
+            var who = new Actor(null, "Test Editor");
+            Assert.Equal("saved", (await svc.SaveInPlaceAsync(file, new MemoryStream(Text("proc-edit")), who, endOfSession: true, default)).Outcome);
+            Assert.Equal(1, file.EditorRev);
+            Assert.Equal(1, file.CurrentVersion);
+            Assert.Equal(1, await db.FileVersions.CountAsync(v => v.FileId == proc));
+        }
+
+        var detail = await Json(await c.GetAsync($"/api/files/{proc}"));
+        Assert.Equal(1, detail.GetProperty("file").GetProperty("version").GetInt32());
+        Assert.Equal("proc-edit", await (await c.GetAsync($"/api/files/{proc}/download")).Content.ReadAsStringAsync());
+        Assert.EndsWith("-1", (await Json(await c.GetAsync($"/api/files/{proc}/editor"))).GetProperty("config").GetProperty("document").GetProperty("key").GetString());
+    }
+
+    [Fact]
+    public async Task Other_editor_files_keep_versioning_and_share_one_session_until_the_last_person_closes()
+    {
+        const string secret = "test-secret-not-real-0123456789";
+        using var configured = app.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("DocumentServer:Url", "https://docs.example.test");
+            b.UseSetting("DocumentServer:JwtSecret", secret);
+            b.UseSetting("DocumentServer:AppUrl", "https://app.example.test");
+        });
+        var c = configured.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Torqd", "1");
+        await c.PostAsJsonAsync("/api/setup", new { displayName = "Test Admin", email = "test.admin@example.test", password = "test-password-1", roleName = "Test Admin Role" });
+        var (_, _, manual) = await Tree(c);
+        var id = await Upload(c, manual, "Some Notes.docx", "notes-v1");
+        var ed = await Json(await c.GetAsync($"/api/files/{id}/editor"));
+        Assert.False(ed.GetProperty("savesInPlace").GetBoolean());
+        var key0 = ed.GetProperty("config").GetProperty("document").GetProperty("key").GetString()!;
+        Assert.EndsWith("-0", key0);
+
+        using (var scope = configured.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<FileService>();
+            var db = scope.ServiceProvider.GetRequiredService<TorqdDb>();
+            var file = await db.Files.FirstAsync(f => f.Id == id);
+            var who = new Actor(null, "Test Editor");
+            Assert.Equal("versioned", (await svc.AddVersionAsync(file, new MemoryStream(Text("notes-v2")), who, "Saved from the editor", default)).Outcome);
+            Assert.Equal(2, file.CurrentVersion);
+            Assert.Equal(0, file.EditorRev);
+            var mid = await Json(await c.GetAsync($"/api/files/{id}/editor"));
+            Assert.Equal(key0, mid.GetProperty("config").GetProperty("document").GetProperty("key").GetString());
+            await svc.EndEditorSessionAsync(file, default);
+            Assert.Equal(1, file.EditorRev);
+        }
+
+        var after = await Json(await c.GetAsync($"/api/files/{id}"));
+        Assert.Equal(2, after.GetProperty("file").GetProperty("version").GetInt32());
+        Assert.Equal(2, after.GetProperty("versions").GetArrayLength());
+        Assert.EndsWith("-1", (await Json(await c.GetAsync($"/api/files/{id}/editor"))).GetProperty("config").GetProperty("document").GetProperty("key").GetString());
     }
 }

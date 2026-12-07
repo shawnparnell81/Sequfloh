@@ -39,8 +39,9 @@ export function FileRecord() {
   if (!d) return <section className="content">{error ? <div className="error">{error}</div> : null}</section>;
   const f = d.file;
   const b = typeBadge(f.extension);
-  const mine = f.checkedOutById === meId;
-  const lockedByOther = !!f.checkedOutById && !mine;
+  const master = !!f.isMasterFile;
+  const mine = !master && f.checkedOutById === meId;
+  const lockedByOther = !master && !!f.checkedOutById && !mine;
   const view = shown ?? f.version;
   const back = () => navigate(f.folderId ? `/files/folder/${f.folderId}` : "/files");
 
@@ -123,14 +124,14 @@ export function FileRecord() {
               </button>
             )}
             <EditApproval area="policies-procedures" fileId={f.id} name={f.name} />
-            {can("files.upload") && !f.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/checkout`, { method: "POST" }))}>Check out</button>}
+            {can("files.upload") && !master && !f.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/checkout`, { method: "POST" }))}>Check out</button>}
             {mine && <button className="btn" onClick={() => setCheckin({ file: null, note: "" })}>Check in</button>}
             {(mine || (lockedByOther && can("files.release"))) && (
               <button className="btn ghost" onClick={() => act(() => api(`/api/files/${f.id}/undo-checkout`, { method: "POST" }))}>{mine ? "Undo check-out" : "Release check-out"}</button>
             )}
             {can("files.upload") && !lockedByOther && !mine && <button className="btn" onClick={() => versionInput.current?.click()}>Upload new version</button>}
             {can("files.share") && !f.archivedAt && <button className="btn ghost" onClick={() => setSharing(true)}>Share</button>}
-            {can("files.archive") && !f.archivedAt && <button className="btn ghost" disabled={!!f.checkedOutById} title={f.checkedOutById ? "Check it in first." : undefined} onClick={() => act(() => api(`/api/files/${f.id}/archive`, { method: "POST" }))}>Archive</button>}
+            {can("files.archive") && !f.archivedAt && <button className="btn ghost" disabled={!master && !!f.checkedOutById} title={!master && f.checkedOutById ? "Check it in first." : undefined} onClick={() => act(() => api(`/api/files/${f.id}/archive`, { method: "POST" }))}>Archive</button>}
             {can("files.archive") && f.archivedAt && <button className="btn" onClick={() => act(() => api(`/api/files/${f.id}/restore`, { method: "POST" }))}>Restore</button>}
             {sharing && <ShareDialog kind="file" targetId={f.id} name={f.name} onClose={() => setSharing(false)} />}
             <input ref={versionInput} type="file" hidden onChange={(e) => { newVersion(e.target.files?.[0]); e.target.value = ""; }} />

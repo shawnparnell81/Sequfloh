@@ -26,3 +26,14 @@ public static class Validate
 
     public static IResult Problem(string message, int status = 400) => Results.Json(new { error = message }, statusCode: status);
 }
+
+/// <summary>Compares the last-updated time the person had when they opened the form with the one on the record, so a later save by someone else is refused.</summary>
+public static class StaleSave
+{
+    public const string Message = "Someone saved this form since you opened it. Reload to see their changes.";
+
+    public static IResult? IfStale(DateTime? sent, DateTime current) =>
+        sent is { } t && t.ToUniversalTime().Ticks / TimeSpan.TicksPerMillisecond != current.ToUniversalTime().Ticks / TimeSpan.TicksPerMillisecond
+            ? Validate.Problem(Message, 409)
+            : null;
+}

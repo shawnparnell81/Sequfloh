@@ -36,9 +36,10 @@ public static class OnlyOfficeEndpoints
             var ext = FileNames.Extension(f.Name);
             if (!Editable(ext)) return Validate.Problem("This type of file doesn't open in the editor.", 415);
             var me = (await current.GetAsync())!;
-            // Master files are edited directly: a check-out never gets in the way, and saving never changes the version.
-            var master = await docs.IsMasterFileAsync(f);
-            var free = master || f.CheckedOutById is null || f.CheckedOutById == me.Id;
+            // Master files and Procedures files are edited directly: a check-out never gets in the way, and saving never changes the version.
+            // Other files keep versioning, but share one editor session until the last person closes (the key does not include the version number).
+            var inPlace = await docs.SavesInPlaceAsync(f);
+            var free = inPlace || f.CheckedOutById is null || f.CheckedOutById == me.Id;
             bool canEdit;
             // A filled form can only change while it's a Draft.
             var filledStatus = await db.FilledForms.Where(x => x.FileId == f.Id).Select(x => x.Status).FirstOrDefaultAsync();
@@ -81,7 +82,7 @@ public static class OnlyOfficeEndpoints
                 ["document"] = new Dictionary<string, object>
                 {
                     ["fileType"] = ext,
-                    ["key"] = master ? $"{id:N}-{f.CurrentVersion}-{f.EditorRev}" : $"{id:N}-{f.CurrentVersion}",
+                    ["key"] = $"{id:N}-{f.EditorRev}",
                     ["title"] = f.Name,
                     ["url"] = $"{appUrl}/api/onlyoffice/content/{id}?t={contentToken}",
                     ["permissions"] = new { edit = canEdit, download = true, print = true },
@@ -95,7 +96,7 @@ public static class OnlyOfficeEndpoints
                 },
             };
             config["token"] = Jwt.Sign(config, o.JwtSecret);
-            return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config, savesInPlace = master });
+            return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config, savesInPlace = inPlace });
         }).RequireAny(Permissions.FilesView, Permissions.WoView, Permissions.FormsView, Permissions.EngView);
 
         // The document server fetches the file here. No cookie: the signed token is the permission.
@@ -149,13 +150,14 @@ public static class OnlyOfficeEndpoints
             using var client = http.CreateClient("onlyoffice");
             await using var stream = await client.GetStreamAsync(url, ct);
             var who = new Actor(user?.Id, user?.DisplayName);
-            if (await docs.IsMasterFileAsync(f, ct))
+            if (await docs.SavesInPlaceAsync(f, ct))
             {
-                // A master file is saved in place. A save while the editor stays open (6) keeps the same editor key; the final save (2) starts a fresh one.
+                // Saved in place. A save while the editor stays open (6) keeps the same editor key; the final save (2) starts a fresh one.
                 var saved = await files.SaveInPlaceAsync(f, stream, who, endOfSession: status == 2, ct);
                 return Results.Json(new { error = saved.Outcome == "saved" ? 0 : 1 });
             }
             var r = await files.AddVersionAsync(f, stream, who, "Saved from the editor", ct);
+            if (r.Outcome == "versioned" && status == 2) await files.EndEditorSessionAsync(f, ct);
             return Results.Json(new { error = r.Outcome == "versioned" ? 0 : 1 });
         });
     }

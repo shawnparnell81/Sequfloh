@@ -173,4 +173,20 @@ public class FormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Same Name.csv", back.GetProperty("fileName").GetString());
         Assert.Equal("A\n", await c.GetStringAsync($"/api/forms/{back.GetProperty("id").GetGuid()}/content"));
     }
+    [Fact]
+    public async Task Saving_a_filled_form_reference_is_refused_when_someone_else_saved_since_it_was_opened()
+    {
+        var c = await app.SetupAdminAsync();
+        var t = await Blank(c, "Test Stale Ref", "general", "Test Stale Ref.csv");
+        var fill = await Json(await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { workOrderId = (Guid?)null, reference = "First" }));
+        var id = fill.GetProperty("id").GetGuid();
+        var opened = await Json(await c.GetAsync($"/api/forms/filled/{id}"));
+        var t0 = opened.GetProperty("filled").GetProperty("updatedAt").GetString();
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/forms/filled/{id}", new { reference = "Second", updatedAt = t0 })).StatusCode);
+        var stale = await c.PutAsJsonAsync($"/api/forms/filled/{id}", new { reference = "Third", updatedAt = t0 });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("Someone saved this form since you opened it. Reload to see their changes.", (await Json(stale)).GetProperty("error").GetString());
+        Assert.Equal("Second", (await Json(await c.GetAsync($"/api/forms/filled/{id}"))).GetProperty("filled").GetProperty("reference").GetString());
+    }
 }

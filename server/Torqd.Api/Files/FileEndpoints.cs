@@ -4,6 +4,7 @@ using Microsoft.Net.Http.Headers;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
+using Torqd.Api.Engineering;
 using Torqd.Api.Services;
 
 namespace Torqd.Api.Files;
@@ -39,7 +40,7 @@ public static class FileEndpoints
                 folder = folder is null ? null : new { folder.Id, folder.Name, folder.ParentId },
                 breadcrumb = trail.Select(f => new { f.Id, f.Name }),
                 folders,
-                files = list.Select(FileDto),
+                files = list.Select(f => FileDto(f)),
                 archivedHere,
             });
         }).RequireAny(Permissions.FilesView);
@@ -208,22 +209,22 @@ public static class FileEndpoints
         }).RequireAny(Permissions.FilesView);
 
         // ---------- One file ----------
-        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db, FileService files) =>
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db, FileService files, DocumentApproval docs) =>
         {
             var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Scope == FileScope.Files && x.Id == id);
             if (f is null) return Results.NotFound();
             var versions = await db.FileVersions.AsNoTracking().Where(v => v.FileId == id).OrderByDescending(v => v.Number)
                 .Select(v => new { v.Number, v.Size, v.UploadedAt, v.UploadedByName, v.Note, v.Sha256 }).ToListAsync();
             var trail = await files.BreadcrumbAsync(f.FolderId);
-            return Results.Ok(new { file = FileDto(f), versions, breadcrumb = trail.Select(t => new { t.Id, t.Name }) });
+            return Results.Ok(new { file = FileDto(f, await docs.IsMasterFileAsync(f)), versions, breadcrumb = trail.Select(t => new { t.Id, t.Name }) });
         }).RequireAny(Permissions.FilesView, Permissions.EngView);
 
-        g.MapPut("/{id:guid}", async (Guid id, FileUpdate req, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit) =>
+        g.MapPut("/{id:guid}", async (Guid id, FileUpdate req, TorqdDb db, FileService files, CurrentUser current, AuditTrail audit, DocumentApproval docs) =>
         {
             var f = await db.Files.FirstOrDefaultAsync(x => x.Scope == FileScope.Files && x.Id == id);
             if (f is null) return Results.NotFound();
             var me = await current.GetAsync();
-            if (f.CheckedOutById is { } h && h != me!.Id) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}.", 409);
+            if (f.CheckedOutById is { } h && h != me!.Id && !await docs.IsMasterFileAsync(f)) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}.", 409);
             if (req.FolderId is { } p && !await db.Folders.AnyAsync(x => x.Id == p)) return Results.NotFound();
             var err = FileNames.Problem(req.Name) ?? await files.NameClashAsync(req.FolderId, req.Name, exceptFile: id);
             if (err is not null) return Validate.Problem(err, err.Contains("already") ? 409 : 400);
@@ -240,23 +241,23 @@ public static class FileEndpoints
             return Results.Ok(new { id });
         }).RequireAny(Permissions.FilesEdit);
 
-        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, FileService files, CurrentUser current, CancellationToken ct) =>
+        g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, FileService files, CurrentUser current, DocumentApproval docs, CancellationToken ct) =>
         {
             var f = await db.Files.FirstOrDefaultAsync(x => x.Scope == FileScope.Files && x.Id == id, ct);
             if (f is null) return Results.NotFound();
             var me = await current.GetAsync();
-            if (f.CheckedOutById is { } h && h != me!.Id) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}.", 409);
+            if (f.CheckedOutById is { } h && h != me!.Id && !await docs.IsMasterFileAsync(f, ct)) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}.", 409);
             await files.DeleteFileAsync(f, ct);
             return Results.NoContent();
         }).RequireAny(Permissions.FilesDelete);
 
         // ---------- Archive and restore: kept with every version, hidden from the Explorer, search and folder exports ----------
-        g.MapPost("/{id:guid}/archive", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        g.MapPost("/{id:guid}/archive", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit, DocumentApproval docs) =>
         {
             var f = await db.Files.FirstOrDefaultAsync(x => x.Scope == FileScope.Files && x.Id == id);
             if (f is null) return Results.NotFound();
             if (f.ArchivedAt is not null) return Validate.Problem("This file is already archived.", 409);
-            if (f.CheckedOutById is not null) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}. Check it in first.", 409);
+            if (f.CheckedOutById is not null && !await docs.IsMasterFileAsync(f)) return Validate.Problem($"{f.Name} is checked out by {f.CheckedOutByName}. Check it in first.", 409);
             var me = await current.GetAsync();
             f.ArchivedAt = DateTime.UtcNow; f.ArchivedByName = me?.DisplayName;
             // Share links stop working while a file is archived.
@@ -412,10 +413,10 @@ public static class FileEndpoints
 
     private static Guid? ParseGuid(string? s) => Guid.TryParse(s, out var g) ? g : null;
 
-    public static object FileDto(StoredFile f) => new
+    public static object FileDto(StoredFile f, bool isMasterFile = false) => new
     {
         f.Id, f.FolderId, f.Name, f.ContentType, f.Size, version = f.CurrentVersion, f.CheckedOutById, f.CheckedOutByName, f.CheckedOutAt,
         f.CreatedAt, f.CreatedByName, f.UpdatedAt, f.UpdatedByName, extension = FileNames.Extension(f.Name), inline = FileNames.Inline(f.Name),
-        f.ArchivedAt, f.ArchivedByName,
+        f.ArchivedAt, f.ArchivedByName, isMasterFile,
     };
 }
