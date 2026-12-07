@@ -9,6 +9,7 @@ import { Hero } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { CrewSessions } from "../../components/CrewSessions";
 import { fmtDate } from "../admin/AdminFrame";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type Form = { name: string; reference: string; customer: string; description: string; notes: string };
 const blank: Form = { name: "", reference: "", customer: "", description: "", notes: "" };
@@ -198,6 +199,7 @@ export function ProjectRecord() {
 
       {adding && <AddOrders projectId={p.id} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
       {cancelling && <CancelDialog what="project" onClose={() => setCancelling(false)} onConfirm={(reason) => act(async () => { await api(`/api/projects/${p.id}/cancel`, { method: "POST", body: { reason } }); setCancelling(false); })} />}
+      <ChangeHistory type="project" id={p.id} />
     </section>
   );
 }

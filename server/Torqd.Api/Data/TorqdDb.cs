@@ -194,6 +194,10 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.EntityType).HasMaxLength(40);
             e.Property(x => x.EntityId).HasMaxLength(80);
             e.Property(x => x.Summary).HasMaxLength(600);
+            e.Property(x => x.ParentType).HasMaxLength(40);
+            e.Property(x => x.ParentId).HasMaxLength(80);
+            e.HasIndex(x => new { x.EntityType, x.EntityId });
+            e.HasIndex(x => new { x.ParentType, x.ParentId });
         });
         b.Entity<Folder>(e =>
         {

@@ -132,21 +132,21 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Audit_trail_is_off_by_default_and_records_changes_only_after_an_admin_turns_it_on()
+    public async Task Change_history_is_always_on_and_cannot_be_switched_off()
     {
         var admin = await app.SetupAdminAsync();
-        Assert.False((await Json(await admin.GetAsync("/api/admin/audit/settings"))).GetProperty("enabled").GetBoolean());
-        await CreateRole(admin, "Test Before Audit");
-        await admin.GetAsync("/api/users"); // reads are never recorded
-        Assert.Equal(0, (await Json(await admin.GetAsync("/api/admin/audit"))).GetArrayLength());
+        Assert.True((await Json(await admin.GetAsync("/api/admin/audit/settings"))).GetProperty("enabled").GetBoolean());
+        // The old switch is gone.
+        Assert.False((await admin.PutAsJsonAsync("/api/admin/audit/settings", new { enabled = false })).IsSuccessStatusCode);
+        Assert.True((await Json(await admin.GetAsync("/api/admin/audit/settings"))).GetProperty("enabled").GetBoolean());
 
-        await admin.PutAsJsonAsync("/api/admin/audit/settings", new { enabled = true });
-        await CreateRole(admin, "Test After Audit");
-        await admin.GetAsync("/api/roles");
+        await CreateRole(admin, "Test Recorded Role");
+        await admin.GetAsync("/api/roles"); // reads are never recorded
         var entries = await Json(await admin.GetAsync("/api/admin/audit"));
-        Assert.Equal(2, entries.GetArrayLength());
-        Assert.Equal("create", entries[0].GetProperty("action").GetString());
-        Assert.Contains("Test After Audit", entries[0].GetProperty("summary").GetString());
+        var mine = entries.EnumerateArray().Where(e => e.GetProperty("summary").GetString()!.Contains("Test Recorded Role")).ToList();
+        Assert.Single(mine);
+        Assert.Equal("create", mine[0].GetProperty("action").GetString());
+        Assert.Equal("Test Admin", mine[0].GetProperty("userName").GetString());
     }
 
     [Fact]

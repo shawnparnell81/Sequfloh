@@ -9,6 +9,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { editable, fmtSize, kindName, typeBadge } from "../../lib/files";
 import { Preview } from "./Preview";
 import { EditApproval } from "../../components/EditApproval";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type Detail = { file: FileRec; versions: VersionRec[]; breadcrumb: Crumb[] };
 
@@ -175,6 +176,7 @@ export function FileRecord() {
           </form>
         </div>
       )}
+      <ChangeHistory type="file" id={id} />
     </section>
   );
 }

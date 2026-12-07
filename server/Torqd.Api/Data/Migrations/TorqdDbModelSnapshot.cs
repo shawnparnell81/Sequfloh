@@ -72,6 +72,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<DateTime>("At")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("Changes")
+                        .HasColumnType("text");
+
                     b.Property<string>("EntityId")
                         .IsRequired()
                         .HasMaxLength(80)
@@ -79,6 +82,14 @@ namespace Torqd.Api.Data.Migrations
 
                     b.Property<string>("EntityType")
                         .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("ParentId")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("ParentType")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
@@ -96,6 +107,10 @@ namespace Torqd.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("At");
+
+                    b.HasIndex("EntityType", "EntityId");
+
+                    b.HasIndex("ParentType", "ParentId");
 
                     b.ToTable("audit_entries", (string)null);
                 });

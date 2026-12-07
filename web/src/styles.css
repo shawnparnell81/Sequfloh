@@ -1140,3 +1140,14 @@ label.pick-row.person { cursor: pointer; }
 .df-subfolders button { border: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; color: var(--ink); padding: 0; text-align: left; }
 .df-subfolders button:hover { text-decoration: underline; }
 @media (max-width: 900px) { .df-layout { grid-template-columns: 1fr; } .df-tree { position: static; max-height: 260px; } }
+
+/* Change history */
+.chg-history { margin: 18px 20px 28px; }
+.chg-history .section-label { margin-bottom: 8px; }
+.chg-list { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-3); }
+.chg-list b { color: var(--ink); font-weight: 600; }
+.chg-old { color: var(--bad); text-decoration: line-through; text-decoration-color: rgba(0,0,0,.25); }
+.chg-new { color: var(--ok); font-weight: 600; }
+.chg-arrow { color: var(--ink-3); }
+.audit-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; align-items: center; }
+.audit-filters input, .audit-filters select { max-width: 260px; }

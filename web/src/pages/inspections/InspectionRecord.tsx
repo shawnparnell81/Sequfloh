@@ -8,6 +8,7 @@ import type { WoType } from "../../lib/wo";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type Attached = { id: string; name: string; size: number; createdAt: string; createdByName: string | null };
 
@@ -109,6 +110,7 @@ export function InspectionRecord() {
           <p className="muted">Only this request is removed. A work order made from it stays.</p>
         </Modal>
       )}
+      <ChangeHistory type="inspection" id={r.id} />
     </section>
   );
 }

@@ -10,6 +10,7 @@ import { Modal } from "../../components/Modal";
 import { CancelDialog } from "../projects/ProjectRecord";
 import { ChargebackDoc } from "./ChargebackDoc";
 import { fmtDate } from "../admin/AdminFrame";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type LinkRow = { workOrderId: string; excluded: boolean; number: string; title: string };
 type Filters = { types: { id: string; name: string }[]; lines: { id: string; name: string }[]; projects: { id: string; name: string; status: string }[] };
@@ -131,6 +132,7 @@ export function ChargebackRecord() {
       {sectionsOpen && r && <SectionsDialog current={r.sections} canSave={can("chargebacks.edit") && active} onClose={() => setSectionsOpen(false)}
         onSave={(sections) => act(async () => { await api(`/api/chargebacks/${id}`, { method: "PUT", body: { ...toBody(fromReport(r), false), sections } }); setSectionsOpen(false); })} />}
       {cancelling && <CancelDialog what="report" onClose={() => setCancelling(false)} onConfirm={(reason) => act(async () => { await api(`/api/chargebacks/${id}/cancel`, { method: "POST", body: { reason } }); setCancelling(false); })} />}
+      <ChangeHistory type="chargeback" id={id} />
     </section>
   );
 }

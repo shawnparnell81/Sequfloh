@@ -115,7 +115,7 @@ public static class OnlyOfficeEndpoints
 
         // The document server sends saves here. Saved documents become a new version under the same name.
         app.MapPost("/api/onlyoffice/callback/{id:guid}", async (Guid id, string? t, HttpRequest request, TorqdDb db, FileService files,
-            IOptions<DocumentServerOptions> opt, IHttpClientFactory http, DocumentApproval docs, CancellationToken ct) =>
+            IOptions<DocumentServerOptions> opt, IHttpClientFactory http, DocumentApproval docs, AuditTrail audit, CancellationToken ct) =>
         {
             var o = opt.Value;
             if (!o.Configured) return Results.StatusCode(503);
@@ -150,6 +150,7 @@ public static class OnlyOfficeEndpoints
             using var client = http.CreateClient("onlyoffice");
             await using var stream = await client.GetStreamAsync(url, ct);
             var who = new Actor(user?.Id, user?.DisplayName);
+            audit.ActAs(user?.Id, user is null ? null : AuditScope.NameFor(user.Email, user.DisplayName)); // the editor calls without a cookie; the history names the person it says saved
             if (await docs.SavesInPlaceAsync(f, ct))
             {
                 // Saved in place. A save while the editor stays open (6) keeps the same editor key; the final save (2) starts a fresh one.

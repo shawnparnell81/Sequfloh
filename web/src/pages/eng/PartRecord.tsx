@@ -9,6 +9,7 @@ import { RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { PickDrawing } from "./LinkDialogs";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customerIds: string[]; brandIds: string[]; upc: string; notes: string; numbers: Record<string, string> };
 
@@ -150,6 +151,7 @@ export function PartRecord() {
       </article>
       {picking && <PickDrawing partNumber={p.partNumber} onClose={() => setPicking(false)}
         onPick={async (d) => { await act(() => api(`/api/eng/parts/${p.id}/link`, { method: "PUT", body: { drawingId: d.id } })); setPicking(false); }} />}
+      <ChangeHistory type="part" id={p.id} />
     </EngFrame>
   );
 }

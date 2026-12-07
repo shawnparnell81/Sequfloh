@@ -11,6 +11,16 @@ public class CurrentUser(IHttpContextAccessor http, TorqdDb db)
     private Domain.User? _user;
     private HashSet<string> _permissions = new();
 
+    /// <summary>The signed-in user if this request has already loaded them; never queries. Used when the change history is written during a save.</summary>
+    public Domain.User? LoadedUser => _loaded ? _user : null;
+
+    /// <summary>The name in the sign-in cookie, for requests where the user hasn't been loaded.</summary>
+    public (Guid? Id, string? Name) CookieIdentity()
+    {
+        var u = http.HttpContext?.User;
+        return Guid.TryParse(u?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? (id, u!.FindFirstValue(ClaimTypes.Name)) : (null, null);
+    }
+
     public async Task<Domain.User?> GetAsync()
     {
         await LoadAsync();

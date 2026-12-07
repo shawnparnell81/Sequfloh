@@ -29,6 +29,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   const text = await res.text();
   const data = text ? JSON.parse(text) : undefined;
   if (!res.ok) throw new ApiError(res.status, data?.error ?? `Request failed (${res.status}).`);
+  if (init.method && init.method !== "GET") window.dispatchEvent(new Event("torqd-saved")); // lets a record's Change history reload
   return data as T;
 }
 
@@ -37,7 +38,8 @@ export type RoleRef = { id: string; name: string };
 export type UserRec = { id: string; displayName: string; email: string; isActive: boolean; mustChangePassword: boolean; passwordChangeExempt?: boolean; createdAt: string; updatedAt: string; roles: RoleRef[] };
 export type RoleRec = { id: string; name: string; description: string | null; permissions: string[]; timeManagedRoleIds: string[]; userCount: number; createdAt: string; updatedAt: string };
 export type PermissionDef = { key: string; group: string; label: string; description: string };
-export type AuditRec = { id: number; at: string; userName: string | null; action: string; entityType: string; entityId: string; summary: string };
+export type AuditChange = { f: string; o?: string | null; n?: string | null };
+export type AuditRec = { id: number; at: string; userName: string | null; action: string; entityType: string; entityId: string; summary: string; parentType?: string | null; parentId?: string | null; changes: AuditChange[] };
 export type SearchHit = { kind: string; title: string; detail: string; path: string; exact: boolean };
 export type AppConfig = { appName: string; documentServer: { configured: boolean }; assistant: { enabled: boolean; dailyLimit: number } };
 

@@ -11,6 +11,7 @@ import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { FormsFrame } from "./FormsFrame";
 import { FillDialog } from "./Shared";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for TORQ'D and click again.";
 
@@ -106,6 +107,7 @@ export function FormRecord() {
       {filling && <FillDialog title={`Fill ${t.title}`} note="The copy keeps the blank's exact file name and opens full screen. The blank isn't touched." onClose={() => setFilling(false)}
         onGo={async (body) => { const r = await api<{ id: string }>(`/api/forms/${t.id}/fill`, { method: "POST", body }); setFilling(false); full(`/view/filled/${r.id}`, `filled-${r.id}`); navigate(`/forms/filled/${r.id}`); }} />}
       {versioning && <NewVersion id={t.id} ext={t.extension} name={t.fileName} onClose={() => setVersioning(false)} onSaved={async () => { setVersioning(false); await load(); }} />}
+      <ChangeHistory type="form" id={t.id} />
     </FormsFrame>
   );
 }

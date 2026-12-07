@@ -65,6 +65,11 @@ public class AuditEntry
     public string EntityType { get; set; } = "";
     public string EntityId { get; set; } = "";
     public string Summary { get; set; } = "";
+    /// <summary>Field by field what changed, as JSON: [{"f":"Status","o":"Open","n":"Closed"}]. Null when there is nothing to list.</summary>
+    public string? Changes { get; set; }
+    /// <summary>Set when the record belongs to another record (a work order's crew or parts), so the parent's page shows it too.</summary>
+    public string? ParentType { get; set; }
+    public string? ParentId { get; set; }
 }
 
 public class Folder

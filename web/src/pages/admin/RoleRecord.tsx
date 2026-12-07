@@ -6,6 +6,7 @@ import { useTabTitle } from "../../lib/tabsContext";
 import { RecordBar } from "../../components/RecordBar";
 import { AdminFrame, fmtDate } from "./AdminFrame";
 import { CopyRoleDialog } from "./CopyRoleDialog";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type Form = { name: string; description: string; permissions: string[]; timeManagedRoleIds: string[] };
 
@@ -171,6 +172,7 @@ export function RoleRecord() {
         </div>
       </div>
       {copying && role && <CopyRoleDialog source={role} onClose={() => setCopying(false)} onCopied={(id) => navigate(`/admin/roles/${id}`)} />}
+      <ChangeHistory type="role" id={id} />
     </AdminFrame>
   );
 }

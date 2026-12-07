@@ -12,6 +12,7 @@ import { ReportDoc } from "./ReportDoc";
 import { ReportSchedulePanel } from "./ReportSchedule";
 import { ShareDialog } from "../../components/ShareDialog";
 import { fmtDate } from "../admin/AdminFrame";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type PeriodKind = "keep" | "day" | "week" | "month" | "custom";
 type F = {
@@ -120,6 +121,7 @@ export function ReportRecord() {
       {sharing && r && <ShareDialog kind="report" targetId={r.id} name={`${r.kindLabel} ${r.seq}`} onClose={() => setSharing(false)} />}
       {editing && <div className="form-actions no-print"><button className="btn primary" disabled={saving || !f} onClick={save}>{saving ? "Saving…" : isNew ? "Make report" : "Save"}</button><button className="btn ghost" onClick={() => (isNew ? navigate(-1) : setEditing(false))}>Cancel</button></div>}
       {cancelling && <CancelDialog what="report" onClose={() => setCancelling(false)} onConfirm={(reason) => act(async () => { await api(`/api/reports/${id}/cancel`, { method: "POST", body: { reason } }); setCancelling(false); })} />}
+      <ChangeHistory type="report" id={id} />
     </section>
   );
 }

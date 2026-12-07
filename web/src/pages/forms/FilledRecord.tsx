@@ -11,6 +11,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { FormsFrame } from "./FormsFrame";
 import { FillDialog } from "./Shared";
 import { SaveCompleted } from "./SaveCompleted";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for TORQ'D and click again.";
 
@@ -92,6 +93,7 @@ export function FilledRecord() {
 
       {copying && <FillDialog title="Copy to reuse" note={`Starts a new copy with everything filled in on this copy, under the same file name. This copy isn't changed.`} onClose={() => setCopying(false)}
         onGo={async (body) => { const r = await api<{ id: string }>(`/api/forms/filled/${f.id}/copy`, { method: "POST", body }); setCopying(false); navigate(`/forms/filled/${r.id}`); }} />}
+      <ChangeHistory type="filled-form" id={f.id} />
     </FormsFrame>
   );
 }

@@ -53,26 +53,36 @@ public static class SystemEndpoints
                 : Validate.Problem("Ask is off until an Admin adds an assistant key.", 503))
             .RequireAny();
 
-        // ---------- Audit trail (Admin only, off by default) ----------
-        app.MapGet("/api/admin/audit/settings", async (AuditTrail audit) => new { enabled = await audit.IsEnabledAsync() })
+        // ---------- Change history (always on; nobody can switch it off, edit it or delete it) ----------
+        app.MapGet("/api/admin/audit/settings", () => new { enabled = true, alwaysOn = true })
             .RequireAny(Permissions.AuditManage);
 
-        app.MapPut("/api/admin/audit/settings", async (AuditSettingsRequest req, TorqdDb db, AuditTrail audit) =>
+        // The whole history, newest first. Filters: record type, text in the summary or person, and a date range.
+        app.MapGet("/api/admin/audit", async (TorqdDb db, int? take, string? type, string? q, DateTime? from, DateTime? to) =>
         {
-            var was = await audit.IsEnabledAsync();
-            if (was && !req.Enabled) await audit.RecordAsync("setting", "audit", "audit.enabled", "Turned the audit trail off");
-            var s = await db.Settings.FirstOrDefaultAsync(x => x.Key == AuditTrail.SettingKey);
-            if (s is null) db.Settings.Add(new AppSetting { Key = AuditTrail.SettingKey, Value = req.Enabled ? "true" : "false" });
-            else s.Value = req.Enabled ? "true" : "false";
-            await db.SaveChangesAsync();
-            if (!was && req.Enabled) await audit.RecordAsync("setting", "audit", "audit.enabled", "Turned the audit trail on");
-            return Results.Ok(new { enabled = req.Enabled });
+            var rows = db.AuditEntries.AsNoTracking().AsQueryable();
+            if (!string.IsNullOrWhiteSpace(type)) rows = rows.Where(a => a.EntityType == type);
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var like = $"%{EscapeLike(q.Trim())}%";
+                rows = rows.Where(a => EF.Functions.ILike(a.Summary, like, "\\") || (a.UserName != null && EF.Functions.ILike(a.UserName, like, "\\")) || (a.Changes != null && EF.Functions.ILike(a.Changes, like, "\\")));
+            }
+            if (from is { } f) rows = rows.Where(a => a.At >= DateTime.SpecifyKind(f, DateTimeKind.Utc));
+            if (to is { } t) rows = rows.Where(a => a.At < DateTime.SpecifyKind(t, DateTimeKind.Utc).AddDays(1));
+            var list = await rows.OrderByDescending(a => a.At).ThenByDescending(a => a.Id).Take(Math.Clamp(take ?? 200, 1, 1000)).ToListAsync();
+            return list.Select(AuditView.Of);
         }).RequireAny(Permissions.AuditManage);
 
-        app.MapGet("/api/admin/audit", async (TorqdDb db, int? take) =>
-            await db.AuditEntries.AsNoTracking().OrderByDescending(a => a.At).ThenByDescending(a => a.Id)
-                .Take(Math.Clamp(take ?? 200, 1, 1000)).ToListAsync())
-            .RequireAny(Permissions.AuditManage);
+        // One record's change history, newest first: the record itself and the parts that belong to it (a work order's crew and parts).
+        app.MapGet("/api/history", async (string type, string id, TorqdDb db, CurrentUser current, int? take) =>
+        {
+            // People, roles and settings history is for whoever may open the Audit trail.
+            if (type is "user" or "role" or "setting" or "settings" or "invite" or "company" && !await current.HasAsync(Permissions.AuditManage)) return Results.Forbid();
+            var list = await db.AuditEntries.AsNoTracking()
+                .Where(a => (a.EntityType == type && a.EntityId == id) || (a.ParentType == type && a.ParentId == id))
+                .OrderByDescending(a => a.At).ThenByDescending(a => a.Id).Take(Math.Clamp(take ?? 200, 1, 1000)).ToListAsync();
+            return Results.Ok(list.Select(AuditView.Of));
+        }).RequireAny();
 
         // ---------- Global search / scan lookup ----------
         app.MapGet("/api/search", async (string? q, TorqdDb db, CurrentUser current) =>

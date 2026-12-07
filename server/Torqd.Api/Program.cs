@@ -14,7 +14,9 @@ using Torqd.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddDbContext<TorqdDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddScoped<AuditScope>();
+builder.Services.AddScoped<AuditInterceptor>();
+builder.Services.AddDbContext<TorqdDb>((sp, o) => o.UseNpgsql(builder.Configuration.GetConnectionString("Default")).AddInterceptors(sp.GetRequiredService<AuditInterceptor>()));
 // Sign-in cookie keys live in the database, so a restart or redeploy doesn't sign everyone out.
 builder.Services.AddDataProtection().SetApplicationName("TORQD").PersistKeysToDbContext<TorqdDb>();
 builder.Services.AddHttpContextAccessor();

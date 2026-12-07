@@ -13,6 +13,7 @@ import { fmtDateTime } from "../../lib/dates";
 import { EngFrame } from "./EngFrame";
 import { EditApproval } from "../../components/EditApproval";
 import { useDropdown } from "../../lib/dropdowns";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 /** The list's values, plus the record's own value if Admin has since turned it off, so editing never drops it. */
 const withCurrent = (list: string[], cur: string) => (cur && !list.includes(cur) ? [...list, cur] : list);
@@ -103,6 +104,7 @@ export function WiRecord() {
         </Modal>
       )}
       {signing && <SignApproval w={w} onClose={() => setSigning(false)} onSigned={async () => { setSigning(false); await load(); }} />}
+      <ChangeHistory type="work-instruction" id={w.id} />
     </EngFrame>
   );
 }

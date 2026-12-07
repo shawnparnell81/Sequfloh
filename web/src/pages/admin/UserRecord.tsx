@@ -5,6 +5,7 @@ import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { RecordBar } from "../../components/RecordBar";
 import { AdminFrame, fmtDate } from "./AdminFrame";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type Form = { displayName: string; email: string; isActive: boolean; mustChangePassword: boolean; roleIds: string[]; password: string };
 const blank: Form = { displayName: "", email: "", isActive: true, mustChangePassword: true, roleIds: [], password: "" };
@@ -119,6 +120,7 @@ export function UserRecord() {
           </dl>
         )}
       </div>
+      <ChangeHistory type="user" id={id} />
     </AdminFrame>
   );
 }

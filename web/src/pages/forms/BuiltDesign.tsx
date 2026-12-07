@@ -9,6 +9,7 @@ import { Modal } from "../../components/Modal";
 import { FormsFrame } from "./FormsFrame";
 import { BuiltDesigner } from "./BuiltDesigner";
 import { FormSheet } from "./FormSheet";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 /** One built form: its controlled header, the designer, its released revisions and the records filled from it. */
 export function BuiltDesign() {
@@ -130,6 +131,7 @@ export function BuiltDesign() {
 
       {starting && <StartRecord id={x.id} onClose={() => setStarting(false)} onMade={(eid) => navigate(`/forms/records/${eid}`)} />}
       {releasing && <ReleaseDialog id={x.id} first={!x.currentVersion} onClose={() => setReleasing(false)} onDone={async () => { setReleasing(false); setNote("Released."); await load(); }} />}
+      <ChangeHistory type="form-design" id={x.id} />
     </FormsFrame>
   );
 }

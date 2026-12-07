@@ -15,6 +15,7 @@ import { FormSelect, PartPicker, PickWoDrawing, WiSelect } from "./Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
 import { CrewSessions } from "../../components/CrewSessions";
 import { PauseButtons, clockChanged, usePriorities } from "../../lib/floor";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -310,6 +311,7 @@ export function WoRecord() {
         {can("wo.work") && <label className="btn ghost attach">+ Attach files<input type="file" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} /></label>}
       </div>
       {dialog}
+      <ChangeHistory type="work-order" id={w.id} />
     </section>
   );
 }

@@ -14,6 +14,7 @@ import { EngFrame } from "./EngFrame";
 import { EditApproval } from "../../components/EditApproval";
 import { LinkByNumber } from "./LinkDialogs";
 import { MoveToFolder } from "./Drawings";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 export function DrawingRecord() {
   const { id } = useParams();
@@ -159,6 +160,7 @@ export function DrawingRecord() {
       {revising && <Revise drawing={d} onClose={() => setRevising(false)} onSaved={async () => { setRevising(false); setRevId(null); await load(); }} />}
       {moving && <MoveToFolder ids={[d.id]} folders={moving} current={d.folderId} onClose={() => setMoving(null)} onSaved={async () => { setMoving(null); await load(); }} />}
       {linking && <LinkByNumber title={`Link parts · ${d.drawingNumber}`} scope={{ drawingId: d.id }} onClose={() => setLinking(false)} onSaved={load} />}
+      <ChangeHistory type="drawing" id={d.id} />
     </EngFrame>
   );
 }

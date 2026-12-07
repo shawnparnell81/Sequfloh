@@ -8,6 +8,7 @@ import { COMPLETED_BLOCK, COMPLETED_KEY, statusTone, type EntryDetail } from "..
 import { FormsFrame } from "./FormsFrame";
 import { FormSheet } from "./FormSheet";
 import { Modal } from "../../components/Modal";
+import { ChangeHistory } from "../../components/ChangeHistory";
 
 type Values = Record<string, string | null>;
 
@@ -116,6 +117,7 @@ export function BuiltEntry() {
       <div className="section-label no-print">History</div>
       <table className="grid-table no-print"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
         <tbody>{d.events.map((x, i) => <tr key={i} className="static"><td>{fmtDateTime(x.at)}</td><td>{x.userName ?? "—"}</td><td>{x.action}{x.detail && ` · ${x.detail}`}</td></tr>)}</tbody></table>
+      <ChangeHistory type="form-entry" id={id} />
     </FormsFrame>
   );
 }
