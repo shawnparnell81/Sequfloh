@@ -72,6 +72,128 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
 
     public static string PathKey(string[] segs) => string.Join('/', segs).ToLowerInvariant();
 
+
+    // ---------- batch lookups for /check ----------
+
+    /// <summary>
+    /// What /check needs for one batch, loaded in a few queries instead of several per file. The web app and the database are in different
+    /// places, so every query costs a network round trip: 200 files looked up one at a time took about 8 seconds.
+    /// </summary>
+    private sealed class CheckBatch
+    {
+        public Dictionary<(string Target, string Key), XDriveItem> Records { get; } = new();
+        /// <summary>Every File Room folder: (parent, name key) -> folder.</summary>
+        public Dictionary<(Guid?, string), Folder> Folders { get; } = new();
+        public Dictionary<Guid, Folder> FoldersById { get; } = new();
+        /// <summary>File Room files in the batch's folders: (folder, name key) -> file.</summary>
+        public Dictionary<(Guid?, string), StoredFile> Files { get; } = new();
+        public Dictionary<Guid, FileVersion> CurrentVersions { get; } = new();
+        public HashSet<Guid> LockedFilledFileIds { get; } = new();
+        public HashSet<(string Reference, string NameKey)> LockedFilledRefs { get; } = new();
+        public Dictionary<Guid, List<DrawingWithRevs>> DrawingsByFolder { get; } = new();
+    }
+
+    private sealed record RevInfo(string FileName, long Size);
+    private sealed record DrawingWithRevs(Drawing D, List<RevInfo> Revs);
+
+    private CheckBatch? _batch;
+
+    private async Task<CheckBatch> LoadBatchAsync(IReadOnlyCollection<SyncCheckItem> items, CancellationToken ct)
+    {
+        var b = new CheckBatch();
+        var pathKeys = new HashSet<string>();
+        var fileParents = new List<string[]>();
+        var drawingParents = new List<string[]>();
+        foreach (var item in items)
+        {
+            var segs = FileNames.SplitPath(item.Path);
+            if (segs is null) continue;
+            pathKeys.Add(PathKey(segs));
+            if (item.Target == SyncTarget.Files) fileParents.Add(segs[..^1]);
+            else if (item.Target == SyncTarget.Drawings) drawingParents.Add(segs[..^1]);
+        }
+
+        var keys = pathKeys.ToList();
+        foreach (var r in await db.XDriveItems.AsNoTracking().Where(x => keys.Contains(x.PathKey)).ToListAsync(ct))
+            b.Records.TryAdd((r.Target, r.PathKey), r);
+
+        foreach (var f in await db.Folders.AsNoTracking().ToListAsync(ct))
+        {
+            b.Folders.TryAdd((f.ParentId, f.NameKey), f);
+            b.FoldersById[f.Id] = f;
+        }
+        var folderIdsByKey = b.Folders.ToDictionary(kv => kv.Key, kv => kv.Value.Id);
+        _folders = folderIdsByKey;
+
+        if (fileParents.Count > 0)
+        {
+            var folderIds = new HashSet<Guid?>();
+            foreach (var p in fileParents)
+            {
+                var (found, id) = WalkFolders(folderIdsByKey, p);
+                if (found) folderIds.Add(id);
+            }
+            var ids = folderIds.Where(x => x is not null).Select(x => x!.Value).ToList();
+            var wantRoot = folderIds.Contains(null);
+            var filesIn = await db.Files.AsNoTracking()
+                .Where(x => x.Scope == FileScope.Files && ((x.FolderId != null && ids.Contains(x.FolderId.Value)) || (wantRoot && x.FolderId == null)))
+                .ToListAsync(ct);
+            foreach (var f in filesIn) b.Files.TryAdd((f.FolderId, f.NameKey), f);
+
+            var fileIds = filesIn.Select(f => f.Id).ToList();
+            if (fileIds.Count > 0)
+            {
+                var current = filesIn.ToDictionary(f => f.Id, f => f.CurrentVersion);
+                foreach (var v in await db.FileVersions.AsNoTracking().Where(v => fileIds.Contains(v.FileId)).ToListAsync(ct))
+                    if (current.TryGetValue(v.FileId, out var n) && n == v.Number) b.CurrentVersions.TryAdd(v.FileId, v);
+            }
+
+            var locked = await (from ff in db.FilledForms.AsNoTracking()
+                                where ff.LockedAt != null
+                                join x in db.Files.AsNoTracking() on ff.FileId equals x.Id into xs
+                                from x in xs.DefaultIfEmpty()
+                                select new { ff.FileId, ff.SavedFileId, ff.Reference, NameKey = x != null ? x.NameKey : null }).ToListAsync(ct);
+            foreach (var l in locked)
+            {
+                b.LockedFilledFileIds.Add(l.FileId);
+                if (l.SavedFileId is { } sf) b.LockedFilledFileIds.Add(sf);
+                if (l.Reference is not null && l.NameKey is not null) b.LockedFilledRefs.Add((l.Reference, l.NameKey));
+            }
+        }
+
+        if (drawingParents.Count > 0)
+        {
+            var dmap = _drawingFolders ??= (await db.DrawingFolders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct)).GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+            var dfolderIds = new HashSet<Guid>();
+            foreach (var p in drawingParents)
+            {
+                var (found, id) = WalkFolders(dmap, p);
+                if (found && id is { } g) dfolderIds.Add(g);
+            }
+            if (dfolderIds.Count > 0)
+            {
+                var list = dfolderIds.ToList();
+                var rows = await db.Drawings.AsNoTracking().Where(d => d.FolderId != null && list.Contains(d.FolderId.Value))
+                    .Select(d => new { d, revs = d.Revisions.OrderByDescending(r => r.Seq).Select(r => new { r.FileName, r.Size }).ToList() })
+                    .ToListAsync(ct);
+                foreach (var g in rows.GroupBy(x => x.d.FolderId!.Value))
+                    b.DrawingsByFolder[g.Key] = g.Select(x => new DrawingWithRevs(x.d, x.revs.Select(r => new RevInfo(r.FileName, r.Size)).ToList())).ToList();
+            }
+        }
+        return b;
+    }
+
+    private static (bool found, Guid? id) WalkFolders(Dictionary<(Guid?, string), Guid> map, string[] segs)
+    {
+        Guid? current = null;
+        foreach (var s in segs)
+        {
+            if (!map.TryGetValue((current, FileNames.Key(s)), out var id)) return (false, null);
+            current = id;
+        }
+        return (true, current);
+    }
+
     // ---------- deciding ----------
 
     public async Task<SyncDecision> DecideAsync(SyncCheckItem item, CancellationToken ct)
@@ -85,7 +207,9 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         // Only ISO Compliance Documents is in the app so far. Other Engineering folders are left out until they are added to IncludeFolders.
         if (item.Target == SyncTarget.Files && !IsIncludedFilePath(segs))
             return new("skipped", "Outside the folders the sync is set to copy (ISO Compliance Documents).");
-        var rec = await db.XDriveItems.AsNoTracking().FirstOrDefaultAsync(x => x.Target == item.Target && x.PathKey == PathKey(segs), ct);
+        XDriveItem? rec;
+        if (_batch is { } b) b.Records.TryGetValue((item.Target, PathKey(segs)), out rec);
+        else rec = await db.XDriveItems.AsNoTracking().FirstOrDefaultAsync(x => x.Target == item.Target && x.PathKey == PathKey(segs), ct);
         return item.Target == SyncTarget.Files ? await DecideFileAsync(item, segs, rec, ct) : await DecideDrawingAsync(item, segs, rec, ct);
     }
 
@@ -96,12 +220,14 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         var name = segs[^1];
         var key = FileNames.Key(name);
         var (found, folderId) = await FindFolderAsync(segs[..^1], drawings: false, ct);
-        var f = found ? await db.Files.FirstOrDefaultAsync(x => x.FolderId == folderId && x.Scope == FileScope.Files && x.NameKey == key, ct) : null;
+        StoredFile? f;
+        if (_batch is { } b) f = found ? b.Files.GetValueOrDefault((folderId, key)) : null;
+        else f = found ? await db.Files.FirstOrDefaultAsync(x => x.FolderId == folderId && x.Scope == FileScope.Files && x.NameKey == key, ct) : null;
         if (f is null)
         {
             if (rec is { RecordId: not null } && rec.LastOutcome is "added" or "updated" or "unchanged")
                 return new("review", "It was moved, renamed or deleted in the app after an earlier sync, so it isn't added back.");
-            if (found && await db.Folders.AnyAsync(x => x.ParentId == folderId && x.NameKey == key, ct))
+            if (found && await FolderNameTakenAsync(folderId, key, ct))
                 return new("error", "A folder with that name is already in that place in the app.");
             return new("new");
         }
@@ -109,7 +235,8 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         if (rec is not null && rec.RecordId == f.Id && rec.LastSize == item.Size && SameTime(rec.LastModified, item.Modified))
             return new("unchanged") { File = f };
 
-        var cur = await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.FileId == f.Id && v.Number == f.CurrentVersion, ct);
+        var cur = _batch is { } bv ? bv.CurrentVersions.GetValueOrDefault(f.Id)
+            : await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.FileId == f.Id && v.Number == f.CurrentVersion, ct);
         if (cur is null) return new("error", "The app copy's current version wasn't found.") { File = f };
         var sha = item.Sha256?.Trim().ToLowerInvariant();
         if (sha is null && cur.Size == item.Size) return new("need-hash") { File = f };
@@ -141,19 +268,21 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         var (found, folderId) = await FindFolderAsync(segs[..^1], drawings: true, ct);
         if (found)
         {
-            var inFolder = await db.Drawings.Where(d => d.FolderId == folderId)
+            List<DrawingWithRevs> inFolder;
+            if (_batch is { } b) inFolder = folderId is { } fid ? b.DrawingsByFolder.GetValueOrDefault(fid) ?? [] : [];
+            else inFolder = (await db.Drawings.Where(d => d.FolderId == folderId)
                 .Select(d => new { d, revs = d.Revisions.OrderByDescending(r => r.Seq).Select(r => new { r.FileName, r.Size }).ToList() })
-                .ToListAsync(ct);
-            var latest = inFolder.FirstOrDefault(x => x.revs.Count > 0 && FileNames.Key(x.revs[0].FileName) == key);
+                .ToListAsync(ct)).Select(x => new DrawingWithRevs(x.d, x.revs.Select(r => new RevInfo(r.FileName, r.Size)).ToList())).ToList();
+            var latest = inFolder.FirstOrDefault(x => x.Revs.Count > 0 && FileNames.Key(x.Revs[0].FileName) == key);
             if (latest is not null)
             {
-                if (latest.revs[0].Size == item.Size) return new("unchanged") { Drawing = latest.d };
-                if (rec is not null && rec.RecordId == latest.d.Id && rec.LastSize == item.Size) return new("unchanged", "The X: copy hasn't changed since the last sync.") { Drawing = latest.d };
-                return new("review", $"Changed on the X: drive. Drawing revisions are only added by a person: open drawing {latest.d.DrawingNumber} and use Revise.") { Drawing = latest.d };
+                if (latest.Revs[0].Size == item.Size) return new("unchanged") { Drawing = latest.D };
+                if (rec is not null && rec.RecordId == latest.D.Id && rec.LastSize == item.Size) return new("unchanged", "The X: copy hasn't changed since the last sync.") { Drawing = latest.D };
+                return new("review", $"Changed on the X: drive. Drawing revisions are only added by a person: open drawing {latest.D.DrawingNumber} and use Revise.") { Drawing = latest.D };
             }
             // an older revision's file still sitting on the X: drive
-            var older = inFolder.FirstOrDefault(x => x.revs.Any(r => FileNames.Key(r.FileName) == key));
-            if (older is not null) return new("unchanged", "This is an earlier revision's file.") { Drawing = older.d };
+            var older = inFolder.FirstOrDefault(x => x.Revs.Any(r => FileNames.Key(r.FileName) == key));
+            if (older is not null) return new("unchanged", "This is an earlier revision's file.") { Drawing = older.D };
         }
         if (rec is { RecordId: not null } && rec.LastOutcome is "added" or "unchanged")
             return new("review", "It was moved or deleted in the app after an earlier sync, so it isn't added back.");
@@ -168,6 +297,12 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
     public async Task<bool> IsLockedFormFileAsync(StoredFile f, CancellationToken ct)
     {
         if (f.LockedAt is not null) return true;
+        if (_batch is { } b)
+        {
+            if (b.LockedFilledFileIds.Contains(f.Id)) return true;
+            var bref = ReferenceFromTrail(TrailInMemory(b, f.FolderId));
+            return bref is not null && b.LockedFilledRefs.Contains((bref, f.NameKey));
+        }
         if (await db.FilledForms.AnyAsync(x => (x.FileId == f.Id || x.SavedFileId == f.Id) && x.LockedAt != null, ct)) return true;
         var reference = await FilledReferenceAsync(f.FolderId);
         return reference is not null && await (from ff in db.FilledForms join x in db.Files on ff.FileId equals x.Id
@@ -178,9 +313,32 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
     private async Task<string?> FilledReferenceAsync(Guid? folderId)
     {
         if (folderId is null) return null;
-        var trail = await files.BreadcrumbAsync(folderId);
+        return ReferenceFromTrail(await files.BreadcrumbAsync(folderId));
+    }
+
+    private static string? ReferenceFromTrail(List<Folder> trail)
+    {
         if (trail.Count < 2 || trail[0].ParentId is not null || trail[0].NameKey != "iso compliance documents" || trail[1].NameKey != "06_test_data_projects") return null;
         return string.Join(" / ", trail.Skip(1).Select(t => t.Name));
+    }
+
+    private static List<Folder> TrailInMemory(CheckBatch b, Guid? folderId)
+    {
+        var trail = new List<Folder>();
+        var guard = 0;
+        while (folderId is { } id && guard++ < 200)
+        {
+            if (!b.FoldersById.TryGetValue(id, out var f)) break;
+            trail.Insert(0, f);
+            folderId = f.ParentId;
+        }
+        return trail;
+    }
+
+    private async Task<bool> FolderNameTakenAsync(Guid? folderId, string key, CancellationToken ct)
+    {
+        if (_batch is { } b) return b.Folders.ContainsKey((folderId, key));
+        return await db.Folders.AnyAsync(x => x.ParentId == folderId && x.NameKey == key, ct);
     }
 
     /// <summary>Which Filled Forms section a new File Room file belongs to, the same way the filled forms import decided it. None outside 06_Test_Data_Projects.</summary>
@@ -215,17 +373,25 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
     {
         var results = new List<object>();
         var run = req.DryRun ? null : await RunAsync(req.RunId, req.Kind, req.Computer, ct);
-        foreach (var item in req.Items ?? [])
+        _batch = await LoadBatchAsync(req.Items ?? [], ct);
+        try
         {
-            SyncDecision d;
-            try { d = await DecideAsync(item, ct); }
-            catch (Exception e) { d = new("error", Short(e.Message)); }
-            results.Add(new { target = item.Target, path = item.Path, action = d.Action, message = d.Message });
-            if (run is null || d.Action is "new" or "update" or "need-hash") continue;
-            Count(run, d.Action, item.Path, d.Message);
-            if (FileNames.SplitPath(item.Path) is { } segs && !segs.Any(IsTempName))
-                await RememberAsync(item, segs, d.Action, d.Message, d.File?.Id ?? d.Drawing?.Id, d.AppSha, appSize: null, synced: false, ct);
+            foreach (var item in req.Items ?? [])
+            {
+                SyncDecision d;
+                try { d = await DecideAsync(item, ct); }
+                catch (Exception e) { d = new("error", Short(e.Message)); }
+                // A dry run doesn't make the laptop read the file to compare contents: say it would be checked instead of asking for the hash.
+                var action = req.DryRun && d.Action == "need-hash" ? "would-check" : d.Action;
+                var message = req.DryRun && d.Action == "need-hash" ? "Same size as the app copy. The dry run doesn't compare the contents; the real sync does." : d.Message;
+                results.Add(new { target = item.Target, path = item.Path, action, message });
+                if (run is null || d.Action is "new" or "update" or "need-hash") continue;
+                Count(run, d.Action, item.Path, d.Message);
+                if (FileNames.SplitPath(item.Path) is { } segs && !segs.Any(IsTempName))
+                    await RememberAsync(item, segs, d.Action, d.Message, d.File?.Id ?? d.Drawing?.Id, d.AppSha, appSize: null, synced: false, ct);
+            }
         }
+        finally { _batch = null; }
         if (run is not null) { run.LastAt = DateTime.UtcNow; await db.SaveChangesAsync(ct); }
         return results;
     }

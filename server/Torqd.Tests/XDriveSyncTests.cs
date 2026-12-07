@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
+using Torqd.Api.Sync;
 
 namespace Torqd.Tests;
 
@@ -329,5 +330,105 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         Assert.Equal(0, Db(db => db.XDriveRuns.Count()));
         Assert.Equal(0, Db(db => db.Files.Count()));
         Assert.Equal(0, Db(db => db.Folders.Count()));
+    }
+
+    [Fact]
+    public async Task Checking_a_whole_batch_at_once_gives_the_same_answer_for_every_file_as_checking_them_one_at_a_time()
+    {
+        var (admin, sync) = await SetupAsync();
+        var t0 = DateTime.UtcNow.AddHours(-2);
+        var later = t0.AddMinutes(30);
+
+        // files the sync itself put in the app (so each has a sync record)
+        async Task<Guid> Synced(string path, string text, DateTime when)
+        {
+            var up = await Upload(sync, "files", path, Text(text), when);
+            Assert.Equal("added", up.GetProperty("outcome").GetString());
+            return up.GetProperty("id").GetGuid();
+        }
+        var same = "ISO Compliance Documents/Projects/Same.pdf";
+        await Synced(same, "same", t0);
+        var newerOnX = "ISO Compliance Documents/Projects/Newer on X.pdf";
+        await Synced(newerOnX, "v1", t0);
+        var lockedPath = "ISO Compliance Documents/Projects/Locked.pdf";
+        var lockedId = await Synced(lockedPath, "locked v1", t0);
+        Db(db => db.Database.ExecuteSqlRaw("update files set \"LockedAt\" = now() where \"Id\" = {0}", lockedId));
+        var conflictPath = "ISO Compliance Documents/Projects/Conflict.pdf";
+        var conflictId = await Synced(conflictPath, "c1", t0);
+        var edited = new MultipartFormDataContent { { new ByteArrayContent(Text("edited in the app")), "file", "Conflict.pdf" } };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync($"/api/files/{conflictId}/versions", edited)).StatusCode);
+        var gonePath = "ISO Compliance Documents/Projects/Gone.pdf";
+        var goneId = await Synced(gonePath, "gone", t0);
+        Assert.True((await admin.DeleteAsync($"/api/files/{goneId}")).IsSuccessStatusCode);
+
+        // files put in the app by a person (no sync record)
+        async Task InApp(string path, string text)
+        {
+            var form = new MultipartFormDataContent { { new StringContent("new"), "mode" }, { new ByteArrayContent(Text(text)), "files", Path.GetFileName(path) }, { new StringContent(path), "paths" } };
+            Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/files/upload", form)).StatusCode);
+        }
+        var existing = "ISO Compliance Documents/03_Blank_Forms_Templates/FRM-QA-001.docx";
+        await InApp("ISO Compliance documents/03_Blank_Forms_Templates/FRM-QA-001.docx", "blank");
+        var valPath = "ISO Compliance Documents/06_Test_Data_Projects/Validation Documents/CSA/FRM-VAL-001 CSA Validation - 1001.xlsx";
+        await Synced(valPath, "filled validation", t0);   // also a locked Filled Forms copy
+        var proc = "ISO Compliance Documents/02_Procedures/Procedures/PRO-QA-001 - Control of Documents.docx";
+        await Synced(proc, "p1", t0);
+
+        // drawings
+        var top = (await Json(await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "CSA Drawings" }))).GetProperty("id").GetGuid();
+        var sub = (await Json(await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "SENSEN", parentId = top }))).GetProperty("id").GetGuid();
+        var di = new MultipartFormDataContent { { new StringContent("Released"), "status" }, { new StringContent(sub.ToString()), "folderId" }, { new StringContent("1001"), "numbers" }, { new StringContent(""), "revisions" }, { new ByteArrayContent(Text("%PDF drawing")), "files", "1001.pdf" } };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/eng/drawings/import", di)).StatusCode);
+
+        var items = new List<SyncCheckItem>
+        {
+            new("files", same, Text("same").Length, t0, null),                                   // need-hash (same size)
+            new("files", same, Text("same").Length, t0, Sha(Text("same"))),                      // unchanged
+            new("files", same, Text("same").Length, t0, Sha(Text("other"))),                     // differs
+            new("files", newerOnX, Text("v2 bigger").Length, later, null),                       // update
+            new("files", lockedPath, Text("locked v2!").Length, later, null),                    // locked
+            new("files", conflictPath, Text("c2 on X!").Length, later, null),                    // conflict
+            new("files", gonePath, Text("gone").Length, t0, null),                               // review (deleted in app)
+            new("files", existing, Text("blank").Length, t0, null),                              // need-hash, no sync record
+            new("files", existing, Text("blank!").Length, later, null),                          // differs, no sync record
+            new("files", valPath, Text("filled changed!").Length, later, null),                  // locked (Filled Forms)
+            new("files", proc, Text("p2 edited!").Length, later, null),                          // procedures
+            new("files", "ISO Compliance Documents/Projects/Brand new.pdf", 5, t0, null),        // new
+            new("files", "ISO Compliance Documents/Projects", 0, t0, null),                      // a folder has that name
+            new("files", "ISO Compliance Documents/Projects/~$Same.pdf", 1, t0, null),           // temp
+            new("files", "Drawings Elsewhere/a.pdf", 1, t0, null),                               // outside ISO
+            new("files", "ISO Compliance Documents/../x.pdf", 1, t0, null),                      // bad path
+            new("other", "ISO Compliance Documents/a.pdf", 1, t0, null),                         // unknown target
+            new("drawings", "CSA Drawings/SENSEN/1001.pdf", Text("%PDF drawing").Length, t0, null),
+            new("drawings", "CSA Drawings/SENSEN/1001.pdf", 3, t0, null),
+            new("drawings", "CSA Drawings/SENSEN/2002.pdf", 3, t0, null),
+            new("drawings", "CSA Drawings/loose.pdf", 3, t0, null),
+        };
+
+        // old way: one file at a time, each with its own queries (what Upload still uses)
+        var oneByOne = new List<(string, string?)>();
+        using (var scope = app.Services.CreateScope())
+        {
+            var svc = scope.ServiceProvider.GetRequiredService<XDriveSync>();
+            foreach (var i in items) { var d = await svc.DecideAsync(i, CancellationToken.None); oneByOne.Add((d.Action, d.Message)); }
+        }
+
+        async Task<List<(string, string?)>> Batch(bool dryRun)
+        {
+            var r = await sync.PostAsJsonAsync("/api/xdrive/check", new { runId = Run, kind = "scan", computer = "TEST-PC", dryRun, items });
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+            return (await Json(r)).GetProperty("results").EnumerateArray().Select(x => (x.GetProperty("action").GetString()!, x.GetProperty("message").ValueKind == JsonValueKind.Null ? null : x.GetProperty("message").GetString())).ToList();
+        }
+
+        // a dry run answers the same, except "need-hash" becomes "would-check" (checked first: a real check writes sync records)
+        var dry = await Batch(dryRun: true);
+        Assert.Contains(oneByOne, x => x.Item1 == "need-hash");
+        Assert.Equal(oneByOne.Select(x => x.Item1 == "need-hash" ? "would-check" : x.Item1), dry.Select(x => x.Item1));
+        // and the spread of answers covers the cases that matter
+        var actions = oneByOne.Select(x => x.Item1).ToHashSet();
+        foreach (var a in new[] { "new", "update", "unchanged", "need-hash", "locked", "conflict", "review", "skipped", "error" }) Assert.Contains(a, actions);
+
+        var batched = await Batch(dryRun: false);
+        Assert.Equal(oneByOne, batched);
     }
 }
