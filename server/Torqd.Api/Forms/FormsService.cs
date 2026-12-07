@@ -10,21 +10,23 @@ namespace Torqd.Api.Forms;
 public class FormsService(TorqdDb db, IFileStore store, FileService files)
 {
     /// <summary>Starts a filled copy of a blank, keeping the blank's exact file name. On a work order it also shows in the order's files.</summary>
-    public async Task<(FilledForm? filled, string? error)> FillAsync(FormTemplate t, Guid? workOrderId, string? reference, Actor actor, CancellationToken ct)
+    public async Task<(FilledForm? filled, string? error)> FillAsync(FormTemplate t, Guid? workOrderId, string? reference, Actor actor, CancellationToken ct, string? fileName = null)
     {
         var blank = await db.Files.AsNoTracking().FirstAsync(f => f.Id == t.FileId, ct);
-        return await CopyFileAsync(blank, t.Id, workOrderId, reference, null, actor, $"Started from the blank, version {blank.CurrentVersion}", ct);
+        return await CopyFileAsync(blank, t.Id, workOrderId, reference, null, actor, $"Started from the blank, version {blank.CurrentVersion}", ct, fileName);
     }
 
     /// <summary>Copy to reuse: a new Draft with the current contents of an existing filled copy.</summary>
-    public async Task<(FilledForm? filled, string? error)> ReuseAsync(FilledForm src, Guid? workOrderId, string? reference, Actor actor, CancellationToken ct)
+    public async Task<(FilledForm? filled, string? error)> ReuseAsync(FilledForm src, Guid? workOrderId, string? reference, Actor actor, CancellationToken ct, string? fileName = null)
     {
         var file = await db.Files.AsNoTracking().FirstAsync(f => f.Id == src.FileId, ct);
-        return await CopyFileAsync(file, src.TemplateId, workOrderId, reference, src.Id, actor, "Copied to reuse", ct);
+        return await CopyFileAsync(file, src.TemplateId, workOrderId, reference, src.Id, actor, "Copied to reuse", ct, fileName);
     }
 
-    private async Task<(FilledForm?, string?)> CopyFileAsync(StoredFile source, Guid templateId, Guid? workOrderId, string? reference, Guid? copiedFrom, Actor actor, string note, CancellationToken ct)
+    private async Task<(FilledForm?, string?)> CopyFileAsync(StoredFile source, Guid templateId, Guid? workOrderId, string? reference, Guid? copiedFrom, Actor actor, string note, CancellationToken ct, string? fileName = null)
     {
+        var (name, nameErr) = FileNames.WithTypedName(source.Name, fileName);
+        if (nameErr is not null) return (null, nameErr);
         if ((reference?.Length ?? 0) > 200) return (null, "The reference is too long.");
         if (workOrderId is { } w && !await db.WorkOrders.AnyAsync(x => x.Id == w && WoStatus.Open.Contains(x.Status), ct))
             return (null, "That work order isn't open.");
@@ -39,7 +41,7 @@ public class FormsService(TorqdDb db, IFileStore store, FileService files)
             TemplateId = templateId, WorkOrderId = workOrderId, Reference = string.IsNullOrWhiteSpace(reference) ? null : reference.Trim(),
             TemplateVersion = templateVersion, CopiedFromId = copiedFrom, CreatedByName = actor.Name, UpdatedByName = actor.Name,
         };
-        var r = await files.AddOwnedAsync(FileScope.Filled, filled.Id, workOrderId, source.Name, ms, actor, note, ct);
+        var r = await files.AddOwnedAsync(FileScope.Filled, filled.Id, workOrderId, name!, ms, actor, note, ct);
         if (r.File is null) return (null, r.Message ?? "Couldn't copy the form.");
         filled.FileId = r.File.Id;
         db.FilledForms.Add(filled);

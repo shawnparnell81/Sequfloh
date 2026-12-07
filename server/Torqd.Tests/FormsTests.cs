@@ -189,4 +189,63 @@ public class FormsTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Someone saved this form since you opened it. Reload to see their changes.", (await Json(stale)).GetProperty("error").GetString());
         Assert.Equal("Second", (await Json(await c.GetAsync($"/api/forms/filled/{id}"))).GetProperty("filled").GetProperty("reference").GetString());
     }
+
+    [Fact]
+    public async Task A_person_can_type_any_file_name_when_filling_and_saving_and_the_extension_is_kept()
+    {
+        var c = await app.SetupAdminAsync();
+        var t = await Blank(c, "Test Validation Sheet", "validation", "FRM-VAL-001 Validation.xlsx", "a,b\n1,2\n");
+
+        // Illegal characters are refused; existing files are not renamed.
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { workOrderId = (Guid?)null, reference = (string?)null, fileName = "WO:VAL" })).StatusCode);
+        var list = await Json(await c.GetAsync($"/api/forms/{t}"));
+        Assert.Equal("FRM-VAL-001 Validation.xlsx", list.GetProperty("template").GetProperty("fileName").GetString());
+        Assert.Equal(0, list.GetProperty("filled").GetArrayLength());
+
+        var fill = await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { workOrderId = (Guid?)null, reference = "Test Lot", fileName = "WO-VAL-2026-001" });
+        Assert.Equal(HttpStatusCode.Created, fill.StatusCode);
+        var f1 = (await Json(fill)).GetProperty("id").GetGuid();
+        var rec = await Json(await c.GetAsync($"/api/forms/filled/{f1}"));
+        Assert.Equal("WO-VAL-2026-001.xlsx", rec.GetProperty("filled").GetProperty("fileName").GetString());
+        var hist = await Json(await c.GetAsync($"/api/history?type=filled-form&id={f1}"));
+        Assert.Contains(hist.EnumerateArray(), h => (h.GetProperty("summary").GetString() ?? "").Contains("WO-VAL-2026-001.xlsx"));
+
+        // Leaving the name off still uses the blank's name, as before.
+        var f2 = (await Json(await c.PostAsJsonAsync($"/api/forms/{t}/fill", new { workOrderId = (Guid?)null, reference = "Test Lot 2" }))).GetProperty("id").GetGuid();
+        Assert.Equal("FRM-VAL-001 Validation.xlsx", (await Json(await c.GetAsync($"/api/forms/filled/{f2}"))).GetProperty("filled").GetProperty("fileName").GetString());
+
+        var folder = (await Json(await c.PostAsJsonAsync("/api/files/folders", new { parentId = (Guid?)null, name = "Test Saved Forms" }))).GetProperty("id").GetGuid();
+        // The same name already in the folder: new version or pick another folder (conflict), not a rename. Tried on a draft so the Files copy isn't locked.
+        var first = await Json(await c.PostAsJsonAsync($"/api/forms/filled/{f2}/save-to-files", new { folderId = folder, fileName = "TRP-2026-001" }));
+        Assert.Equal("TRP-2026-001.xlsx", first.GetProperty("fileName").GetString());
+        var clash = await c.PostAsJsonAsync($"/api/forms/filled/{f2}/save-to-files", new { folderId = folder, fileName = "TRP-2026-001" });
+        Assert.Equal(HttpStatusCode.Conflict, clash.StatusCode);
+        var v2 = await Json(await c.PostAsJsonAsync($"/api/forms/filled/{f2}/save-to-files", new { folderId = folder, asNewVersion = true, fileName = "TRP-2026-001" }));
+        Assert.Equal(2, v2.GetProperty("version").GetInt32());
+        Assert.Equal("TRP-2026-001.xlsx", v2.GetProperty("fileName").GetString());
+
+        // A locked form's Save to Files copy uses the typed name and stays locked.
+        await c.PostAsync($"/api/forms/filled/{f1}/submit", null);
+        var saved = await c.PostAsJsonAsync($"/api/forms/filled/{f1}/save-to-files", new { folderId = folder, fileName = "WO-VAL-2026-001-copy" });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var savedBody = await Json(saved);
+        var savedFile = savedBody.GetProperty("fileId").GetGuid();
+        Assert.Equal("WO-VAL-2026-001-copy.xlsx", savedBody.GetProperty("fileName").GetString());
+        Assert.True((await Json(await c.GetAsync($"/api/files/{savedFile}"))).GetProperty("file").GetProperty("locked").GetBoolean());
+        var fileHist = await Json(await c.GetAsync($"/api/history?type=file&id={savedFile}"));
+        Assert.Contains(fileHist.EnumerateArray(), h => (h.GetProperty("summary").GetString() ?? "").Contains("WO-VAL-2026-001-copy.xlsx"));
+
+        // Work order fill uses the typed name too; a second fill keeps the existing copy and does not rename it.
+        var type = (await Json(await c.PostAsJsonAsync("/api/wo-types", new { name = "Test Validation", prefix = "TV", kind = "fai", color = "orange", isActive = true, nextNumber = 1 }))).GetProperty("id").GetGuid();
+        var wo = (await Json(await c.PostAsJsonAsync("/api/wo", new { typeId = type, title = "Test VAL", partId = (Guid?)null, customer = (string?)null, quantity = (int?)null, notes = (string?)null,
+            signOffRequired = false, workInstructionId = (Guid?)null, validationFormId = t, parts = (object?)null }))).GetProperty("id").GetGuid();
+        var wfill = await Json(await c.PostAsJsonAsync($"/api/wo/{wo}/validation/fill", new { fileName = "WO-VAL-2026-099" }));
+        Assert.Equal("WO-VAL-2026-099.xlsx", wfill.GetProperty("fileName").GetString());
+        var woHist = await Json(await c.GetAsync($"/api/history?type=work-order&id={wo}"));
+        Assert.Contains(woHist.EnumerateArray(), h => (h.GetProperty("summary").GetString() ?? "").Contains("WO-VAL-2026-099.xlsx"));
+        var again = await Json(await c.PostAsJsonAsync($"/api/wo/{wo}/validation/fill", new { fileName = "SHOULD-NOT-APPLY" }));
+        Assert.False(again.GetProperty("created").GetBoolean());
+        var woFile = await Json(await c.GetAsync($"/api/wo-files/{wfill.GetProperty("fileId").GetGuid()}"));
+        Assert.Equal("WO-VAL-2026-099.xlsx", woFile.GetProperty("file").GetProperty("name").GetString());
+    }
 }

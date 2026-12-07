@@ -104,7 +104,7 @@ export function FormRecord() {
             <td><a className="mini" href={`/api/forms/${t.id}/content?v=${v.number}`}>Download</a></td></tr>))}</tbody>
       </table>
 
-      {filling && <FillDialog title={`Fill ${t.title}`} note="The copy keeps the blank's exact file name and opens full screen. The blank isn't touched." onClose={() => setFilling(false)}
+      {filling && <FillDialog title={`Fill ${t.title}`} fileName={t.fileName} note="The blank isn't touched. The filled copy opens full screen." onClose={() => setFilling(false)}
         onGo={async (body) => { const r = await api<{ id: string }>(`/api/forms/${t.id}/fill`, { method: "POST", body }); setFilling(false); full(`/view/filled/${r.id}`, `filled-${r.id}`); navigate(`/forms/filled/${r.id}`); }} />}
       {versioning && <NewVersion id={t.id} ext={t.extension} name={t.fileName} onClose={() => setVersioning(false)} onSaved={async () => { setVersioning(false); await load(); }} />}
       <ChangeHistory type="form" id={t.id} />

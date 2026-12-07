@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignmentFolder, assignable, byCategory, filledAtFolder, filledFolderParts, folderFormCount, formsInFolder, lineAssignmentsInFolder, reorder, type FormRow, type LineAssignments } from "./forms";
+import { assignmentFolder, assignable, byCategory, filledAtFolder, filledFolderParts, fileStem, folderFormCount, formsInFolder, lineAssignmentsInFolder, reorder, withTypedName, type FormRow, type LineAssignments } from "./forms";
 
 const row = (title: string, category: string | null) => ({ id: title, title, category } as FormRow);
 
@@ -86,3 +86,18 @@ describe("product-line assignment folders", () => {
     expect(formsInFolder([{ kind: "general" }, { kind: "development" }, { kind: "fai" }], "development").map((f) => f.kind)).toEqual(["development"]);
   });
 });
+
+describe("typed file names", () => {
+  it("keeps the original extension and uses a blank as the original name", () => {
+    expect(fileStem("QF-12 Receiving Check.xlsx")).toBe("QF-12 Receiving Check");
+    expect(withTypedName("QF-12 Receiving Check.xlsx", "WO-VAL-2026-001")).toEqual({ name: "WO-VAL-2026-001.xlsx" });
+    expect(withTypedName("Sheet.csv", "TRP-2026-001.csv")).toEqual({ name: "TRP-2026-001.csv" });
+    expect(withTypedName("Sheet.csv", "  ")).toEqual({ name: "Sheet.csv" });
+    expect(withTypedName("Sheet.csv", null)).toEqual({ name: "Sheet.csv" });
+  });
+  it("refuses only characters Windows does not allow", () => {
+    expect(withTypedName("a.xlsx", "WO:VAL").error).toMatch(/\\ \/ :/);
+    expect(withTypedName("a.xlsx", "").name).toBe("a.xlsx");
+  });
+});
+

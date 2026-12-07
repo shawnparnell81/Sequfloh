@@ -10,11 +10,11 @@ using Torqd.Api.Services;
 namespace Torqd.Api.Forms;
 
 public record FormSave(string Title, string Kind, string? Category, string? Description, bool IsRetired);
-public record FillRequest(Guid? WorkOrderId, string? Reference);
+public record FillRequest(Guid? WorkOrderId, string? Reference, string? FileName = null);
 public record FilledSave(string? Reference, DateTime? UpdatedAt);
 public record FormNote(string? Note);
 public record AssignRequest(Guid ProductLineId, Guid TemplateId);
-public record SaveToFilesRequest(Guid? FolderId, bool AsNewVersion = false);
+public record SaveToFilesRequest(Guid? FolderId, bool AsNewVersion = false, string? FileName = null);
 
 /// <summary>The Forms library: blanks, filled copies saved alongside them, copy to reuse, submit and sign-off, product-line assignments and form packages.</summary>
 public static class FormEndpoints
@@ -141,9 +141,10 @@ public static class FormEndpoints
             if (t is null) return Results.NotFound();
             if (t.IsRetired) return Validate.Problem("This blank is retired.", 409);
             if (req.WorkOrderId is not null && !await current.HasAsync(Permissions.WoWork)) return Validate.Problem("Filling a form on a work order needs permission to work orders.", 403);
-            var (f, err) = await forms.FillAsync(t, req.WorkOrderId, req.Reference, await FileEndpoints.ActorAsync(current), ct);
-            if (f is null) return Validate.Problem(err!, 409);
-            await audit.RecordAsync("create", "filled-form", f.Id.ToString(), $"Started a filled {t.Title}");
+            var (f, err) = await forms.FillAsync(t, req.WorkOrderId, req.Reference, await FileEndpoints.ActorAsync(current), ct, req.FileName);
+            if (f is null) return Validate.Problem(err!, FileNames.IsNameProblem(err) ? 400 : 409);
+            var filledName = await db.Files.Where(x => x.Id == f.FileId).Select(x => x.Name).FirstAsync(ct);
+            await audit.RecordAsync("create", "filled-form", f.Id.ToString(), $"Started a filled {t.Title} as {filledName}");
             return Results.Created($"/api/forms/filled/{f.Id}", new { id = f.Id, fileId = f.FileId });
         }).RequireAny(Permissions.FormsFill);
 
@@ -196,8 +197,8 @@ public static class FormEndpoints
             var src = await db.FilledForms.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
             if (src is null) return Results.NotFound();
             if (req.WorkOrderId is not null && !await current.HasAsync(Permissions.WoWork)) return Validate.Problem("Filling a form on a work order needs permission to work orders.", 403);
-            var (f, err) = await forms.ReuseAsync(src, req.WorkOrderId, req.Reference, await FileEndpoints.ActorAsync(current), ct);
-            if (f is null) return Validate.Problem(err!, 409);
+            var (f, err) = await forms.ReuseAsync(src, req.WorkOrderId, req.Reference, await FileEndpoints.ActorAsync(current), ct, req.FileName);
+            if (f is null) return Validate.Problem(err!, FileNames.IsNameProblem(err) ? 400 : 409);
             await audit.RecordAsync("create", "filled-form", f.Id.ToString(), "Copied a filled form to reuse");
             return Results.Created($"/api/forms/filled/{f.Id}", new { id = f.Id, fileId = f.FileId });
         }).RequireAny(Permissions.FormsFill);
@@ -258,19 +259,21 @@ public static class FormEndpoints
             if (ff is null) return Results.NotFound();
             if (req.FolderId is { } fo && !await db.Folders.AnyAsync(x => x.Id == fo, ct)) return Validate.Problem("That folder doesn't exist.", 404);
             var f = await db.Files.AsNoTracking().FirstAsync(x => x.Id == ff.FileId, ct);
+            var (name, nameErr) = FileNames.WithTypedName(f.Name, req.FileName);
+            if (nameErr is not null) return Validate.Problem(nameErr);
             var v = await db.FileVersions.AsNoTracking().FirstAsync(x => x.FileId == f.Id && x.Number == f.CurrentVersion, ct);
             var ms = new MemoryStream();
             await using (var src = await store.OpenReadAsync(v.StorageKey, ct)) await src.CopyToAsync(ms, ct);
             ms.Position = 0;
             var me = await FileEndpoints.ActorAsync(current);
-            var r = await files.AddAsync(req.FolderId, f.Name, ms, req.AsNewVersion ? AddMode.Version : AddMode.New, me, "Saved from a completed form", ct);
-            if (r.Outcome == "conflict") return Results.Json(new { error = $"{f.Name} is already in that folder.", conflict = true, existingFileId = r.File?.Id }, statusCode: 409);
+            var r = await files.AddAsync(req.FolderId, name!, ms, req.AsNewVersion ? AddMode.Version : AddMode.New, me, "Saved from a completed form", ct);
+            if (r.Outcome == "conflict") return Results.Json(new { error = $"{name} is already in that folder.", conflict = true, existingFileId = r.File?.Id }, statusCode: 409);
             if (r.File is null || r.Outcome is not ("created" or "versioned")) return Validate.Problem(r.Message ?? "Couldn't save it there.", 409);
             if (ff.LockedAt is not null) r.File.LockedAt = ff.LockedAt; // the copy of a completed Validation or Development form is locked too
             ff.SavedFileId = r.File.Id; ff.UpdatedAt = DateTime.UtcNow; ff.UpdatedByName = me.Name;
             await db.SaveChangesAsync(ct);
-            await audit.RecordAsync("create", "file", r.File.Id.ToString(), $"Saved completed form {f.Name} to Files");
-            return Results.Ok(new { fileId = r.File.Id, outcome = r.Outcome, version = r.File.CurrentVersion });
+            await audit.RecordAsync("create", "file", r.File.Id.ToString(), $"Saved completed form {name} to Files");
+            return Results.Ok(new { fileId = r.File.Id, outcome = r.Outcome, version = r.File.CurrentVersion, fileName = r.File.Name });
         }).RequireAny(Permissions.FormsFill, Permissions.WoWork);
 
         g.MapGet("/filled/{id:guid}/content", async (Guid id, int? v, bool? inline, TorqdDb db, IFileStore store, HttpResponse response, CancellationToken ct) =>

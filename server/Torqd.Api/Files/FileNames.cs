@@ -37,6 +37,31 @@ public static class FileNames
         return i < 0 ? "" : name[(i + 1)..].ToLowerInvariant();
     }
 
+    /// <summary>The file name without its extension, as typed. A name with no extension is returned as-is.</summary>
+    public static string Stem(string name)
+    {
+        var i = name.LastIndexOf('.');
+        return i <= 0 ? name : name[..i];
+    }
+
+    /// <summary>
+    /// Builds a file name from what the person typed, keeping the original extension. Blank or whitespace uses the original name.
+    /// The typed text is used as-is (no numbering, no renaming of existing files). Only Windows-illegal characters are refused.
+    /// </summary>
+    public static (string? name, string? error) WithTypedName(string original, string? typed)
+    {
+        if (string.IsNullOrWhiteSpace(typed)) return (original, null);
+        var stem = typed.Trim();
+        var ext = Extension(original);
+        if (ext.Length > 0 && stem.EndsWith("." + ext, StringComparison.OrdinalIgnoreCase))
+            stem = stem[..^(ext.Length + 1)];
+        var name = ext.Length == 0 ? stem : stem + "." + ext;
+        return (name, Problem(name));
+    }
+
+    public static bool IsNameProblem(string? err) =>
+        err is not null && (err.StartsWith("A name") || err.StartsWith("Names ") || err.StartsWith("That name"));
+
     private static readonly Dictionary<string, string> Types = new()
     {
         ["xlsx"] = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

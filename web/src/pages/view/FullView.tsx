@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, upload, type AppConfig, type FileRec } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { fileStem, withTypedName } from "../../lib/forms";
 import type { MarkupRec } from "../../lib/eng";
 import type { WoDetail } from "../../lib/wo";
 import { DrawingViewer } from "../../components/DrawingViewer";
@@ -111,12 +112,15 @@ export function FullWi() {
   );
 }
 
-/** Opening the validation form: makes this order's copy of the blank (once), then shows that copy. The blank is never touched. */
+/** Opening the validation form: ask for a file name the first time, make this order's copy of the blank, then show that copy. The blank is never touched. */
 export function FullFormStart() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { can } = useAuth();
   const [error, setError] = useState("");
+  const [order, setOrder] = useState<WoDetail | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return; started.current = true;
@@ -126,12 +130,36 @@ export function FullFormStart() {
         if (w.filledForm) return navigate(`/view/wo-file/${w.filledForm.id}`, { replace: true });
         if (!w.validationForm) throw new Error("No validation form is linked to this order.");
         if (!can("wo.work")) throw new Error("Nobody has started this form yet, and you don't have permission to start it.");
-        const r = await api<{ fileId: string }>(`/api/wo/${id}/validation/fill`, { method: "POST" });
-        navigate(`/view/wo-file/${r.fileId}`, { replace: true });
+        setOrder(w);
+        setName(fileStem(w.validationForm.name));
       } catch (e) { setError((e as Error).message); }
     })();
   }, [id, navigate, can]);
-  return <div className="fv"><TopBar kind="Validation form" title={error ? "Couldn't open" : "Opening…"} />{error ? <div className="fv-msg error">{error}</div> : <div className="fv-msg">Making this order's copy of the form…</div>}</div>;
+  const start = async () => {
+    if (!order?.validationForm) return;
+    const check = withTypedName(order.validationForm.name, name);
+    if (check.error) { setError(check.error); return; }
+    setBusy(true); setError("");
+    try {
+      const r = await api<{ fileId: string }>(`/api/wo/${id}/validation/fill`, { method: "POST", body: { fileName: name.trim() || null } });
+      navigate(`/view/wo-file/${r.fileId}`, { replace: true });
+    } catch (e) { setError((e as Error).message); setBusy(false); }
+  };
+  const blank = order?.validationForm;
+  const ext = blank?.name.includes(".") ? "." + blank.name.split(".").pop() : "";
+  return (
+    <div className="fv">
+      <TopBar kind="Validation form" title={error && !blank ? "Couldn't open" : (blank?.title ?? "Opening…")} sub={order?.number} />
+      {error && !blank ? <div className="fv-msg error">{error}</div>
+        : !blank ? <div className="fv-msg">Opening…</div>
+        : <div className="fv-msg">
+            <p>This starts this order's copy of the blank. The blank isn't touched. Type any file name, for example WO-VAL-2026-001 or TRP-2026-001. The {ext || "original"} extension is kept.</p>
+            {error && <div className="error">{error}</div>}
+            <label>File name <input className="mono" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></label>
+            <p><button className="btn primary" disabled={busy} onClick={start}>{busy ? "Starting…" : "Start and open"}</button></p>
+          </div>}
+    </div>
+  );
 }
 
 type EditorCfg = { documentServerUrl: string; config: Record<string, unknown> };

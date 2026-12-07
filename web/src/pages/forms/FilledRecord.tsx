@@ -95,7 +95,7 @@ export function FilledRecord() {
       </table>
 
       {copying && <FillDialog title="Copy to reuse" note={`Starts a new copy with everything filled in on this copy, under the same file name. This copy isn't changed.`} onClose={() => setCopying(false)}
-        onGo={async (body) => { const r = await api<{ id: string }>(`/api/forms/filled/${f.id}/copy`, { method: "POST", body }); setCopying(false); navigate(`/forms/filled/${r.id}`); }} />}
+        onGo={async (body) => { const r = await api<{ id: string }>(`/api/forms/filled/${f.id}/copy`, { method: "POST", body: { workOrderId: body.workOrderId, reference: body.reference } }); setCopying(false); navigate(`/forms/filled/${r.id}`); }} />}
       {completing && (
         <div className="modal-back" onClick={() => setCompleting(false)}>
           <div className="modal" role="dialog" aria-modal onClick={(e) => e.stopPropagation()}>

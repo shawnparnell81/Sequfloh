@@ -95,3 +95,30 @@ export function filledAtFolder<T extends { reference: string | null }>(rows: T[]
   const folders = [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }));
   return { folders, forms };
 }
+
+/** The file name without its extension. A name with no extension is returned as-is. */
+export function fileStem(name: string): string {
+  const i = name.lastIndexOf(".");
+  return i <= 0 ? name : name.slice(0, i);
+}
+
+const nameForbidden = new RegExp('[' + String.fromCharCode(92) + '/:*?"<>|]');
+
+/**
+ * Builds a file name from what the person typed, keeping the original extension. Blank uses the original name.
+ * The typed text is used as-is (no numbering). Only Windows-illegal characters are refused.
+ */
+export function withTypedName(original: string, typed: string | null | undefined): { name: string; error?: string } {
+  const raw = (typed ?? "").trim();
+  if (!raw) return { name: original };
+  const ext = original.includes(".") && original.lastIndexOf(".") > 0 ? original.slice(original.lastIndexOf(".") + 1) : "";
+  let stem = raw;
+  if (ext && stem.toLowerCase().endsWith("." + ext.toLowerCase())) stem = stem.slice(0, -(ext.length + 1));
+  const name = ext ? `${stem}.${ext}` : stem;
+  if (!name) return { name: original, error: "A name is required." };
+  if (name.length > 255) return { name, error: "Names can be up to 255 characters." };
+  if (name !== name.trim() || name.endsWith(".")) return { name, error: "Names can't start or end with a space or end with a dot." };
+  if (name === "." || name === "..") return { name, error: "That name isn't allowed." };
+  if (nameForbidden.test(name) || /[\x00-\x1f]/.test(name)) return { name, error: 'Names can\'t contain \\ / : * ? " < > |' };
+  return { name };
+}

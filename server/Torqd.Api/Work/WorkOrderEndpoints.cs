@@ -30,6 +30,8 @@ public record WoCrewAdd(Guid UserId);
 public record WoDrawingLink(Guid DrawingId);
 
 /// <summary>Work orders: every type, opt-in sign-off, repair parts lists and work instructions, FAI drawings and validation forms, crew, closer and clocks.</summary>
+public record WoFillRequest(string? FileName = null);
+
 public static class WorkOrderEndpoints
 {
     /// <summary>The sign-off note recorded when the person closing an order without a separate sign-off signs it off as completed.</summary>
@@ -571,8 +573,12 @@ public static class WorkOrderEndpoints
         }).RequireAny(Permissions.WoView);
 
         // Fill the validation form: makes this order's filled copy of the blank from the Forms library (once) and returns it. The blank is never written to.
-        g.MapPost("/{id:guid}/validation/fill", async (Guid id, TorqdDb db, FormsService forms, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        // The person can type a file name (the blank's extension is kept). Opening again returns the existing copy; the name is not changed.
+        g.MapPost("/{id:guid}/validation/fill", async (Guid id, HttpRequest request, TorqdDb db, FormsService forms, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
+            WoFillRequest? req = null;
+            if (request.ContentLength > 0 && request.HasJsonContentType())
+                req = await request.ReadFromJsonAsync<WoFillRequest>(ct);
             var w = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
             if (w is null) return Results.NotFound();
             if (w.ValidationFormId is not { } tid) return Validate.Problem("No validation form is linked to this order.", 409);
@@ -580,10 +586,11 @@ public static class WorkOrderEndpoints
             if (existing is not null) return Results.Ok(new { fileId = existing.FileId, filledId = existing.Id, created = false });
             var t = await db.FormTemplates.AsNoTracking().FirstOrDefaultAsync(x => x.Id == tid, ct);
             if (t is null) return Validate.Problem("The blank form is gone.", 404);
-            var (f, err) = await forms.FillAsync(t, id, null, await FileEndpoints.ActorAsync(current), ct);
-            if (f is null) return Validate.Problem(err!, 409);
-            await audit.RecordAsync("create", "work-order", id.ToString(), $"Started {t.Title} on {w.Number}");
-            return Results.Ok(new { fileId = f.FileId, filledId = f.Id, created = true });
+            var (f, err) = await forms.FillAsync(t, id, null, await FileEndpoints.ActorAsync(current), ct, req?.FileName);
+            if (f is null) return Validate.Problem(err!, FileNames.IsNameProblem(err) ? 400 : 409);
+            var filledName = await db.Files.Where(x => x.Id == f.FileId).Select(x => x.Name).FirstAsync(ct);
+            await audit.RecordAsync("create", "work-order", id.ToString(), $"Started {t.Title} on {w.Number} as {filledName}");
+            return Results.Ok(new { fileId = f.FileId, filledId = f.Id, created = true, fileName = filledName });
         }).RequireAny(Permissions.WoWork);
 
         // ---------- Files on the order: filled forms and attachments ----------
