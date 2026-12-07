@@ -229,7 +229,7 @@ cd server/Torqd.Api && dotnet ef migrations add <Name> -o Data/Migrations
 ```
 
 ## X: Drive sync
-- One-way copy of new and changed files from the company X: drive into the app, run by a small PowerShell program on a Windows computer that can see the drive (kept outside this repo).
+- One-way copy of new and changed files from X:\Engineering\ISO Compliance Documents into the matching File Room folder, run by a small PowerShell program on a Windows computer that can see the drive (kept outside this repo). Other Engineering folders are ignored until they are added in the program's IncludeFolders setting.
 - Admin > X: Drive sync (`settings.manage`): a tick box that turns it on, a sync key that is shown once when it's made (only its hash is kept) and can be revoked, and the sync log (each run's counts, and the paths that need a look).
 - The program checks paths in batches (`POST /api/xdrive/check`, size and time first, a hash only when the size matches) and sends only new or changed files (`POST /api/xdrive/upload` with the relative path, bytes, SHA-256 and last-modified time). A dry run changes nothing.
 - File Room paths are found by folder name (ignoring case) from the top of the File Room, so `X:\Engineering\ISO Compliance Documents\...` lands in `ISO Compliance documents/...`. Drawing paths are found the same way in the drawing folders. Missing folders are made with the exact X: names; file names are never changed.

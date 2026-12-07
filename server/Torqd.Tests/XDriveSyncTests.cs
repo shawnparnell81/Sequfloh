@@ -176,6 +176,11 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/~$FRM-QA-001.docx", bytes, DateTime.UtcNow)).GetProperty("action").GetString());
         Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/Thumbs.db", bytes, DateTime.UtcNow)).GetProperty("action").GetString());
         Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/work.tmp", bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+
+        // other Engineering folders aren't in the app yet and must not be created
+        Assert.Equal("skipped", (await Check(sync, "files", "Part Drawings/CSA Drawings/1001.pdf", bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal("skipped", (await Upload(sync, "files", "Part Drawings/CSA Drawings/1001.pdf", bytes, DateTime.UtcNow)).GetProperty("outcome").GetString());
+        Assert.Equal(0, Db(db => db.Folders.Count(f => f.NameKey == "part drawings")));
     }
 
     [Fact]
@@ -206,8 +211,8 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
     {
         var (admin, sync) = await SetupAsync();
         var t0 = DateTime.UtcNow.AddMinutes(-30);
-        var keep = (await Upload(sync, "files", "Projects/Keep.pdf", Text("keep"), t0)).GetProperty("id").GetGuid();
-        var gone = (await Upload(sync, "files", "Projects/Gone.pdf", Text("gone"), t0)).GetProperty("id").GetGuid();
+        var keep = (await Upload(sync, "files", "ISO Compliance Documents/Projects/Keep.pdf", Text("keep"), t0)).GetProperty("id").GetGuid();
+        var gone = (await Upload(sync, "files", "ISO Compliance Documents/Projects/Gone.pdf", Text("gone"), t0)).GetProperty("id").GetGuid();
 
         // a later pass that no longer lists Keep.pdf (deleted on X:) leaves it alone: the sync has no way to delete
         var end = await sync.PostAsJsonAsync($"/api/xdrive/runs/{Guid.NewGuid()}/end", new { scanned = 1, errors = Array.Empty<object>() });
@@ -217,10 +222,10 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         // someone deletes Gone.pdf in the app: the sync doesn't put it back, and flags it
         Assert.True((await admin.DeleteAsync($"/api/files/{gone}")).IsSuccessStatusCode);
         Assert.False(Db(db => db.Files.Any(f => f.Id == gone)));
-        Assert.Equal("review", (await Upload(sync, "files", "Projects/Gone.pdf", Text("gone"), t0)).GetProperty("outcome").GetString());
+        Assert.Equal("review", (await Upload(sync, "files", "ISO Compliance Documents/Projects/Gone.pdf", Text("gone"), t0)).GetProperty("outcome").GetString());
         Assert.Equal(1, Db(db => db.Files.Count()));
         var log = await Json(await admin.GetAsync("/api/admin/xdrive"));
-        Assert.Contains(log.GetProperty("flagged").EnumerateArray(), f => f.GetProperty("path").GetString() == "Projects/Gone.pdf");
+        Assert.Contains(log.GetProperty("flagged").EnumerateArray(), f => f.GetProperty("path").GetString() == "ISO Compliance Documents/Projects/Gone.pdf");
     }
 
     [Fact]
@@ -230,7 +235,7 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         var t0 = DateTime.UtcNow.AddMinutes(-30);
 
         // a File Room file the lock marked
-        var path = "Quality/Locked/FRM-VAL-001 CSA Validation - 1001.xlsx";
+        var path = "ISO Compliance Documents/Quality/Locked/FRM-VAL-001 CSA Validation - 1001.xlsx";
         var id = (await Upload(sync, "files", path, Text("filled and submitted"), t0)).GetProperty("id").GetGuid();
         Db(db => db.Database.ExecuteSqlRaw("update files set \"LockedAt\" = now() where \"Id\" = {0}", id));
         var up = await Upload(sync, "files", path, Text("someone changed the X: copy"), t0.AddMinutes(10));
@@ -239,7 +244,7 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         Assert.Equal(1, Db(db => db.Files.First(f => f.Id == id).CurrentVersion));
 
         // a File Room file saved from a locked filled form
-        var path2 = "Quality/Locked/Saved copy.xlsx";
+        var path2 = "ISO Compliance Documents/Quality/Locked/Saved copy.xlsx";
         var id2 = (await Upload(sync, "files", path2, Text("saved copy"), t0)).GetProperty("id").GetGuid();
         Db(db =>
         {
@@ -291,7 +296,7 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
     {
         var (admin, sync) = await SetupAsync();
         var t0 = DateTime.UtcNow.AddMinutes(-30);
-        var path = "Quality/Log.xlsx";
+        var path = "ISO Compliance Documents/Quality/Log.xlsx";
         var id = (await Upload(sync, "files", path, Text("x1"), t0)).GetProperty("id").GetGuid();
 
         // edited in the app
@@ -306,9 +311,9 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         Assert.Equal(Sha(Text("edited in app")), await CurrentSha(id));
 
         // a file that was never synced and is newer in the app than on X: is also left alone
-        var form = new MultipartFormDataContent { { new StringContent("new"), "mode" }, { new ByteArrayContent(Text("app copy")), "files", "Other.xlsx" }, { new StringContent("Quality/Other.xlsx"), "paths" } };
+        var form = new MultipartFormDataContent { { new StringContent("new"), "mode" }, { new ByteArrayContent(Text("app copy")), "files", "Other.xlsx" }, { new StringContent("ISO Compliance documents/Quality/Other.xlsx"), "paths" } };
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/files/upload", form)).StatusCode);
-        Assert.Equal("conflict", (await Upload(sync, "files", "Quality/Other.xlsx", Text("old X copy!"), DateTime.UtcNow.AddDays(-30))).GetProperty("outcome").GetString());
+        Assert.Equal("conflict", (await Upload(sync, "files", "ISO Compliance Documents/Quality/Other.xlsx", Text("old X copy!"), DateTime.UtcNow.AddDays(-30))).GetProperty("outcome").GetString());
 
         var log = await Json(await admin.GetAsync("/api/admin/xdrive"));
         Assert.Equal(2, log.GetProperty("flagged").GetArrayLength());
@@ -318,8 +323,8 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
     public async Task A_dry_run_changes_nothing()
     {
         var (_, sync) = await SetupAsync();
-        Assert.Equal("new", (await Check(sync, "files", "Projects/New.pdf", Text("n"), DateTime.UtcNow, dryRun: true)).GetProperty("action").GetString());
-        Assert.Equal("skipped", (await Check(sync, "files", "Projects/~$New.docx", Text("n"), DateTime.UtcNow, dryRun: true)).GetProperty("action").GetString());
+        Assert.Equal("new", (await Check(sync, "files", "ISO Compliance Documents/Projects/New.pdf", Text("n"), DateTime.UtcNow, dryRun: true)).GetProperty("action").GetString());
+        Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/Projects/~$New.docx", Text("n"), DateTime.UtcNow, dryRun: true)).GetProperty("action").GetString());
         Assert.Equal(0, Db(db => db.XDriveItems.Count()));
         Assert.Equal(0, Db(db => db.XDriveRuns.Count()));
         Assert.Equal(0, Db(db => db.Files.Count()));

@@ -58,6 +58,11 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
     // Fuel Pump drawings: only the ALL folder is in the app, as with the drawings import.
     private static readonly HashSet<string> FuelPumpLeftOut = ["oreilly's", "o'reilly's", "oreillys", "o'reilly", "oreilly", "napa", "bobcat"];
 
+    /// <summary>The only File Room folder in the app so far. More can be added later without changing this list in code: the client already has IncludeFolders.</summary>
+    public static readonly string[] IncludedFileFolders = ["iso compliance documents"];
+
+    public static bool IsIncludedFilePath(string[] segs) => segs.Length > 0 && IncludedFileFolders.Contains(FileNames.Key(segs[0]));
+
     /// <summary>Temp and lock files are never synced: Office owner files (~$), LibreOffice locks, Thumbs.db, desktop.ini and .tmp files.</summary>
     public static bool IsTempName(string name)
     {
@@ -77,6 +82,9 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         if (segs.Any(IsTempName)) return new("skipped", "Temp or lock file.");
         foreach (var s in segs)
             if (FileNames.Problem(s) is { } p) return new("error", $"\"{s}\": {p}");
+        // Only ISO Compliance Documents is in the app so far. Other Engineering folders are left out until they are added to IncludeFolders.
+        if (item.Target == SyncTarget.Files && !IsIncludedFilePath(segs))
+            return new("skipped", "Outside the folders the sync is set to copy (ISO Compliance Documents).");
         var rec = await db.XDriveItems.AsNoTracking().FirstOrDefaultAsync(x => x.Target == item.Target && x.PathKey == PathKey(segs), ct);
         return item.Target == SyncTarget.Files ? await DecideFileAsync(item, segs, rec, ct) : await DecideDrawingAsync(item, segs, rec, ct);
     }
