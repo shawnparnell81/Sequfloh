@@ -584,4 +584,72 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         Assert.Equal("1003.pdf", added.Revisions.Single().FileName);
         Assert.Equal(2, Db(db => db.Drawings.Count()));
     }
+
+    private static async Task<JsonElement> Folders(HttpClient c, bool dryRun, params (string target, string path)[] folders)
+    {
+        var r = await c.PostAsJsonAsync("/api/xdrive/folders", new
+        {
+            runId = Guid.NewGuid(), kind = "scan", computer = "TEST-PC", dryRun,
+            folders = folders.Select(f => new { target = f.target, path = f.path }).ToArray(),
+        });
+        Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        return await Json(r);
+    }
+
+    [Fact]
+    public async Task Empty_folders_are_created_with_the_X_names_and_existing_folders_are_left_as_they_are()
+    {
+        var (admin, sync) = await SetupAsync();
+        var made = await admin.PostAsJsonAsync("/api/files/folders", new { name = "ctw automation" });
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        var keep = await admin.PostAsJsonAsync("/api/files/folders", new { name = "Templates" });
+        Assert.Equal(HttpStatusCode.Created, keep.StatusCode);
+        var family = await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "CSA Drawings" });
+        Assert.Equal(HttpStatusCode.OK, family.StatusCode);
+
+        var dry = await Folders(sync, dryRun: true, ("files", "CTW Automation/Empty/Nested"), ("drawings", "CSA Drawings/1001/Notes"));
+        Assert.Equal("new", dry.GetProperty("results")[0].GetProperty("action").GetString());
+        Assert.Equal(0, Db(db => db.Folders.Count(f => f.Name == "Empty" || f.Name == "Nested")));
+        Assert.Equal(0, Db(db => db.DrawingFolders.Count(f => f.Name == "Notes")));
+
+        var madeFolders = await Folders(sync, dryRun: false,
+            ("files", "CTW Automation/Empty/Nested"),
+            ("files", "Not A Real Folder/Empty"),
+            ("files", "Part drawings/Empty"),
+            ("files", "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/EmptyBatch"),
+            ("files", "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/EmptyBatch/~$Temp"),
+            ("drawings", "CSA Drawings/1001/Notes"),
+            ("drawings", "Fuel Pump Drawings/NAPA/SkipMe"));
+        var results = madeFolders.GetProperty("results");
+        Assert.Equal("added", results[0].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[1].GetProperty("action").GetString());
+        Assert.Contains("Not A Real Folder", results[1].GetProperty("message").GetString());
+        Assert.Equal("skipped", results[2].GetProperty("action").GetString());
+        Assert.Equal("added", results[3].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[4].GetProperty("action").GetString());
+        Assert.Equal("added", results[5].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[6].GetProperty("action").GetString());
+
+        Assert.Equal("ctw automation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "ctw automation").Name));
+        Assert.Equal("Empty", Db(db => db.Folders.Single(f => f.NameKey == "empty").Name));
+        Assert.Equal("Nested", Db(db => db.Folders.Single(f => f.NameKey == "nested").Name));
+        Assert.Equal("Templates", Db(db => db.Folders.Single(f => f.NameKey == "templates").Name));
+        Assert.Equal(0, Db(db => db.Folders.Count(f => f.NameKey == "not a real folder" || f.NameKey == "part drawings")));
+        Assert.Equal("EmptyBatch", Db(db => db.WorkInstructionFolders.Single(f => f.NameKey == "emptybatch").Name));
+        Assert.Equal("TST _Work_Instructions", Db(db => db.WorkInstructionFolders.Single(f => f.ParentId == null && f.NameKey == "tst _work_instructions").Name));
+        Assert.Equal(0, Db(db => db.WorkInstructions.Count()));
+        Assert.Equal(0, Db(db => db.WorkInstructionFolders.Count(f => f.NameKey.StartsWith("~$"))));
+
+        Assert.Equal("CSA Drawings", Db(db => db.DrawingFolders.Single(f => f.ParentId == null).Name));
+        Assert.Equal("1001", Db(db => db.DrawingFolders.Single(f => f.NameKey == "1001").Name));
+        Assert.Equal("Notes", Db(db => db.DrawingFolders.Single(f => f.NameKey == "notes").Name));
+        Assert.Equal(0, Db(db => db.DrawingFolders.Count(f => f.NameKey == "napa" || f.NameKey == "skipme")));
+        Assert.Equal(0, Db(db => db.Drawings.Count()));
+
+        var again = await Folders(sync, dryRun: false, ("files", "ctw automation/empty/nested"), ("drawings", "csa drawings/1001/notes"));
+        Assert.Equal("unchanged", again.GetProperty("results")[0].GetProperty("action").GetString());
+        Assert.Equal("unchanged", again.GetProperty("results")[1].GetProperty("action").GetString());
+        Assert.Equal("ctw automation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "ctw automation").Name));
+        Assert.Equal("CSA Drawings", Db(db => db.DrawingFolders.Single(f => f.ParentId == null).Name));
+    }
 }

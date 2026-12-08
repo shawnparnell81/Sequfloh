@@ -155,7 +155,30 @@ function New-Entry($root, [IO.FileInfo]$fi) {
     if ($root.Prefix) { $rel = if ($rel) { $root.Prefix + '/' + $rel } else { $root.Prefix } }
     $mod = $fi.LastWriteTimeUtc
     $mod = [DateTime]::new($mod.Ticks - ($mod.Ticks % [TimeSpan]::TicksPerSecond), [DateTimeKind]::Utc)
-    [pscustomobject]@{ Target = $root.Target; Rel = $rel; Full = $fi.FullName; Size = $fi.Length; Modified = $mod; Key = ($root.Target + '|' + $rel.ToLowerInvariant()) }
+    [pscustomobject]@{ Target = $root.Target; Rel = $rel; Full = $fi.FullName; Size = $fi.Length; Modified = $mod; Key = ($root.Target + '|' + $rel.ToLowerInvariant()); IsFolder = $false }
+}
+
+# A folder entry. The drawings root itself is not a folder in the app; every folder under it is. File roots use their IncludeFolders name.
+function New-FolderEntry($root, [string]$Dir) {
+    $leaf = Split-Path -Leaf $Dir
+    if (Test-TempName $leaf) { return $null }
+    $dirTrim = $Dir.TrimEnd('\', '/')
+    $rootTrim = $root.Path.TrimEnd('\', '/')
+    $isRoot = ($dirTrim.Equals($rootTrim, [StringComparison]::OrdinalIgnoreCase))
+    if ($isRoot) {
+        if (-not $root.Prefix) { return $null }
+        $rel = $root.Prefix
+    } else {
+        if (-not $Dir.StartsWith($root.Path, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+        $rel = $Dir.Substring($root.Path.Length).TrimStart('\', '/').Replace('\', '/')
+        if ($root.Prefix) { $rel = $root.Prefix + '/' + $rel }
+    }
+    if (-not $rel) { return $null }
+    foreach ($part in $rel.Split('/')) { if (Test-TempName $part) { return $null } }
+    $di = New-Object IO.DirectoryInfo $Dir
+    $mod = $di.LastWriteTimeUtc
+    $mod = [DateTime]::new($mod.Ticks - ($mod.Ticks % [TimeSpan]::TicksPerSecond), [DateTimeKind]::Utc)
+    [pscustomobject]@{ Target = $root.Target; Rel = $rel; Full = $di.FullName; Size = [long]0; Modified = $mod; Key = ($root.Target + '|folder|' + $rel.ToLowerInvariant()); IsFolder = $true }
 }
 
 # Walks one root folder. A folder that can't be read is noted and skipped; the rest of the walk carries on.
@@ -167,6 +190,8 @@ function Get-Entries($root, $allRoots, $problems, [string]$Start) {
     while ($stack.Count -gt 0) {
         $dir = $stack.Pop()
         try {
+            $folderEntry = New-FolderEntry $root $dir
+            if ($null -ne $folderEntry) { $list.Add($folderEntry) }
             $di = New-Object IO.DirectoryInfo $dir
             foreach ($sub in $di.EnumerateDirectories()) {
                 if ($sub.Name.ToLowerInvariant() -match $SkipDirs) { continue }
@@ -314,11 +339,60 @@ function Send-File($cfg, $client, $e, [string]$runId, [string]$Kind) {
     return [string]$result.outcome
 }
 
+# Sends folder paths, including empty ones. An existing folder in TORQ'D is left as it is.
+function Send-Folders($cfg, $client, $state, $folders, [string]$Kind, $dryList) {
+    $counts = @{ new = 0; added = 0; unchanged = 0; skipped = 0; error = 0 }
+    if ($null -eq $folders -or $folders.Count -eq 0) { return $counts }
+    $runId = [guid]::NewGuid().ToString()
+    $skipLogged = @{}
+    $list = New-Object System.Collections.Generic.List[object]
+    foreach ($e in $folders) { $list.Add($e) }
+    for ($i = 0; $i -lt $list.Count; $i += $BatchSize) {
+        $batch = $list.GetRange($i, [Math]::Min($BatchSize, $list.Count - $i))
+        $items = @($batch | ForEach-Object { @{ target = $_.Target; path = $_.Rel } })
+        $res = Send-Json $client "$($cfg.ServerUrl)/api/xdrive/folders" @{ runId = $runId; kind = $Kind; computer = $env:COMPUTERNAME; dryRun = [bool]$DryRun; folders = $items }
+        for ($j = 0; $j -lt $batch.Count; $j++) {
+            $e = $batch[$j]; $r = $res.results[$j]
+            switch ($r.action) {
+                'new' {
+                    $counts.new++
+                    if ($null -ne $dryList) { $dryList.Add([pscustomobject]@{ Target = $e.Target; Path = $e.Rel; Action = 'folder'; Note = 'Folder will be created with this name. A folder already in TORQ''D is left as it is.' }) }
+                }
+                'added' {
+                    $counts.added++
+                    if (-not $DryRun) { Set-State $state $e 'added'; Write-Log ("added folder: {0} ({1})" -f $e.Rel, $e.Target) }
+                }
+                'unchanged' {
+                    $counts.unchanged++
+                    if (-not $DryRun) { Set-State $state $e 'unchanged' }
+                }
+                'error' {
+                    $counts.error++
+                    Write-Log ("error: {0} - {1}" -f $e.Rel, $r.message)
+                }
+                default {
+                    $counts.skipped++
+                    if ($r.message) {
+                        $mk = [string]$r.message
+                        if (-not $skipLogged.ContainsKey($mk)) { $skipLogged[$mk] = $true; Write-Log ("skipped: {0} - {1}" -f $e.Rel, $r.message) }
+                    }
+                }
+            }
+        }
+        if (-not $DryRun) { Save-State $state }
+    }
+    if (-not $DryRun) {
+        try { Send-Json $client "$($cfg.ServerUrl)/api/xdrive/runs/$runId/end" @{ scanned = $list.Count; errors = @() } | Out-Null } catch { Write-Log "Couldn't write the folder run to the sync log: $($_.Exception.Message)" }
+    }
+    return $counts
+}
+
 # ---------------------------------------------------------------- full scan
 
 function Invoke-FullScan($cfg, $client, $state, $roots, $dryList) {
     $problems = New-Object System.Collections.Generic.List[object]
     $changed = New-Object System.Collections.Generic.List[object]
+    $folderChanged = New-Object System.Collections.Generic.List[object]
     $scanned = 0
     foreach ($r in $roots) {
         if (-not (Test-Path -LiteralPath $r.Path)) {
@@ -332,13 +406,20 @@ function Invoke-FullScan($cfg, $client, $state, $roots, $dryList) {
             continue
         }
         $all = Get-Entries $r $roots $problems $null
-        $scanned += $all.Count
-        foreach ($e in $all) { if ($DryRun -or (Test-Changed $state $e)) { $changed.Add($e) } }
+        foreach ($e in $all) {
+            if ($e.IsFolder) { if ($DryRun -or (Test-Changed $state $e)) { $folderChanged.Add($e) } }
+            else { $scanned++; if ($DryRun -or (Test-Changed $state $e)) { $changed.Add($e) } }
+        }
     }
-    if ($scanned -eq 0 -and $problems.Count -eq 0) { return $null }
+    if ($scanned -eq 0 -and $folderChanged.Count -eq 0 -and $problems.Count -eq 0) { return $null }
+    $fc = Send-Folders $cfg $client $state $folderChanged 'scan' $dryList
     if ($DryRun) { Write-Host "Found $scanned files. Asking TORQ'D about them..." }
-    $c = Invoke-Pass $cfg $client $state $changed 'scan' $scanned $problems $dryList
-    if (-not $DryRun) { Write-Log ("Scan: {0} files checked, {1} new or changed. Added {2}, updated {3}, unchanged {4}, left alone {5}, busy {6}, errors {7}." -f $scanned, $changed.Count, $c.added, $c.updated, $c.unchanged, $c.skipped, $c.busy, ($c.error + $problems.Count)) }
+    $c = $null
+    if ($changed.Count -gt 0 -or $scanned -gt 0) { $c = Invoke-Pass $cfg $client $state $changed 'scan' $scanned $problems $dryList }
+    if ($null -eq $c) { $c = @{ added = 0; updated = 0; unchanged = 0; skipped = 0; busy = 0; error = 0; new = 0; update = 0; wouldcheck = 0 } }
+    $c.foldersNew = $fc['new']
+    $c.foldersAdded = $fc['added']
+    if (-not $DryRun) { Write-Log ("Scan: {0} files checked, {1} new or changed. Added {2}, updated {3}, unchanged {4}, left alone {5}, busy {6}, errors {7}. Folders added {8}." -f $scanned, $changed.Count, $c.added, $c.updated, $c.unchanged, $c.skipped, $c.busy, ($c.error + $problems.Count + $fc['error']), $fc['added']) }
     return $c
 }
 
@@ -360,6 +441,7 @@ if ($DryRun) {
     if ($dryList.Count -gt 0) { $dryList | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8 }
     Write-Host ''
     Write-Host ("Would add:        {0}" -f $c.new)
+    Write-Host ("Would add folders:{0}  (empty folders too; a folder already in TORQ'D is left as it is)" -f $c.foldersNew)
     Write-Host ("Would update:     {0}" -f $c.update)
     Write-Host ("Already the same: {0}" -f $c.unchanged)
     Write-Host ("Would check:      {0}  (same size as the app copy; the real sync compares the contents)" -f $c.wouldcheck)
@@ -453,7 +535,12 @@ try {
                 if ($null -eq $root) { continue }
                 if (Test-Path -LiteralPath $p -PathType Container) {
                     $probs = New-Object System.Collections.Generic.List[object]
-                    foreach ($e in (Get-Entries $root $roots $probs $p)) { if (Test-Changed $state $e) { $ready.Add($e) } }
+                    $readyFolders = New-Object System.Collections.Generic.List[object]
+                    foreach ($e in (Get-Entries $root $roots $probs $p)) {
+                        if (-not (Test-Changed $state $e)) { continue }
+                        if ($e.IsFolder) { $readyFolders.Add($e) } else { $ready.Add($e) }
+                    }
+                    if ($readyFolders.Count -gt 0) { Send-Folders $cfg $client $state $readyFolders 'watch' $null | Out-Null }
                     continue
                 }
                 if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { continue }

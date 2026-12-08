@@ -10,6 +10,8 @@ using Torqd.Api.Services;
 namespace Torqd.Api.Sync;
 
 public record SyncCheckItem(string Target, string Path, long Size, DateTime Modified, string? Sha256);
+public record SyncFolderItem(string Target, string Path);
+public record SyncFoldersRequest(Guid RunId, string? Kind, string? Computer, bool DryRun, List<SyncFolderItem>? Folders);
 public record SyncCheckRequest(Guid RunId, string? Kind, string? Computer, bool DryRun, List<SyncCheckItem>? Items);
 public record SyncProblem(string Path, string Message);
 public record SyncRunEnd(int Scanned, List<SyncProblem>? Errors);
@@ -625,6 +627,126 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         }
         _drawingFolders = null;
         return (current, null);
+    }
+
+    /// <summary>
+    /// Creates folders that are on the X: drive and missing in the app, including empty ones. An existing folder is left as it is:
+    /// its name is not changed to match the X: spelling, and nothing is deleted or moved because a folder is missing on X:.
+    /// </summary>
+    public async Task<List<object>> SyncFoldersAsync(SyncFoldersRequest req, CancellationToken ct)
+    {
+        var results = new List<object>();
+        var run = req.DryRun ? null : await RunAsync(req.RunId, req.Kind, req.Computer, ct);
+        var fileMap = (await db.Folders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct))
+            .GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+        var drawMap = (await db.DrawingFolders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct))
+            .GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+        var wiMap = (await db.WorkInstructionFolders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct))
+            .GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+        foreach (var folder in req.Folders ?? [])
+        {
+            string action;
+            string? message;
+            try { (action, message) = await OneFolderAsync(folder, req.DryRun, fileMap, drawMap, wiMap, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { action = "error"; message = Short(e.Message); }
+            results.Add(new { target = folder.Target, path = folder.Path, action, message });
+            if (run is null) continue;
+            if (action == "added") Count(run, "added", folder.Path, message);
+            else if (action == "unchanged") Count(run, "unchanged", folder.Path, null);
+            else
+            {
+                Count(run, action, folder.Path, message);
+                if (action == "skipped" && message is not null) run.Note($"{folder.Path}: {message}");
+            }
+        }
+        if (run is not null) { run.LastAt = DateTime.UtcNow; _folders = null; _drawingFolders = null; await db.SaveChangesAsync(ct); }
+        return results;
+    }
+
+    private async Task<(string Action, string? Message)> OneFolderAsync(SyncFolderItem folder, bool dryRun,
+        Dictionary<(Guid?, string), Guid> fileMap, Dictionary<(Guid?, string), Guid> drawMap, Dictionary<(Guid?, string), Guid> wiMap, CancellationToken ct)
+    {
+        if (!SyncTarget.Known(folder.Target)) return ("error", "Unknown target.");
+        var segs = FileNames.SplitPath(folder.Path);
+        if (segs is null || segs.Length == 0) return ("error", "That path isn't allowed.");
+        if (segs.Any(IsTempName)) return ("skipped", "Temp or lock file.");
+        foreach (var s in segs)
+            if (FileNames.Problem(s) is { } problem) return ("error", $"\"{s}\": {problem}");
+        var drawings = folder.Target == SyncTarget.Drawings;
+        if (!drawings && FileNames.Key(segs[0]) == "part drawings")
+            return ("skipped", "Part drawings are not copied into the File Room. Set DrawingsFolder to that folder so new drawings sync to the Drawings page. This folder was left out.");
+        if (!drawings && !IsIncludedFilePath(segs))
+            return ("skipped", $"\"{segs[0]}\" isn't one of the X: folders the sync copies into the File Room. Check the spelling in config.txt. Nothing from it was added.");
+        if (drawings && segs.Length >= 2 && segs[0].Equals("Fuel Pump Drawings", StringComparison.OrdinalIgnoreCase) && FuelPumpLeftOut.Contains(segs[1].ToLowerInvariant()))
+            return ("skipped", "Fuel Pump drawings: only the ALL folder is in the app.");
+        var map = drawings ? drawMap : fileMap;
+        var exists = WalkFolders(map, segs).found;
+        var wiSegs = IsWorkInstructionFolderPath(segs) ? segs[2..] : null;
+        var wiMissing = wiSegs is not null && !WalkFolders(wiMap, wiSegs).found;
+        if (exists && !wiMissing) return ("unchanged", null);
+        if (dryRun) return ("new", "This folder will be created with the X: name. A folder already in the app is left as it is.");
+        if (!exists)
+        {
+            if (drawings)
+            {
+                var (_, err) = await EnsureDrawingFolderPathAsync(segs, ct);
+                if (err is not null) return ("error", err);
+                RememberCreated(drawMap, segs, await IdsAlongAsync(segs, drawings: true, ct));
+            }
+            else
+            {
+                var (_, err) = await files.EnsureFolderPathAsync(null, segs, SyncActor);
+                if (err is not null) return ("error", err);
+                RememberCreated(fileMap, segs, await IdsAlongAsync(segs, drawings: false, ct));
+            }
+        }
+        if (wiMissing)
+        {
+            var (_, err) = await EnsureWorkInstructionFoldersAsync(wiSegs!, ct);
+            if (err is not null) return ("error", err);
+            RememberCreated(wiMap, wiSegs!, await WiIdsAlongAsync(wiSegs!, ct));
+        }
+        return ("added", "Created the folder. Existing folders were not renamed or moved.");
+    }
+
+    private static void RememberCreated(Dictionary<(Guid?, string), Guid> map, string[] segs, IReadOnlyList<Guid> ids)
+    {
+        Guid? parent = null;
+        for (var i = 0; i < segs.Length && i < ids.Count; i++)
+        {
+            map[(parent, FileNames.Key(segs[i]))] = ids[i];
+            parent = ids[i];
+        }
+    }
+
+    private async Task<List<Guid>> IdsAlongAsync(string[] segs, bool drawings, CancellationToken ct)
+    {
+        var ids = new List<Guid>();
+        Guid? current = null;
+        foreach (var seg in segs)
+        {
+            var key = FileNames.Key(seg);
+            var id = drawings
+                ? await db.DrawingFolders.Where(f => f.ParentId == current && f.NameKey == key).Select(f => f.Id).FirstAsync(ct)
+                : await db.Folders.Where(f => f.ParentId == current && f.NameKey == key).Select(f => f.Id).FirstAsync(ct);
+            ids.Add(id);
+            current = id;
+        }
+        return ids;
+    }
+
+    private async Task<List<Guid>> WiIdsAlongAsync(string[] segs, CancellationToken ct)
+    {
+        var ids = new List<Guid>();
+        Guid? current = null;
+        foreach (var seg in segs)
+        {
+            var key = FileNames.Key(seg);
+            var id = await db.WorkInstructionFolders.Where(f => f.ParentId == current && f.NameKey == key).Select(f => f.Id).FirstAsync(ct);
+            ids.Add(id);
+            current = id;
+        }
+        return ids;
     }
 
     private async Task<string?> CurrentShaAsync(StoredFile f, CancellationToken ct) =>

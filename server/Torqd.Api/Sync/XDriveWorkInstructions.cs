@@ -15,6 +15,13 @@ public partial class XDriveSync
         && FileNames.Key(segs[1]) == "02_procedures"
         && WorkInstructionFolderNames.Contains(FileNames.Key(segs[2]));
 
+    /// <summary>A folder path (no file name) under one of the three work-instruction folders.</summary>
+    public static bool IsWorkInstructionFolderPath(string[] segs) =>
+        segs.Length >= 3
+        && FileNames.Key(segs[0]) == "iso compliance documents"
+        && FileNames.Key(segs[1]) == "02_procedures"
+        && WorkInstructionFolderNames.Contains(FileNames.Key(segs[2]));
+
     private sealed record WiDecision(string Action, string? Message, Guid? Id, string? AppSha);
 
     private sealed class WiSnap
