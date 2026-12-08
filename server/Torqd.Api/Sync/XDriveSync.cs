@@ -48,7 +48,9 @@ public static class XDriveKeys
 /// One-way sync from the company X: drive into the app. Paths keep their exact names: the File Room tree and the drawing folders were built
 /// to match the X: drive, so a path is found by walking those folders by name (ignoring case only). Nothing is ever deleted, renamed or renumbered,
 /// no revision is ever added on its own, a locked Validation or Development form is never overwritten, and a copy changed in the app since the
-/// last sync is flagged instead of overwritten. Every change is recorded in the change history as "X: Drive sync".
+/// last sync is flagged instead of overwritten. Pictures, CAD files, backup and batch files, packed archives, videos, program files, the
+/// CTW Automation folder, the Suspension Calculator folder and the 3D Scans drawing folder are refused here as well as on the laptop, so an
+/// older copy of the sync program cannot upload them. Every change is recorded in the change history as "X: Drive sync".
 /// </summary>
 public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IFileStore store, AuditTrail audit, IServiceProvider services)
 {
@@ -56,6 +58,8 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
 
     private Dictionary<(Guid?, string), Guid>? _folders;
     private Dictionary<(Guid?, string), Guid>? _drawingFolders;
+    /// <summary>Paths in the current /check batch, so a second Fuel Pump PDF that differs only by invisible characters can be left out.</summary>
+    private HashSet<string>? _batchPaths;
 
     // Fuel Pump drawings: only the ALL folder is in the app, as with the drawings import.
     private static readonly HashSet<string> FuelPumpLeftOut = ["oreilly's", "o'reilly's", "oreillys", "o'reilly", "oreilly", "napa", "bobcat"];
@@ -64,6 +68,8 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
     /// File Room folders the sync may create, matched ignoring case. The laptop sends only the IncludeFolders lines.
     /// Anything else is refused and named in the sync log, so a misspelled folder is reported and not created.
     /// Part drawings is not in this list: it syncs to the Drawings page. The NAPA folder is accepted with Engineering spelled either way.
+    /// CTW Automation and Suspension Calculator stay on this list so a misspelled name is still reported as that folder, and
+    /// <see cref="XDriveLimits"/> leaves both of them out until that limit is taken off.
     /// </summary>
     public static readonly string[] IncludedFileFolders =
     [
@@ -236,6 +242,8 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         if (segs.Any(IsTempName)) return new("skipped", "Temp or lock file.");
         foreach (var s in segs)
             if (FileNames.Problem(s) is { } p) return new("error", $"\"{s}\": {p}");
+        // Refused here, not only on the laptop, so an older script or the scheduled watcher cannot upload them.
+        if (XDriveLimits.SkipReason(item.Target, segs) is { } leftOut) return new("skipped", leftOut);
         // Part drawings go to the Drawings page, not the File Room. Any other top folder that isn't listed is named and left out.
         if (item.Target == SyncTarget.Files && FileNames.Key(segs[0]) == "part drawings")
             return new("skipped", "Part drawings are not copied into the File Room. Set DrawingsFolder to that folder so new drawings sync to the Drawings page. This file was left out.");
@@ -327,6 +335,9 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
                 return new("review", $"Changed on the X: drive. Drawing revisions are only added by a person: open drawing {byNumber.D.DrawingNumber} and use Revise.") { Drawing = byNumber.D };
             }
         }
+        // A second Fuel Pump PDF whose name differs only by invisible characters after .pdf. One copy is kept, and nothing is renamed.
+        if (XDriveLimits.IsExtraInvisibleCopy(segs, _batchPaths))
+            return new("skipped", "This is a second copy of the same PDF. The names differ only by invisible characters after .pdf. One copy is kept and the file is not renamed.");
         if (rec is { RecordId: not null } && rec.LastOutcome is "added" or "unchanged")
             return new("review", "It was moved or deleted in the app after an earlier sync, so it isn't added back.");
         return new("new");
@@ -417,6 +428,7 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         var results = new List<object>();
         var run = req.DryRun ? null : await RunAsync(req.RunId, req.Kind, req.Computer, ct);
         _batch = await LoadBatchAsync(req.Items ?? [], ct);
+        _batchPaths = new HashSet<string>(req.Items?.Select(i => i.Path) ?? [], StringComparer.OrdinalIgnoreCase);
         try
         {
             foreach (var item in req.Items ?? [])
@@ -470,7 +482,7 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
                     await RememberAsync(item, segs, d.Action, d.Message, d.File?.Id ?? d.Drawing?.Id, d.AppSha, appSize: null, synced: false, ct);
             }
         }
-        finally { _batch = null; }
+        finally { _batch = null; _batchPaths = null; }
         if (run is not null) { run.LastAt = DateTime.UtcNow; await db.SaveChangesAsync(ct); }
         return results;
     }
@@ -597,12 +609,14 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         if (await db.Drawings.AnyAsync(d => d.FolderId == folderId && d.NumberKey == stemKey, ct))
             return ("review", "This drawing is already in this folder. It was left as it is.", null, null, null);
         var storageKey = StorageKeys.New();
-        await using (var s = upload.OpenReadStream()) await store.PutAsync(storageKey, s, FileNames.ContentType(name), ct);
+        // A kept PDF may have invisible characters after .pdf. The stored name stays exactly as it is; the type is still PDF.
+        var contentType = FileNames.ContentType(XDriveLimits.StripTrailingInvisible(name));
+        await using (var s = upload.OpenReadStream()) await store.PutAsync(storageKey, s, contentType, ct);
         // Same as the drawings import: one drawing per file, the number is the file name without its extension, the revision is left blank for a person to type.
         var d = new Drawing { DrawingNumber = number, NumberKey = DrawingKeys.Key(number), FolderId = folderId, CreatedByName = XDriveKeys.ActorName, UpdatedByName = XDriveKeys.ActorName };
         d.Revisions.Add(new DrawingRevision
         {
-            Seq = 1, Revision = "", Status = RevisionStatus.Released, FileName = name, StorageKey = storageKey, ContentType = FileNames.ContentType(name), Size = upload.Length,
+            Seq = 1, Revision = "", Status = RevisionStatus.Released, FileName = name, StorageKey = storageKey, ContentType = contentType, Size = upload.Length,
             CreatedByName = XDriveKeys.ActorName, StatusChangedAt = DateTime.UtcNow, StatusChangedByName = XDriveKeys.ActorName,
         });
         db.Drawings.Add(d);
@@ -672,6 +686,7 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         if (segs.Any(IsTempName)) return ("skipped", "Temp or lock file.");
         foreach (var s in segs)
             if (FileNames.Problem(s) is { } problem) return ("error", $"\"{s}\": {problem}");
+        if (XDriveLimits.SkipFolderReason(segs) is { } leftOut) return ("skipped", leftOut);
         var drawings = folder.Target == SyncTarget.Drawings;
         if (!drawings && FileNames.Key(segs[0]) == "part drawings")
             return ("skipped", "Part drawings are not copied into the File Room. Set DrawingsFolder to that folder so new drawings sync to the Drawings page. This folder was left out.");
