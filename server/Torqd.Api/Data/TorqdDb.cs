@@ -69,6 +69,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<Markup> Markups => Set<Markup>();
     public DbSet<WorkInstruction> WorkInstructions => Set<WorkInstruction>();
     public DbSet<WorkInstructionRevision> WorkInstructionRevisions => Set<WorkInstructionRevision>();
+    public DbSet<WorkInstructionFolder> WorkInstructionFolders => Set<WorkInstructionFolder>();
     public DbSet<DrawingFolder> DrawingFolders => Set<DrawingFolder>();
     public DbSet<ShareLink> ShareLinks => Set<ShareLink>();
     public DbSet<UserInvite> UserInvites => Set<UserInvite>();
@@ -733,6 +734,15 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Text).HasMaxLength(500);
             e.HasOne<DrawingRevision>().WithMany().HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Cascade);
         });
+        b.Entity<WorkInstructionFolder>(e =>
+        {
+            e.ToTable("work_instruction_folders");
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.NameKey).HasMaxLength(200);
+            // Same name is allowed in different folders, but not twice inside one folder (case-insensitive, like Windows). The name itself is stored exactly as typed.
+            e.HasIndex(x => new { x.ParentId, x.NameKey }).IsUnique().AreNullsDistinct(false);
+            e.HasOne<WorkInstructionFolder>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<WorkInstruction>(e =>
         {
             e.ToTable("work_instructions");
@@ -746,6 +756,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.DocumentType).HasMaxLength(120);
             e.HasIndex(x => x.NumberKey).IsUnique();
             e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
+            // Restrict so deleting a folder cannot clear or rewrite the work instructions inside it.
+            e.HasOne<WorkInstructionFolder>().WithMany().HasForeignKey(x => x.FolderId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Revisions).WithOne().HasForeignKey(r => r.WorkInstructionId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<WorkInstructionRevision>(e =>

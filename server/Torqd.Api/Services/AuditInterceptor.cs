@@ -36,6 +36,7 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
         [typeof(StoredFile)] = "file", [typeof(Folder)] = "folder", [typeof(DrawingFolder)] = "drawing-folder", [typeof(ProductLine)] = "product-line",
         [typeof(Work.InspectionRequest)] = "inspection", [typeof(SavedReport)] = "report", [typeof(TimeEntry)] = "time", [typeof(UserInvite)] = "invite",
         [typeof(ShareLink)] = "share", [typeof(AppSetting)] = "setting", [typeof(WorkInstruction)] = "work-instruction",
+        [typeof(WorkInstructionFolder)] = "work-instruction-folder",
         [typeof(Forms.Built.FormDesign)] = "form-design", [typeof(Forms.Built.FormEntry)] = "form-entry",
     };
 
@@ -278,7 +279,8 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
             "PartId" => "part", "DrawingId" => "drawing", "DrawingRevisionId" or "RevisionId" => "revision",
             "ProductLineId" or "FilterLineId" => "line", "TypeId" when clr == typeof(WorkOrder) => "wotype", "FilterTypeId" => "wotype",
             "ProjectId" => "project", "WorkOrderId" or "ResumeWorkOrderId" => "wo", "WorkInstructionId" => "wi",
-            "FolderId" or "ParentId" => clr == typeof(Drawing) || clr == typeof(DrawingFolder) ? "dfolder" : "folder",
+            "FolderId" or "ParentId" => clr == typeof(Drawing) || clr == typeof(DrawingFolder) ? "dfolder"
+                : clr == typeof(WorkInstruction) || clr == typeof(WorkInstructionFolder) ? "wifolder" : "folder",
             "FileId" or "SavedFileId" => "file", "CustomerId" => "customer", "BrandId" => "brand", "RoleId" or "TargetRoleId" => "role",
             "TemplateId" or "ValidationFormId" => "template", "DesignId" => "design",
             _ => null,
@@ -377,6 +379,7 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
                 "wi" => db.WorkInstructions.Where(x => ids.Contains(x.Id)).Select(x => new IdText { Id = x.Id, Text = x.Number }),
                 "folder" => db.Folders.Where(x => ids.Contains(x.Id)).Select(x => new IdText { Id = x.Id, Text = x.Name }),
                 "dfolder" => db.DrawingFolders.Where(x => ids.Contains(x.Id)).Select(x => new IdText { Id = x.Id, Text = x.Name }),
+                "wifolder" => db.WorkInstructionFolders.Where(x => ids.Contains(x.Id)).Select(x => new IdText { Id = x.Id, Text = x.Name }),
                 "file" => db.Files.Where(x => ids.Contains(x.Id)).Select(x => new IdText { Id = x.Id, Text = x.Name }),
                 "customer" => db.Customers.Where(x => ids.Contains(x.Id)).Select(x => new IdText { Id = x.Id, Text = x.Name }),
                 "brand" => db.Brands.Where(x => ids.Contains(x.Id)).Select(x => new IdText { Id = x.Id, Text = x.Name }),

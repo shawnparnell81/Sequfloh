@@ -54,7 +54,8 @@ export type LinkPreview = {
   alreadyLinked: { partId: string; partNumber: string; line: string; drawingNumber: string | null; linkedDrawing: string; same: boolean }[];
   noDrawingNumber: number;
 };
-export type WiRow = { id: string; number: string; title: string; productLineId: string | null; lineName: string | null; status: string; updatedAt: string; approvedByName: string | null; approvedAt: string | null; revision: string | null; fileName: string | null };
+export type WiRow = { id: string; number: string; title: string; productLineId: string | null; lineName: string | null; status: string; updatedAt: string; approvedByName: string | null; approvedAt: string | null; revision: string | null; fileName: string | null; folderId?: string | null };
+export type WiFolder = { id: string; name: string; parentId: string | null; workInstructions: number };
 export type WiDetail = {
   instructionType?: string | null; documentType?: string | null;
   id: string; number: string; title: string; productLineId: string | null; lineName: string | null; status: string;

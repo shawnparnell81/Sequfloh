@@ -185,6 +185,18 @@ public static class WiStatus
     public const string Archived = "Archived";
 }
 
+/// <summary>A folder for work instructions, named exactly as the person typed it. A work instruction with no folder stays at the top of the list.</summary>
+public class WorkInstructionFolder
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    /// <summary>The folder this one is inside (none for a top-level folder).</summary>
+    public Guid? ParentId { get; set; }
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string? CreatedByName { get; set; }
+}
+
 /// <summary>A work instruction saved as a file, with the company's own number and revisions.</summary>
 public class WorkInstruction
 {
@@ -193,6 +205,8 @@ public class WorkInstruction
     public string NumberKey { get; set; } = "";
     public string Title { get; set; } = "";
     public Guid? ProductLineId { get; set; }
+    /// <summary>The folder it sits in. Null means it stays at the top of Work instructions, as every existing one does until it is moved.</summary>
+    public Guid? FolderId { get; set; }
     public string Status { get; set; } = WiStatus.Draft;
     public string? StatusBeforeArchive { get; set; }
     /// <summary>Optional, from the Admin dropdown list "Work instruction types". Blank unless someone picks one.</summary>
