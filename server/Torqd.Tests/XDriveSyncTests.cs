@@ -431,4 +431,157 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         var batched = await Batch(dryRun: false);
         Assert.Equal(oneByOne, batched);
     }
+
+    [Fact]
+    public async Task A_new_work_instruction_file_lands_in_Files_and_in_the_matching_Work_instructions_folder()
+    {
+        var (_, sync) = await SetupAsync();
+        var t0 = DateTime.UtcNow.AddMinutes(-20);
+        var path = "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/Batch/WIN-RPN-001.docx";
+        var up = await Upload(sync, "files", path, Text("wi body"), t0);
+        Assert.Equal("added", up.GetProperty("outcome").GetString());
+        Assert.Contains("Work instructions", up.GetProperty("message").GetString());
+        Assert.Equal("WIN-RPN-001.docx", Db(db => db.Files.Single().Name));
+        Assert.Equal(["02_Procedures", "Batch", "ISO Compliance Documents", "TST _Work_Instructions"], Db(db => db.Folders.Select(f => f.Name).OrderBy(n => n).ToList()));
+        var wi = Db(db => db.WorkInstructions.Include(w => w.Revisions).Single());
+        Assert.Equal("WIN-RPN-001", wi.Number);
+        Assert.Equal("WIN-RPN-001", wi.Title);
+        Assert.Equal("Draft", wi.Status);
+        Assert.Equal("", wi.Revisions.Single().Revision);
+        Assert.Equal("WIN-RPN-001.docx", wi.Revisions.Single().FileName);
+        Assert.Equal("Batch", Db(db => db.WorkInstructionFolders.Single(f => f.Id == wi.FolderId).Name));
+        Assert.Equal("TST _Work_Instructions", Db(db => db.WorkInstructionFolders.Single(f => f.ParentId == null).Name));
+
+        Assert.Equal("unchanged", (await Upload(sync, "files", path, Text("wi body"), t0)).GetProperty("outcome").GetString());
+        Assert.Equal(1, Db(db => db.WorkInstructions.Count()));
+        Assert.Equal("skipped", (await Check(sync, "files", "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/~$WIN-RPN-001.docx", Text("tmp"), t0)).GetProperty("action").GetString());
+
+        var later = await Upload(sync, "files", path, Text("wi body edited"), t0.AddMinutes(30));
+        Assert.Equal("updated", later.GetProperty("outcome").GetString());
+        var after = Db(db => db.WorkInstructions.Include(w => w.Revisions).Single());
+        Assert.Equal("WIN-RPN-001", after.Number);
+        Assert.Equal("WIN-RPN-001", after.Title);
+        Assert.Equal("Draft", after.Status);
+        Assert.Equal("", after.Revisions.Single().Revision);
+        Assert.Equal("WIN-RPN-001.docx", after.Revisions.Single().FileName);
+        Assert.Equal(Text("wi body edited").Length, after.Revisions.Single().Size);
+    }
+
+    [Fact]
+    public async Task An_existing_work_instruction_is_matched_by_number_and_folder_and_is_not_duplicated_or_renamed()
+    {
+        var (admin, sync) = await SetupAsync();
+        var folder = (await Json(await admin.PostAsJsonAsync("/api/eng/wi/folders", new { name = "TST _Work_Instructions" }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/eng/wi/folders", new { name = "RPN_Work_Instructions" })).StatusCode);
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent("WIN-KEEP-1"), "number" }, { new StringContent("Keep this title"), "title" }, { new StringContent("C"), "revision" },
+            { new StringContent(folder.ToString()), "folderId" }, { new ByteArrayContent(Text("original wi")), "file", "WIN-KEEP-1.docx" },
+        };
+        Assert.Equal(HttpStatusCode.Created, (await admin.PostAsync("/api/eng/wi", form)).StatusCode);
+        Db(db => db.Database.ExecuteSqlRaw("update work_instructions set \"Status\" = 'Released' where \"Number\" = 'WIN-KEEP-1'"));
+
+        var path = "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/WIN-KEEP-1.docx";
+        var older = await Upload(sync, "files", path, Text("old x copy"), DateTime.UtcNow.AddDays(-2));
+        Assert.Equal("added", older.GetProperty("outcome").GetString());
+        Assert.Contains("wasn't overwritten", older.GetProperty("message").GetString());
+        var kept = Db(db => db.WorkInstructions.Include(w => w.Revisions).Single());
+        Assert.Equal("Keep this title", kept.Title);
+        Assert.Equal("C", kept.Revisions.Single().Revision);
+        Assert.Equal("Released", kept.Status);
+        Assert.Equal("WIN-KEEP-1.docx", kept.Revisions.Single().FileName);
+        Assert.Equal(Text("original wi").Length, kept.Revisions.Single().Size);
+
+        var newer = await Upload(sync, "files", path, Text("new x copy!!"), DateTime.UtcNow.AddMinutes(5));
+        Assert.Equal("updated", newer.GetProperty("outcome").GetString());
+        var updated = Db(db => db.WorkInstructions.Include(w => w.Revisions).Single());
+        Assert.Equal("WIN-KEEP-1", updated.Number);
+        Assert.Equal("Keep this title", updated.Title);
+        Assert.Equal("Released", updated.Status);
+        Assert.Equal("C", updated.Revisions.Single().Revision);
+        Assert.Equal("WIN-KEEP-1.docx", updated.Revisions.Single().FileName);
+        Assert.Single(updated.Revisions);
+        Assert.Equal(Text("new x copy!!").Length, updated.Revisions.Single().Size);
+        Assert.Equal(folder, updated.FolderId);
+
+        var dup = await Upload(sync, "files", "ISO Compliance Documents/02_Procedures/RPN_Work_Instructions/WIN-KEEP-1.docx", Text("other folder"), DateTime.UtcNow);
+        Assert.Contains("another folder", dup.GetProperty("message").GetString());
+        Assert.Equal(1, Db(db => db.WorkInstructions.Count()));
+        Assert.Equal(folder, Db(db => db.WorkInstructions.Single().FolderId));
+    }
+
+    [Fact]
+    public async Task A_file_already_in_the_File_Room_gains_a_work_instruction_without_a_new_version()
+    {
+        var (admin, sync) = await SetupAsync();
+        var bytes = Text("already in files");
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent("new"), "mode" }, { new ByteArrayContent(bytes), "files", "WIN-HAVE-1.docx" },
+            { new StringContent("ISO Compliance documents/02_Procedures/TST _Work_Instructions/WIN-HAVE-1.docx"), "paths" },
+        };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/files/upload", form)).StatusCode);
+        var path = "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/WIN-HAVE-1.docx";
+        Assert.Equal("update", (await Check(sync, "files", path, bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+        var up = await Upload(sync, "files", path, bytes, DateTime.UtcNow);
+        Assert.Equal("added", up.GetProperty("outcome").GetString());
+        var file = Db(db => db.Files.Single(f => f.Name == "WIN-HAVE-1.docx"));
+        Assert.Equal(1, file.CurrentVersion);
+        var wi = Db(db => db.WorkInstructions.Include(w => w.Revisions).Single());
+        Assert.Equal("WIN-HAVE-1", wi.Number);
+        Assert.Equal("", wi.Revisions.Single().Revision);
+        Assert.Equal("TST _Work_Instructions", Db(db => db.WorkInstructionFolders.Single(f => f.Id == wi.FolderId).Name));
+        Assert.Equal("unchanged", (await Check(sync, "files", path, bytes, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal(1, Db(db => db.WorkInstructions.Count()));
+    }
+
+    [Fact]
+    public async Task Listed_X_folders_are_copied_and_an_unknown_name_is_reported()
+    {
+        var (_, sync) = await SetupAsync();
+        var when = DateTime.UtcNow.AddMinutes(-5);
+        Assert.Equal("new", (await Check(sync, "files", "CTW Automation/Notes.txt", Text("n"), when)).GetProperty("action").GetString());
+        Assert.Equal("added", (await Upload(sync, "files", "product Engineering Documentation/Spec.pdf", Text("s"), when)).GetProperty("outcome").GetString());
+        Assert.Equal("product Engineering Documentation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "product engineering documentation").Name));
+        Assert.Equal("new", (await Check(sync, "files", "NAPA Air suspension Engineering proof/Photo.jpg", Text("p"), when)).GetProperty("action").GetString());
+        var skipped = await Check(sync, "files", "Not A Real Folder/a.txt", Text("x"), when);
+        Assert.Equal("skipped", skipped.GetProperty("action").GetString());
+        Assert.Contains("Not A Real Folder", skipped.GetProperty("message").GetString());
+        var drawings = await Check(sync, "files", "Part drawings/CSA/1.pdf", Text("d"), when);
+        Assert.Equal("skipped", drawings.GetProperty("action").GetString());
+        Assert.Contains("Drawings", drawings.GetProperty("message").GetString());
+        Assert.Equal(0, Db(db => db.Folders.Count(f => f.NameKey == "not a real folder" || f.NameKey == "part drawings")));
+    }
+
+    [Fact]
+    public async Task A_drawing_already_in_the_app_is_not_imported_again_and_a_changed_one_is_left_alone()
+    {
+        var (admin, sync) = await SetupAsync();
+        var top = (await Json(await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "CSA Drawings" }))).GetProperty("id").GetGuid();
+        var pdf = Text("%PDF existing 1001");
+        var di = new MultipartFormDataContent
+        {
+            { new StringContent("Released"), "status" }, { new StringContent(top.ToString()), "folderId" }, { new StringContent("1001"), "numbers" },
+            { new StringContent("B"), "revisions" }, { new ByteArrayContent(pdf), "files", "1001.pdf" },
+        };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/eng/drawings/import", di)).StatusCode);
+
+        Assert.Equal("unchanged", (await Check(sync, "drawings", "CSA Drawings/1001.pdf", pdf, DateTime.UtcNow, withHash: false)).GetProperty("action").GetString());
+        var changed = await Upload(sync, "drawings", "CSA Drawings/1001.pdf", Text("%PDF changed on X"), DateTime.UtcNow);
+        Assert.Equal("review", changed.GetProperty("outcome").GetString());
+        var d = Db(db => db.Drawings.Include(x => x.Revisions).Single());
+        Assert.Equal("1001", d.DrawingNumber);
+        Assert.Equal("B", d.Revisions.Single().Revision);
+        Assert.Equal("1001.pdf", d.Revisions.Single().FileName);
+        Assert.Equal(pdf.Length, d.Revisions.Single().Size);
+
+        Assert.Equal("review", (await Upload(sync, "drawings", "CSA Drawings/1001.dwg", Text("dwg-bytes"), DateTime.UtcNow)).GetProperty("outcome").GetString());
+        Assert.Equal(1, Db(db => db.Drawings.Count()));
+
+        Assert.Equal("added", (await Upload(sync, "drawings", "CSA Drawings/1003.pdf", Text("%PDF new 1003"), DateTime.UtcNow)).GetProperty("outcome").GetString());
+        var added = Db(db => db.Drawings.Include(x => x.Revisions).Single(x => x.DrawingNumber == "1003"));
+        Assert.Equal("", added.Revisions.Single().Revision);
+        Assert.Equal("1003.pdf", added.Revisions.Single().FileName);
+        Assert.Equal(2, Db(db => db.Drawings.Count()));
+    }
 }

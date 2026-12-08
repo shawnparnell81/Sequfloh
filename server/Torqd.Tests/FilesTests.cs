@@ -380,4 +380,50 @@ public class FilesTests(TestApp app) : IAsyncLifetime
         Assert.Equal(new[] { "a", "b\nc", "d" }, rows[0]);
         Assert.Equal(new[] { "1", "2", "3" }, rows[1]);
     }
+
+    [Fact]
+    public async Task A_Word_document_can_be_opened_view_only_and_that_view_cannot_save()
+    {
+        const string secret = "test-secret-not-real-0123456789";
+        using var configured = app.WithWebHostBuilder(b =>
+        {
+            b.UseSetting("DocumentServer:Url", "https://docs.example.test");
+            b.UseSetting("DocumentServer:JwtSecret", secret);
+            b.UseSetting("DocumentServer:AppUrl", "https://app.example.test");
+        });
+        var c = configured.CreateClient();
+        c.DefaultRequestHeaders.Add("X-Torqd", "1");
+        await c.PostAsJsonAsync("/api/setup", new { displayName = "Test Admin", email = "test.admin@example.test", password = "test-password-1", roleName = "Test Admin Role" });
+        var id = (await Upload(c, null, "new", ("WIN-RPN-001.docx", Text("word-bytes"))))[0].GetProperty("fileId").GetGuid();
+
+        var editing = await Json(await c.GetAsync($"/api/files/{id}/editor"));
+        Assert.Equal("edit", editing.GetProperty("config").GetProperty("editorConfig").GetProperty("mode").GetString());
+        Assert.True(editing.GetProperty("config").GetProperty("editorConfig").TryGetProperty("callbackUrl", out _));
+
+        var view = await Json(await c.GetAsync($"/api/files/{id}/editor?view=1"));
+        var cfg = view.GetProperty("config");
+        Assert.Equal("word", cfg.GetProperty("documentType").GetString());
+        Assert.Equal("view", cfg.GetProperty("editorConfig").GetProperty("mode").GetString());
+        Assert.False(cfg.GetProperty("document").GetProperty("permissions").GetProperty("edit").GetBoolean());
+        Assert.False(cfg.GetProperty("editorConfig").TryGetProperty("callbackUrl", out _));
+        Assert.False(view.GetProperty("savesInPlace").GetBoolean());
+        var url = new Uri(cfg.GetProperty("document").GetProperty("url").GetString()!);
+        Assert.Equal("word-bytes", await (await configured.CreateClient().GetAsync(url.PathAndQuery)).Content.ReadAsStringAsync());
+        Assert.Equal(1, (await Json(await c.GetAsync($"/api/files/{id}"))).GetProperty("file").GetProperty("version").GetInt32());
+
+        var wi = new MultipartFormDataContent
+        {
+            { new StringContent("WIN-RPN-001"), "number" }, { new StringContent("WIN-RPN-001"), "title" }, { new StringContent("A"), "revision" },
+            { new ByteArrayContent(Text("wi-word")), "file", "WIN-RPN-001.docx" },
+        };
+        var made = await c.PostAsync("/api/eng/wi", wi);
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+        var wiId = (await Json(made)).GetProperty("id").GetGuid();
+        var wiView = await Json(await c.GetAsync($"/api/eng/wi/{wiId}/editor"));
+        Assert.Equal("view", wiView.GetProperty("config").GetProperty("editorConfig").GetProperty("mode").GetString());
+        Assert.False(wiView.GetProperty("config").GetProperty("document").GetProperty("permissions").GetProperty("edit").GetBoolean());
+        Assert.False(wiView.GetProperty("config").GetProperty("editorConfig").TryGetProperty("callbackUrl", out _));
+        var wiUrl = new Uri(wiView.GetProperty("config").GetProperty("document").GetProperty("url").GetString()!);
+        Assert.Equal("wi-word", await (await configured.CreateClient().GetAsync(wiUrl.PathAndQuery)).Content.ReadAsStringAsync());
+    }
 }

@@ -27,7 +27,7 @@ public static class OnlyOfficeEndpoints
 
     public static void MapOnlyOffice(this WebApplication app)
     {
-        app.MapGet("/api/files/{id:guid}/editor", async (Guid id, string? edit, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt, DocumentApproval docs) =>
+        app.MapGet("/api/files/{id:guid}/editor", async (Guid id, string? edit, string? view, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt, DocumentApproval docs) =>
         {
             var o = opt.Value;
             if (!o.Configured) return Validate.Problem("The document server is not configured yet.", 503);
@@ -36,6 +36,7 @@ public static class OnlyOfficeEndpoints
             var ext = FileNames.Extension(f.Name);
             if (!Editable(ext)) return Validate.Problem("This type of file doesn't open in the editor.", 415);
             var me = (await current.GetAsync())!;
+            var viewOnly = view == "1";
             // Master files and Procedures files are edited directly: a check-out never gets in the way, and saving never changes the version.
             // Other files keep versioning, but share one editor session until the last person closes (the key does not include the version number).
             var inPlace = await docs.SavesInPlaceAsync(f);
@@ -63,12 +64,19 @@ public static class OnlyOfficeEndpoints
                 if (!await current.HasAsync(Permissions.FormsView)) return Validate.Problem("You don't have access to this file.", 403);
                 canEdit = free && draft && await current.HasAsync(Permissions.FormsFilledEdit);
             }
+            else if (viewOnly && f.Scope == ImportEndpoints.InspectionScope)
+            {
+                if (!await current.HasAsync(Permissions.InspView) && !await current.HasAsync(Permissions.FilesView))
+                    return Validate.Problem("You don't have access to this file.", 403);
+                canEdit = false;
+            }
             else
             {
                 if (!await current.HasAsync(Permissions.FilesView)) return Validate.Problem("You don't have access to this file.", 403);
                 canEdit = free && await current.HasAsync(Permissions.FilesUpload);
             }
             if (f.LockedAt is not null) canEdit = false; // a completed Validation or Development record opens view-only for everyone
+            if (viewOnly) canEdit = false; // View opens the document and does not change it
             var exp = DateTimeOffset.UtcNow.AddHours(8).ToUnixTimeSeconds();
             var appUrl = o.AppUrl.TrimEnd('/');
             var contentToken = Jwt.Sign(new { purpose = "content", fileId = id, version = f.CurrentVersion, exp }, o.JwtSecret);
@@ -91,14 +99,37 @@ public static class OnlyOfficeEndpoints
                 ["editorConfig"] = new Dictionary<string, object>
                 {
                     ["mode"] = canEdit ? "edit" : "view",
-                    ["callbackUrl"] = $"{appUrl}/api/onlyoffice/callback/{id}?t={callbackToken}",
                     ["user"] = new { id = me.Id.ToString(), name = me.DisplayName },
-                    ["customization"] = new { forcesave = true, compactHeader = false, compactToolbar = false, toolbarNoTabs = false, hideRightMenu = false },
+                    ["customization"] = new { forcesave = !viewOnly, compactHeader = false, compactToolbar = false, toolbarNoTabs = false, hideRightMenu = false },
                 },
             };
+            // View has no save address, so opening the document cannot write it back.
+            if (!viewOnly)
+                ((Dictionary<string, object>)config["editorConfig"])["callbackUrl"] = $"{appUrl}/api/onlyoffice/callback/{id}?t={callbackToken}";
             config["token"] = Jwt.Sign(config, o.JwtSecret);
-            return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config, savesInPlace = inPlace });
-        }).RequireAny(Permissions.FilesView, Permissions.WoView, Permissions.FormsView, Permissions.EngView);
+            return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config, savesInPlace = inPlace && !viewOnly });
+        }).RequireAny(Permissions.FilesView, Permissions.WoView, Permissions.FormsView, Permissions.EngView, Permissions.InspView);
+
+        app.MapGet("/api/eng/wi/{id:guid}/editor", async (Guid id, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt) =>
+        {
+            var revId = await db.WorkInstructionRevisions.AsNoTracking().Where(r => r.WorkInstructionId == id).OrderByDescending(r => r.Seq).Select(r => (Guid?)r.Id).FirstOrDefaultAsync();
+            if (revId is null) return Results.NotFound();
+            return await RevisionViewAsync(db, current, opt, revId.Value, workInstruction: true);
+        }).RequireAny(Permissions.EngView);
+
+        app.MapGet("/api/eng/wi/revisions/{rid:guid}/editor", (Guid rid, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt) =>
+            RevisionViewAsync(db, current, opt, rid, workInstruction: true)).RequireAny(Permissions.EngView);
+
+        app.MapGet("/api/eng/drawings/revisions/{rid:guid}/editor", (Guid rid, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt) =>
+            RevisionViewAsync(db, current, opt, rid, workInstruction: false)).RequireAny(Permissions.EngView);
+
+        app.MapGet("/api/wo/{id:guid}/wi/editor", async (Guid id, TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt) =>
+        {
+            var wiId = await db.WorkOrders.AsNoTracking().Where(w => w.Id == id).Select(w => w.WorkInstructionId).FirstOrDefaultAsync();
+            var revId = wiId is null ? null : await db.WorkInstructionRevisions.AsNoTracking().Where(r => r.WorkInstructionId == wiId).OrderByDescending(r => r.Seq).Select(r => (Guid?)r.Id).FirstOrDefaultAsync();
+            if (revId is null) return Results.NotFound();
+            return await RevisionViewAsync(db, current, opt, revId.Value, workInstruction: true);
+        }).RequireAny(Permissions.WoView);
 
         // The document server fetches the file here. No cookie: the signed token is the permission.
         app.MapGet("/api/onlyoffice/content/{id:guid}", async (Guid id, string? t, TorqdDb db, IFileStore store, IOptions<DocumentServerOptions> opt, CancellationToken ct) =>
@@ -113,6 +144,11 @@ public static class OnlyOfficeEndpoints
             if (f is null || v is null) return Results.NotFound();
             return Results.File(await store.OpenReadAsync(v.StorageKey, ct), f.ContentType, f.Name);
         });
+
+        app.MapGet("/api/onlyoffice/wi/{rid:guid}", (Guid rid, string? t, TorqdDb db, IFileStore store, IOptions<DocumentServerOptions> opt, CancellationToken ct) =>
+            RevisionContentAsync(rid, t, "wi-content", db, store, opt, ct));
+        app.MapGet("/api/onlyoffice/drawing/{rid:guid}", (Guid rid, string? t, TorqdDb db, IFileStore store, IOptions<DocumentServerOptions> opt, CancellationToken ct) =>
+            RevisionContentAsync(rid, t, "drawing-content", db, store, opt, ct));
 
         // The document server sends saves here. Saved documents become a new version under the same name.
         app.MapPost("/api/onlyoffice/callback/{id:guid}", async (Guid id, string? t, HttpRequest request, TorqdDb db, FileService files,
@@ -162,6 +198,76 @@ public static class OnlyOfficeEndpoints
             if (r.Outcome == "versioned" && status == 2) await files.EndEditorSessionAsync(f, ct);
             return Results.Json(new { error = r.Outcome == "versioned" ? 0 : 1 });
         });
+    }
+
+    /// <summary>View-only ONLYOFFICE config for a work instruction or drawing revision. There is no save address, so the file cannot be changed.</summary>
+    private static async Task<IResult> RevisionViewAsync(TorqdDb db, CurrentUser current, IOptions<DocumentServerOptions> opt, Guid revisionId, bool workInstruction)
+    {
+        var o = opt.Value;
+        if (!o.Configured) return Validate.Problem("The document server is not configured yet.", 503);
+        string? fileName;
+        long size;
+        if (workInstruction)
+        {
+            var rev = await db.WorkInstructionRevisions.AsNoTracking().Where(r => r.Id == revisionId).Select(r => new { r.FileName, r.Size }).FirstOrDefaultAsync();
+            if (rev is null) return Results.NotFound();
+            fileName = rev.FileName; size = rev.Size;
+        }
+        else
+        {
+            var rev = await db.DrawingRevisions.AsNoTracking().Where(r => r.Id == revisionId).Select(r => new { r.FileName, r.Size }).FirstOrDefaultAsync();
+            if (rev is null) return Results.NotFound();
+            fileName = rev.FileName; size = rev.Size;
+        }
+        var ext = FileNames.Extension(fileName);
+        if (!Editable(ext)) return Validate.Problem("This type of file doesn't open in the viewer.", 415);
+        var me = (await current.GetAsync())!;
+        var purpose = workInstruction ? "wi-content" : "drawing-content";
+        var kind = workInstruction ? "wi" : "drawing";
+        var exp = DateTimeOffset.UtcNow.AddHours(8).ToUnixTimeSeconds();
+        var token = Jwt.Sign(new { purpose, revisionId, exp }, o.JwtSecret);
+        var config = new Dictionary<string, object>
+        {
+            ["documentType"] = DocumentType(ext),
+            ["type"] = "desktop",
+            ["width"] = "100%",
+            ["height"] = "100%",
+            ["document"] = new Dictionary<string, object>
+            {
+                ["fileType"] = ext,
+                ["key"] = $"{kind}-{revisionId:N}-{size}",
+                ["title"] = fileName,
+                ["url"] = $"{o.AppUrl.TrimEnd('/')}/api/onlyoffice/{kind}/{revisionId}?t={token}",
+                ["permissions"] = new { edit = false, review = false, comment = false, download = true, print = true },
+            },
+            ["editorConfig"] = new Dictionary<string, object>
+            {
+                ["mode"] = "view",
+                ["user"] = new { id = me.Id.ToString(), name = me.DisplayName },
+                ["customization"] = new { forcesave = false, compactHeader = false, compactToolbar = false, toolbarNoTabs = false, hideRightMenu = false },
+            },
+        };
+        config["token"] = Jwt.Sign(config, o.JwtSecret);
+        return Results.Ok(new { documentServerUrl = o.Url.TrimEnd('/'), config, savesInPlace = false });
+    }
+
+    private static async Task<IResult> RevisionContentAsync(Guid revisionId, string? t, string purpose, TorqdDb db, IFileStore store, IOptions<DocumentServerOptions> opt, CancellationToken ct)
+    {
+        var o = opt.Value;
+        if (!o.Configured) return Results.StatusCode(503);
+        var p = Jwt.Verify(t, o.JwtSecret);
+        if (p is not { } payload || !payload.TryGetProperty("purpose", out var pu) || pu.GetString() != purpose
+            || !payload.TryGetProperty("revisionId", out var idEl) || !Guid.TryParse(idEl.GetString(), out var id) || id != revisionId)
+            return Results.Unauthorized();
+        if (purpose == "wi-content")
+        {
+            var rev = await db.WorkInstructionRevisions.AsNoTracking().FirstOrDefaultAsync(r => r.Id == revisionId, ct);
+            if (rev is null) return Results.NotFound();
+            return Results.File(await store.OpenReadAsync(rev.StorageKey, ct), rev.ContentType, rev.FileName);
+        }
+        var drawing = await db.DrawingRevisions.AsNoTracking().FirstOrDefaultAsync(r => r.Id == revisionId, ct);
+        if (drawing is null) return Results.NotFound();
+        return Results.File(await store.OpenReadAsync(drawing.StorageKey, ct), drawing.ContentType, drawing.FileName);
     }
 
     private static bool Matches(JsonElement p, string purpose, Guid id) =>

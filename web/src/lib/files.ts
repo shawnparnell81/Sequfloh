@@ -28,6 +28,12 @@ export const kindName = (ext: string) => KIND[ext.toLowerCase()] ?? (ext ? `${ex
 
 export const editable = (ext: string) => ["xlsx", "xlsm", "xls", "csv", "docx", "docm", "doc", "txt", "rtf", "odt", "ods", "pptx", "ppt", "odp"].includes(ext.toLowerCase());
 
+/** Word documents that open in the browser through the document server, view only. */
+export const isWordDoc = (ext: string) => {
+  const e = ext.toLowerCase().replace(/^\./, "");
+  return e === "doc" || e === "docx";
+};
+
 /** Splits a big upload into requests of at most maxFiles files and about maxBytes each (a file bigger than that goes alone),
  *  so one huge folder never rides on a single request the hosting proxy can cut off. Order is kept. */
 export function batches<T extends { file: { size: number } }>(items: T[], maxBytes = 50 * 1024 * 1024, maxFiles = 100): T[][] {

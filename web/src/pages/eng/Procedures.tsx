@@ -9,21 +9,40 @@ import { EditApproval } from "../../components/EditApproval";
 import { Preview } from "../files/Preview";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
+import { ViewWord } from "../../components/ViewWord";
 
-type List = { folder: { id: string; name: string } | null; path: string | null; files: { file: FileRec; approval?: { required: boolean; status?: string } }[] };
+type List = {
+  folder: { id: string; name: string } | null; path: string | null; rootId?: string | null;
+  crumbs?: { id: string; name: string }[];
+  folders?: { id: string; name: string; files: number }[];
+  files: { file: FileRec; approval?: { required: boolean; status?: string } }[];
+};
 type Detail = { file: FileRec; versions: VersionRec[] };
 
 export function Procedures() {
   const navigate = useNavigate();
   const { can } = useAuth();
+  const [folderId, setFolderId] = useState("");
   const [data, setData] = useState<List | null>(null);
   const [error, setError] = useState("");
-  const load = useCallback(() => api<List>("/api/eng/docs/procedures").then(setData).catch((e) => setError(e.message)), []);
+  const load = useCallback(() => api<List>(`/api/eng/docs/procedures${folderId ? `?folderId=${encodeURIComponent(folderId)}` : ""}`).then(setData).catch((e) => setError(e.message)), [folderId]);
   useEffect(() => { load(); }, [load]);
+  const crumbs = (data?.crumbs ?? []).filter((c) => c.id !== data?.rootId);
   return (
     <EngFrame title="Procedures" kicker={data?.files ? `${data.files.length} file${data.files.length === 1 ? "" : "s"}` : undefined}>
       {error && <div className="error">{error}</div>}
       <div className="pm-tools no-print"><span className="spacer" />{data?.folder && can("files.upload") && <ImportButtons accept={ATTACHMENT_TYPES} maxBytes={10 * MB} send={sendFile("/api/eng/docs/procedures/import")} onDone={load} what="file" note={`Files go straight into the Procedures folder (${data.path ?? data.folder.name}) under their own names. A whole folder is imported file by file into that same folder; a file with a name already there is skipped.`} />}<PrintButton /></div>
+      {data?.folder && (
+        <nav className="crumbs no-print" aria-label="Procedures folder path">
+          <button type="button" className={!folderId ? "here" : ""} onClick={() => setFolderId("")}>Procedures</button>
+          {crumbs.map((c) => <span key={c.id}><i>/</i><button type="button" className={c.id === folderId ? "here" : ""} onClick={() => setFolderId(c.id)}>{c.name}</button></span>)}
+        </nav>
+      )}
+      {!!data?.folders?.length && (
+        <ul className="df-subfolders no-print">
+          {data.folders.map((f) => <li key={f.id}><button type="button" onClick={() => setFolderId(f.id)}>📁 {f.name}</button> <span className="muted small">{f.files} file{f.files === 1 ? "" : "s"}</span></li>)}
+        </ul>
+      )}
       {data && !data.folder && <div className="drop-empty"><b>No Procedures folder chosen</b><span>An Admin can point this tab at a File Room folder in Admin · Document settings.</span></div>}
       {data?.folder && data.files.length === 0 && <div className="drop-empty"><b>No files in {data.folder.name}</b></div>}
       {data && data.files.length > 0 && (
@@ -62,6 +81,7 @@ export function ProcedureFile() {
       {error && <div className="error">{error}</div>}
       <div className="file-actions no-print">
         <a className="btn primary" href={`/api/files/${f.id}/download`}>Download</a>
+        <ViewWord name={f.name} to={`/files/file/${f.id}/edit?view=1`} />
         {editable(f.extension) && can("files.edit") && (
           <button className="btn dark" disabled={!docServer} onClick={() => navigate(`/files/file/${f.id}/edit`)}
             title={docServer ? undefined : "The document server isn't set up yet. Admin connects it in settings."}>

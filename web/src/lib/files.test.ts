@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { batches, editable, fmtSize, readable, sendInPieces, typeBadge, within } from "./files";
+import { batches, editable, fmtSize, isWordDoc, readable, sendInPieces, typeBadge, within } from "./files";
 
 describe("file helpers", () => {
   it("sizes read like Explorer", () => {
@@ -15,6 +15,9 @@ describe("file helpers", () => {
   it("only office files open in the editor", () => {
     expect(editable("docx")).toBe(true);
     expect(editable("pdf")).toBe(false);
+    expect(isWordDoc("docx")).toBe(true);
+    expect(isWordDoc(".DOC")).toBe(true);
+    expect(isWordDoc("xlsx")).toBe(false);
   });
 });
 

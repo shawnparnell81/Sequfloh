@@ -113,9 +113,22 @@ public class DocumentApproval(TorqdDb db, AuditTrail audit)
     {
         await EnsureDefaultsAsync();
         var proc = await GetGuidSettingAsync(EngDocSettings.ProceduresFolderKey);
-        if (proc is { } folderId && file.Scope == FileScope.Files && file.FolderId == folderId)
+        if (proc is { } folderId && file.Scope == FileScope.Files && file.FolderId is { } fid && await UnderFolderAsync(folderId, fid, ct))
             return "policies-procedures";
         return null;
+    }
+
+    /// <summary>True when folderId is the procedures folder or a folder inside it.</summary>
+    private async Task<bool> UnderFolderAsync(Guid rootId, Guid folderId, CancellationToken ct)
+    {
+        var guard = 0;
+        Guid? id = folderId;
+        while (id is Guid cur && guard++ < 200)
+        {
+            if (cur == rootId) return true;
+            id = await db.Folders.AsNoTracking().Where(f => f.Id == cur).Select(f => f.ParentId).FirstOrDefaultAsync(ct);
+        }
+        return false;
     }
 
     /// <summary>When an area is on, record a pending approval for this subject and version. Off: does nothing. Does not change any revision field.</summary>

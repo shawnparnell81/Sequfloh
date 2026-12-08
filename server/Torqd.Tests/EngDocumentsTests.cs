@@ -297,4 +297,31 @@ public class EngDocumentsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(2, after.GetProperty("versions").GetArrayLength());
         Assert.EndsWith("-1", (await Json(await c.GetAsync($"/api/files/{id}/editor"))).GetProperty("config").GetProperty("document").GetProperty("key").GetString());
     }
+
+    [Fact]
+    public async Task Procedures_and_master_lists_show_the_folder_layout_of_the_same_File_Room_files()
+    {
+        var c = await app.SetupAdminAsync();
+        var (_, procedures, manual) = await Tree(c);
+        await Upload(c, procedures, "PRO-GEN-001 - Control of Documents - Rev B.pdf");
+        var sub = await Folder(c, procedures, "Customer");
+        var subFile = await Upload(c, sub, "PRO-GEN-009 - Extra.pdf");
+        var list = await Json(await c.GetAsync("/api/eng/docs/procedures"));
+        Assert.Equal("Customer", list.GetProperty("folders")[0].GetProperty("name").GetString());
+        Assert.DoesNotContain(list.GetProperty("files").EnumerateArray(), f => f.GetProperty("file").GetProperty("name").GetString() == "PRO-GEN-009 - Extra.pdf");
+        var inside = await Json(await c.GetAsync($"/api/eng/docs/procedures?folderId={sub}"));
+        Assert.Equal(subFile, inside.GetProperty("files")[0].GetProperty("file").GetProperty("id").GetGuid());
+        Assert.Equal("PRO-GEN-009 - Extra.pdf", inside.GetProperty("files")[0].GetProperty("file").GetProperty("name").GetString());
+
+        var group = await Folder(c, manual, "Equipment");
+        await Upload(c, group, "LST-EQP-009 - Extra List.xlsx");
+        await Upload(c, group, "POL-GEN-009 - Not a list.pdf");
+        var lists = await Json(await c.GetAsync("/api/eng/docs/master-lists"));
+        Assert.Equal("Equipment", lists.GetProperty("folders")[0].GetProperty("name").GetString());
+        var inGroup = await Json(await c.GetAsync($"/api/eng/docs/master-lists?folderId={group}"));
+        Assert.Equal(1, inGroup.GetProperty("files").GetArrayLength());
+        Assert.Equal("LST-EQP-009 - Extra List.xlsx", inGroup.GetProperty("files")[0].GetProperty("name").GetString());
+        var opened = await Json(await c.GetAsync($"/api/eng/docs/master-documents?fileId={inGroup.GetProperty("files")[0].GetProperty("id").GetGuid()}"));
+        Assert.Equal("LST-EQP-009 - Extra List.xlsx", opened.GetProperty("file").GetProperty("name").GetString());
+    }
 }

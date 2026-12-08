@@ -89,12 +89,25 @@ export function FullWi() {
   const { id } = useParams();
   const { w, error } = useWo(id);
   const [zoom, setZoom] = useState(1);
+  const [cfg, setCfg] = useState<AppConfig | null>(null);
+  useEffect(() => { api<AppConfig>("/api/config").then(setCfg).catch(() => setCfg({ documentServer: { configured: false } } as AppConfig)); }, []);
   if (error) return <div className="fv"><TopBar kind="Work instruction" title="Couldn't open" /><div className="fv-msg error">{error}</div></div>;
   if (!w) return <div className="fv"><div className="fv-msg">Opening…</div></div>;
   const wi = w.workInstruction;
   if (!wi) return <div className="fv"><TopBar kind="Work instruction" title={w.number} /><div className="fv-msg">No work instruction on this order.</div></div>;
   const name = wi.fileName ?? "";
   const pdf = /\.pdf$/i.test(name);
+  const word = /\.(doc|docx)$/i.test(name);
+  if (word && cfg?.documentServer.configured) {
+    return (
+      <div className="fv editor-mode">
+        <TopBar kind="Work instruction" title={`${wi.number} · Rev ${wi.revision}`} sub={`${w.number} · view only. This doesn't change the file.`}>
+          <a className="fvb" href={`/api/wo/${id}/wi/file?download=true`}>Download</a>
+        </TopBar>
+        <OfficeEditor editorUrl={`/api/wo/${id}/wi/editor`} />
+      </div>
+    );
+  }
   return (
     <div className="fv">
       <TopBar kind="Work instruction" title={`${wi.number} · Rev ${wi.revision}`} sub={`${w.number} · ${wi.title}`}>
@@ -312,12 +325,12 @@ export function FullFilled() {
 
 declare global { interface Window { DocsAPI?: { DocEditor: new (id: string, cfg: unknown) => { destroyEditor: () => void } } } }
 
-function OfficeEditor({ fileId, query }: { fileId: string; query?: string }) {
+function OfficeEditor({ fileId, query, editorUrl }: { fileId?: string; query?: string; editorUrl?: string }) {
   const [error, setError] = useState("");
   const holder = useRef<{ destroyEditor: () => void } | null>(null);
   useEffect(() => {
     let gone = false;
-    api<EditorCfg>(`/api/files/${fileId}/editor${query ? `?${query}` : ""}`).then((c) => {
+    api<EditorCfg>(editorUrl ?? `/api/files/${fileId}/editor${query ? `?${query}` : ""}`).then((c) => {
       if (gone) return;
       const start = () => { if (!gone && window.DocsAPI) holder.current = new window.DocsAPI.DocEditor("torqd-full-editor", c.config); };
       if (window.DocsAPI) return start();
@@ -328,6 +341,6 @@ function OfficeEditor({ fileId, query }: { fileId: string; query?: string }) {
       document.body.appendChild(s);
     }).catch((e) => setError(e.message));
     return () => { gone = true; holder.current?.destroyEditor(); };
-  }, [fileId, query]);
+  }, [fileId, query, editorUrl]);
   return error ? <div className="fv-msg error">{error}</div> : <div className="fv-editor"><div id="torqd-full-editor" /></div>;
 }

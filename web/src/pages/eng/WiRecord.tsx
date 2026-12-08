@@ -14,6 +14,8 @@ import { EngFrame } from "./EngFrame";
 import { EditApproval } from "../../components/EditApproval";
 import { useDropdown } from "../../lib/dropdowns";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { ViewWord } from "../../components/ViewWord";
+import { isWordDoc } from "../../lib/files";
 
 /** The list's values, plus the record's own value if Admin has since turned it off, so editing never drops it. */
 const withCurrent = (list: string[], cur: string) => (cur && !list.includes(cur) ? [...list, cur] : list);
@@ -75,6 +77,7 @@ export function WiRecord() {
         )}
         <div className="file-actions no-print">
           {cur && <a className="btn primary" href={`/api/eng/wi/revisions/${cur.id}/file`}>Download</a>}
+          {cur && <ViewWord name={cur.fileName} to={`/engineering/wi/${w.id}/view`} />}
           {cur && <EditApproval area="work-instructions" subjectType="wi" subjectId={w.id} version={cur.seq} name={w.number} />}
           {can("wi.edit") && w.status !== "Archived" && <button className="btn dark" onClick={() => setRevising(true)}>Revise</button>}
           {can("wi.edit") && w.status === "Draft" && <button className="btn" onClick={() => post("submit")}>Submit for approval</button>}
@@ -92,7 +95,7 @@ export function WiRecord() {
           <tr key={r.id} className="static">
             <td className="mono b">{r.revision}</td><td className="mono small">{r.fileName}</td><td className="num mono">{fmtSize(r.size)}</td>
             <td>{fmtDate(r.createdAt)}{r.createdByName && ` · ${r.createdByName}`}</td><td>{r.note}</td>
-            <td><a className="mini" href={`/api/eng/wi/revisions/${r.id}/file`}>Download</a>{r.fileName.toLowerCase().endsWith(".pdf") && <> <a className="mini ghost" href={`/api/eng/wi/revisions/${r.id}/file?inline=true`} target="_blank" rel="noreferrer">View</a></>}</td>
+            <td><a className="mini" href={`/api/eng/wi/revisions/${r.id}/file`}>Download</a>{r.fileName.toLowerCase().endsWith(".pdf") && <> <a className="mini ghost" href={`/api/eng/wi/revisions/${r.id}/file?inline=true`} target="_blank" rel="noreferrer">View</a></>}{isWordDoc(r.fileName) && <> <Link className="mini ghost" to={`/engineering/wi/revisions/${r.id}/view`}>View</Link></>}</td>
           </tr>))}</tbody>
       </table>
 
