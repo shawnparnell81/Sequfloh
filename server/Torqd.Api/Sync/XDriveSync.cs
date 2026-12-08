@@ -308,13 +308,26 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         var name = segs[^1];
         var key = FileNames.Key(name);
         var (found, folderId) = await FindFolderAsync(segs[..^1], drawings: true, ct);
+        List<DrawingWithRevs> inFolder = [];
         if (found)
         {
-            List<DrawingWithRevs> inFolder;
             if (_batch is { } b) inFolder = folderId is { } fid ? b.DrawingsByFolder.GetValueOrDefault(fid) ?? [] : [];
             else inFolder = (await db.Drawings.Where(d => d.FolderId == folderId)
                 .Select(d => new { d, revs = d.Revisions.OrderByDescending(r => r.Seq).Select(r => new { r.FileName, r.Size }).ToList() })
                 .ToListAsync(ct)).Select(x => new DrawingWithRevs(x.d, x.revs.Select(r => new RevInfo(r.FileName, r.Size)).ToList())).ToList();
+        }
+        // The extra copy is refused here, including on upload. The matching copy may already be in the app, in this
+        // batch, or in an earlier batch of the same run. The file that is kept is not renamed.
+        var seen = new List<string>();
+        if (_batchPaths is not null) seen.AddRange(_batchPaths);
+        var parent = string.Join('/', segs[..^1]);
+        foreach (var drawing in inFolder)
+            foreach (var rev in drawing.Revs)
+                if (rev.FileName.Length > 0) seen.Add(parent.Length == 0 ? rev.FileName : parent + "/" + rev.FileName);
+        if (XDriveLimits.IsExtraInvisibleCopy(segs, seen))
+            return new("skipped", "This is a second copy of the same PDF. The names differ only by invisible characters after .pdf. One copy is kept and the file is not renamed.");
+        if (found)
+        {
             var latest = inFolder.FirstOrDefault(x => x.Revs.Count > 0 && FileNames.Key(x.Revs[0].FileName) == key);
             if (latest is not null)
             {
@@ -335,9 +348,6 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
                 return new("review", $"Changed on the X: drive. Drawing revisions are only added by a person: open drawing {byNumber.D.DrawingNumber} and use Revise.") { Drawing = byNumber.D };
             }
         }
-        // A second Fuel Pump PDF whose name differs only by invisible characters after .pdf. One copy is kept, and nothing is renamed.
-        if (XDriveLimits.IsExtraInvisibleCopy(segs, _batchPaths))
-            return new("skipped", "This is a second copy of the same PDF. The names differ only by invisible characters after .pdf. One copy is kept and the file is not renamed.");
         if (rec is { RecordId: not null } && rec.LastOutcome is "added" or "unchanged")
             return new("review", "It was moved or deleted in the app after an earlier sync, so it isn't added back.");
         return new("new");
@@ -428,7 +438,8 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         var results = new List<object>();
         var run = req.DryRun ? null : await RunAsync(req.RunId, req.Kind, req.Computer, ct);
         _batch = await LoadBatchAsync(req.Items ?? [], ct);
-        _batchPaths = new HashSet<string>(req.Items?.Select(i => i.Path) ?? [], StringComparer.OrdinalIgnoreCase);
+        XDriveSeenPaths.Add(req.RunId, (req.Items ?? []).Select(i => i.Path));
+        _batchPaths = XDriveSeenPaths.Get(req.RunId);
         try
         {
             foreach (var item in req.Items ?? [])
@@ -498,9 +509,12 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         var item = declared with { Sha256 = sha };
         var run = await RunAsync(runId, kind, computer, ct);
         var segs = FileNames.SplitPath(item.Path);
+        XDriveSeenPaths.Add(runId, [item.Path]);
+        _batchPaths = XDriveSeenPaths.Get(runId);
         SyncDecision d;
         try { d = await DecideAsync(item, ct); }
         catch (Exception e) { d = new("error", Short(e.Message)); }
+        finally { _batchPaths = null; }
 
         (string outcome, string? message, Guid? id, string? appSha, long? appSize) r;
         try
@@ -644,8 +658,9 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
     }
 
     /// <summary>
-    /// Creates folders that are on the X: drive and missing in the app, including empty ones. An existing folder is left as it is:
-    /// its name is not changed to match the X: spelling, and nothing is deleted or moved because a folder is missing on X:.
+    /// Reports folders the laptop asks about. A folder already in the app is left as it is: it is not renamed, moved or deleted.
+    /// A new folder is not created here. It is created when a file the sync is allowed to copy is added in it or under it,
+    /// so an older laptop script cannot create a folder whose files are all left out.
     /// </summary>
     public async Task<List<object>> SyncFoldersAsync(SyncFoldersRequest req, CancellationToken ct)
     {
@@ -697,24 +712,15 @@ public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval 
         var map = drawings ? drawMap : fileMap;
         var exists = WalkFolders(map, segs).found;
         var wiSegs = IsWorkInstructionFolderPath(segs) ? segs[2..] : null;
-        var wiMissing = wiSegs is not null && !WalkFolders(wiMap, wiSegs).found;
-        if (exists && !wiMissing) return ("unchanged", null);
-        if (dryRun) return ("new", "This folder will be created with the X: name. A folder already in the app is left as it is.");
+        var wiMissing = exists && wiSegs is not null && !WalkFolders(wiMap, wiSegs).found;
         if (!exists)
         {
-            if (drawings)
-            {
-                var (_, err) = await EnsureDrawingFolderPathAsync(segs, ct);
-                if (err is not null) return ("error", err);
-                RememberCreated(drawMap, segs, await IdsAlongAsync(segs, drawings: true, ct));
-            }
-            else
-            {
-                var (_, err) = await files.EnsureFolderPathAsync(null, segs, SyncActor);
-                if (err is not null) return ("error", err);
-                RememberCreated(fileMap, segs, await IdsAlongAsync(segs, drawings: false, ct));
-            }
+            // Not created from a folder list. The file upload creates it, and only when that file is one the sync copies.
+            if (dryRun) return ("new", "This folder will be created when a file the sync copies is added in it or under it. A folder already in the app is left as it is.");
+            return ("skipped", "This folder is not created on its own. It is created when a file the sync copies is added in it or under it. A folder already in the app is left as it is.");
         }
+        if (!wiMissing) return ("unchanged", null);
+        if (dryRun) return ("new", "This folder will be created when a file the sync copies is added in it or under it. A folder already in the app is left as it is.");
         if (wiMissing)
         {
             var (_, err) = await EnsureWorkInstructionFoldersAsync(wiSegs!, ct);

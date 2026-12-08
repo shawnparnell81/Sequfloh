@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Torqd.Api.Files;
 
@@ -135,5 +136,45 @@ public static partial class XDriveLimits
             || leaf.Equals("license", StringComparison.OrdinalIgnoreCase)
             || leaf.StartsWith("licence.", StringComparison.OrdinalIgnoreCase)
             || leaf.StartsWith("license.", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>
+/// Drawing paths already seen in this sync run, including earlier check batches. An upload can then refuse the extra
+/// copy of a Fuel Pump PDF even when the matching copy was not in the same batch. Kept in this process for a few hours.
+/// </summary>
+public static class XDriveSeenPaths
+{
+    private static readonly ConcurrentDictionary<Guid, SeenRun> Runs = new();
+
+    private sealed class SeenRun
+    {
+        public DateTime At { get; } = DateTime.UtcNow;
+        public ConcurrentDictionary<string, byte> Paths { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public static void Add(Guid runId, IEnumerable<string?> paths)
+    {
+        if (runId == Guid.Empty) return;
+        var run = Runs.GetOrAdd(runId, _ => new SeenRun());
+        foreach (var path in paths)
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            run.Paths.TryAdd(path.Replace('\\', '/'), 0);
+        }
+        if (Runs.Count > 40) Prune();
+    }
+
+    public static HashSet<string> Get(Guid runId)
+    {
+        if (!Runs.TryGetValue(runId, out var run)) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return new HashSet<string>(run.Paths.Keys, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static void Prune()
+    {
+        var cutoff = DateTime.UtcNow.AddHours(-6);
+        foreach (var kv in Runs)
+            if (kv.Value.At < cutoff) Runs.TryRemove(kv.Key, out _);
     }
 }

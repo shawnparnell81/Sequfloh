@@ -14,7 +14,9 @@ Nothing in TORQ'D is ever deleted, renamed or renumbered by this program.
 Left out, here and again on the server: pictures, CAD files, backup and batch files,
 packed archives, videos, and program files (including the Probe program's support
 files). The CTW Automation folder, the Suspension Calculator folder, and the 3D Scans
-drawing folder are left out. Drawings: only a new PDF that is not already in the app.
+drawing folder are left out. A new folder is created only when a file this sync copies
+is in that folder or in a folder under it. A folder already in TORQ'D is left as it is.
+Drawings: only a new PDF that is not already in the app.
 A changed drawing is left for a person. OLD drawing copies are left out. Two PDFs
 whose names differ only by invisible characters after .pdf count as one copy, and
 the file is not renamed. LST-EQP-001 is not updated from the X: drive.
@@ -229,6 +231,29 @@ function Test-ZwExtraCopy([string]$Full) {
         if ($oc.Equals($clean, [StringComparison]::OrdinalIgnoreCase) -and $oe -lt $extra) { return $true }
     }
     return $false
+}
+
+# A new folder is sent only when a file this sync copies is inside it or under it.
+function Select-FoldersToSend($folders, $files) {
+    $keep = New-Object System.Collections.Generic.List[object]
+    $withFile = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    if ($null -ne $files) {
+        foreach ($f in $files) {
+            if ($null -eq $f -or $f.IsFolder) { continue }
+            $rel = [string]$f.Rel
+            $target = [string]$f.Target
+            while ($rel.Contains('/')) {
+                $rel = $rel.Substring(0, $rel.LastIndexOf('/'))
+                [void]$withFile.Add($target + '|' + $rel)
+            }
+        }
+    }
+    if ($null -eq $folders) { return $keep }
+    foreach ($folder in $folders) {
+        if ($null -eq $folder) { continue }
+        if ($withFile.Contains([string]$folder.Target + '|' + [string]$folder.Rel)) { $keep.Add($folder) }
+    }
+    return $keep
 }
 
 function Get-Roots($cfg) {
@@ -509,6 +534,7 @@ function Invoke-FullScan($cfg, $client, $state, $roots, $dryList) {
     $problems = New-Object System.Collections.Generic.List[object]
     $changed = New-Object System.Collections.Generic.List[object]
     $folderChanged = New-Object System.Collections.Generic.List[object]
+    $keptFiles = New-Object System.Collections.Generic.List[object]
     $scanned = 0
     foreach ($r in $roots) {
         if (Test-RootExcluded $r) { continue }
@@ -525,9 +551,10 @@ function Invoke-FullScan($cfg, $client, $state, $roots, $dryList) {
         $all = Get-Entries $r $roots $problems $null
         foreach ($e in $all) {
             if ($e.IsFolder) { if ($DryRun -or (Test-Changed $state $e)) { $folderChanged.Add($e) } }
-            else { $scanned++; if ($DryRun -or (Test-Changed $state $e)) { $changed.Add($e) } }
+            else { $scanned++; $keptFiles.Add($e); if ($DryRun -or (Test-Changed $state $e)) { $changed.Add($e) } }
         }
     }
+    $folderChanged = Select-FoldersToSend $folderChanged $keptFiles
     if ($scanned -eq 0 -and $folderChanged.Count -eq 0 -and $problems.Count -eq 0) { return $null }
     $fc = Send-Folders $cfg $client $state $folderChanged 'scan' $dryList
     if ($DryRun) { Write-Host "Found $scanned files. Asking TORQ'D about them..." }
@@ -558,7 +585,7 @@ if ($DryRun) {
     if ($dryList.Count -gt 0) { $dryList | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8 }
     Write-Host ''
     Write-Host ("Would add:        {0}" -f $c.new)
-    Write-Host ("Would add folders:{0}  (empty folders too; a folder already in TORQ'D is left as it is)" -f $c.foldersNew)
+    Write-Host ("Would add folders:{0}  (only a folder that has a copied file in it or under it; a folder already in TORQ'D is left as it is)" -f $c.foldersNew)
     Write-Host ("Would update:     {0}" -f $c.update)
     Write-Host ("Already the same: {0}" -f $c.unchanged)
     Write-Host ("Would check:      {0}  (same size as the app copy; the real sync compares the contents)" -f $c.wouldcheck)
@@ -652,11 +679,13 @@ try {
                 if ($null -eq $root) { continue }
                 if (Test-Path -LiteralPath $p -PathType Container) {
                     $probs = New-Object System.Collections.Generic.List[object]
+                    $walked = @(Get-Entries $root $roots $probs $p)
                     $readyFolders = New-Object System.Collections.Generic.List[object]
-                    foreach ($e in (Get-Entries $root $roots $probs $p)) {
+                    foreach ($e in $walked) {
                         if (-not (Test-Changed $state $e)) { continue }
                         if ($e.IsFolder) { $readyFolders.Add($e) } else { $ready.Add($e) }
                     }
+                    $readyFolders = Select-FoldersToSend $readyFolders $walked
                     if ($readyFolders.Count -gt 0) { Send-Folders $cfg $client $state $readyFolders 'watch' $null | Out-Null }
                     continue
                 }
