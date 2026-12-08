@@ -2189,6 +2189,9 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<Guid?>("FolderId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("InstructionType")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
@@ -2235,12 +2238,49 @@ namespace Torqd.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FolderId");
+
                     b.HasIndex("NumberKey")
                         .IsUnique();
 
                     b.HasIndex("ProductLineId");
 
                     b.ToTable("work_instructions", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.WorkInstructionFolder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedByName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ParentId", "NameKey")
+                        .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("ParentId", "NameKey"), false);
+
+                    b.ToTable("work_instruction_folders", (string)null);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.WorkInstructionRevision", b =>
@@ -3949,10 +3989,23 @@ namespace Torqd.Api.Data.Migrations
 
             modelBuilder.Entity("Torqd.Api.Domain.WorkInstruction", b =>
                 {
+                    b.HasOne("Torqd.Api.Domain.WorkInstructionFolder", null)
+                        .WithMany()
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Torqd.Api.Domain.ProductLine", null)
                         .WithMany()
                         .HasForeignKey("ProductLineId")
                         .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.WorkInstructionFolder", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.WorkInstructionFolder", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.WorkInstructionRevision", b =>

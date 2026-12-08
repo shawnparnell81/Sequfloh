@@ -10,6 +10,9 @@ namespace Torqd.Api.Engineering;
 
 public record WiSave(string Number, string Title, Guid? ProductLineId, string? InstructionType = null, string? DocumentType = null);
 public record WiReject(string Reason);
+public record WiFolderSave(string Name, Guid? ParentId = null);
+/// <summary>Move work instructions into a folder, or back to no folder. Numbers, titles, statuses, revisions and files stay as they are.</summary>
+public record WiMove(List<Guid> WorkInstructionIds, Guid? FolderId);
 /// <summary>Electronic signature on approval: the approver's password, their name typed as their signature, and what it means.</summary>
 public record WiApprove(string? Password, string? Signature, string? Meaning);
 
@@ -20,10 +23,13 @@ public static class WorkInstructionEndpoints
     {
         var g = app.MapGroup("/api/eng/wi");
 
-        g.MapGet("", async (Guid? lineId, string? status, string? q, TorqdDb db) =>
+        g.MapGet("", async (Guid? lineId, string? status, string? q, Guid? folderId, bool? unfiled, TorqdDb db) =>
         {
             var w = db.WorkInstructions.AsNoTracking().AsQueryable();
             if (lineId is { } l) w = w.Where(x => x.ProductLineId == l);
+            // No folder argument keeps the old list (every matching work instruction). The page asks for unfiled at the top, or one folder when it is open.
+            if (folderId is { } fo) w = w.Where(x => x.FolderId == fo);
+            else if (unfiled == true) w = w.Where(x => x.FolderId == null);
             if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
             else w = w.Where(x => x.Status != WiStatus.Archived);
             if (!string.IsNullOrWhiteSpace(q))
@@ -33,7 +39,7 @@ public static class WorkInstructionEndpoints
             }
             return Results.Ok(await w.OrderBy(x => x.NumberKey).Select(x => new
             {
-                x.Id, x.Number, x.Title, x.ProductLineId, x.InstructionType, x.DocumentType, x.Status, x.UpdatedAt, x.ApprovedByName, x.ApprovedAt,
+                x.Id, x.Number, x.Title, x.ProductLineId, x.InstructionType, x.DocumentType, x.Status, x.UpdatedAt, x.ApprovedByName, x.ApprovedAt, x.FolderId,
                 lineName = db.ProductLines.Where(p => p.Id == x.ProductLineId).Select(p => p.Name).FirstOrDefault(),
                 revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
                 fileName = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == x.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault(),
@@ -66,11 +72,13 @@ public static class WorkInstructionEndpoints
             if (FileNames.Problem(name) is { } bad) return Validate.Problem(bad);
             Guid? lineId = Guid.TryParse(form["lineId"], out var lid) ? lid : null;
             if (lineId is { } l0 && !await db.ProductLines.AnyAsync(l => l.Id == l0, ct)) return Validate.Problem("That product line doesn't exist.");
+            Guid? folderId = Guid.TryParse(form["folderId"], out var fid) ? fid : null;
+            if (folderId is { } f0 && !await db.WorkInstructionFolders.AnyAsync(f => f.Id == f0, ct)) return Validate.Problem("That folder doesn't exist.");
             var key = number.ToLowerInvariant();
             if (await db.WorkInstructions.AnyAsync(x => x.NumberKey == key, ct)) return Validate.Problem("A work instruction with that number already exists.", 409);
             var me = (await current.GetAsync())?.DisplayName;
             var (sk, size) = await DrawingEndpoints.StoreAsync(store, file, ct);
-            var w = new WorkInstruction { Number = number, NumberKey = key, Title = title, ProductLineId = lineId, CreatedByName = me, UpdatedByName = me };
+            var w = new WorkInstruction { Number = number, NumberKey = key, Title = title, ProductLineId = lineId, FolderId = folderId, CreatedByName = me, UpdatedByName = me };
             w.Revisions.Add(new WorkInstructionRevision { Seq = 1, Revision = rev, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, Note = NoteOf(form) });
             db.WorkInstructions.Add(w);
             await db.SaveChangesAsync(ct);
@@ -184,6 +192,84 @@ public static class WorkInstructionEndpoints
             }
             return Results.File(s, r.ContentType, r.FileName);
         }).RequireAny(Permissions.EngView);
+
+        // ---------- Folders. Creating or moving one never changes a work instruction's number, title, status, revision or file. ----------
+        // Each folder's count includes work instructions in that folder and in the folders inside it.
+        g.MapGet("/folders", async (TorqdDb db) =>
+        {
+            var folders = await db.WorkInstructionFolders.AsNoTracking().OrderBy(f => f.NameKey)
+                .Select(f => new { f.Id, f.Name, f.ParentId }).ToListAsync();
+            var direct = await db.WorkInstructions.AsNoTracking().Where(w => w.FolderId != null)
+                .GroupBy(w => w.FolderId!.Value).Select(x => new { Id = x.Key, N = x.Count() })
+                .ToDictionaryAsync(x => x.Id, x => x.N);
+            var byId = folders.ToDictionary(f => f.Id);
+            var counts = folders.ToDictionary(f => f.Id, f => direct.GetValueOrDefault(f.Id));
+            foreach (var f in folders)
+            {
+                var n = direct.GetValueOrDefault(f.Id);
+                var parent = f.ParentId;
+                var seen = new HashSet<Guid> { f.Id };
+                while (parent is { } pid && seen.Add(pid) && byId.ContainsKey(pid))
+                {
+                    counts[pid] += n;
+                    parent = byId[pid].ParentId;
+                }
+            }
+            return Results.Ok(folders.Select(f => new { f.Id, f.Name, f.ParentId, workInstructions = counts[f.Id] }).ToList());
+        }).RequireAny(Permissions.EngView);
+
+        g.MapPost("/folders", async (WiFolderSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            if (Validate.Required(req.Name, "Folder name", 200) is { } err) return Validate.Problem(err);
+            var name = req.Name.Trim(); var key = name.ToLowerInvariant();
+            if (req.ParentId is { } pid && !await db.WorkInstructionFolders.AnyAsync(x => x.Id == pid)) return Validate.Problem("That folder doesn't exist.");
+            if (await db.WorkInstructionFolders.AnyAsync(f => f.ParentId == req.ParentId && f.NameKey == key)) return Validate.Problem("A work instruction folder with that name already exists here.", 409);
+            var f = new WorkInstructionFolder { Name = name, NameKey = key, ParentId = req.ParentId, CreatedByName = (await current.GetAsync())?.DisplayName };
+            db.WorkInstructionFolders.Add(f);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("create", "work-instruction-folder", f.Id.ToString(), $"Added work instruction folder {f.Name}");
+            return Results.Ok(new { f.Id, f.Name });
+        }).RequireAny(Permissions.WiEdit);
+
+        g.MapPut("/folders/{fid:guid}", async (Guid fid, WiFolderSave req, TorqdDb db, AuditTrail audit) =>
+        {
+            var f = await db.WorkInstructionFolders.FirstOrDefaultAsync(x => x.Id == fid);
+            if (f is null) return Results.NotFound();
+            if (Validate.Required(req.Name, "Folder name", 200) is { } err) return Validate.Problem(err);
+            var key = req.Name.Trim().ToLowerInvariant();
+            if (await db.WorkInstructionFolders.AnyAsync(x => x.ParentId == f.ParentId && x.NameKey == key && x.Id != fid)) return Validate.Problem("A work instruction folder with that name already exists here.", 409);
+            var was = f.Name; f.Name = req.Name.Trim(); f.NameKey = key;
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-instruction-folder", fid.ToString(), $"Renamed work instruction folder {was} to {f.Name}");
+            return Results.Ok(new { f.Id, f.Name });
+        }).RequireAny(Permissions.WiEdit);
+
+        g.MapDelete("/folders/{fid:guid}", async (Guid fid, TorqdDb db, AuditTrail audit) =>
+        {
+            var f = await db.WorkInstructionFolders.FirstOrDefaultAsync(x => x.Id == fid);
+            if (f is null) return Results.NotFound();
+            if (await db.WorkInstructions.AnyAsync(w => w.FolderId == fid)) return Validate.Problem("Move the work instructions out of this folder first.", 409);
+            if (await db.WorkInstructionFolders.AnyAsync(x => x.ParentId == fid)) return Validate.Problem("Move or delete the folders inside this folder first.", 409);
+            db.WorkInstructionFolders.Remove(f);
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("delete", "work-instruction-folder", fid.ToString(), $"Deleted work instruction folder {f.Name}");
+            return Results.NoContent();
+        }).RequireAny(Permissions.WiEdit);
+
+        g.MapPost("/move", async (WiMove req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var ids = (req.WorkInstructionIds ?? []).Distinct().ToList();
+            if (ids.Count == 0) return Validate.Problem("Pick at least one work instruction.");
+            string? folderName = null;
+            if (req.FolderId is { } fo && (folderName = await db.WorkInstructionFolders.Where(f => f.Id == fo).Select(f => f.Name).FirstOrDefaultAsync()) is null) return Validate.Problem("That folder doesn't exist.");
+            var me = await current.GetAsync();
+            var list = await db.WorkInstructions.Where(w => ids.Contains(w.Id)).ToListAsync();
+            if (list.Count != ids.Count) return Results.NotFound();
+            foreach (var w in list) { w.FolderId = req.FolderId; w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = me?.DisplayName; }
+            await db.SaveChangesAsync();
+            await audit.RecordAsync("edit", "work-instruction", list.Count == 1 ? list[0].Id.ToString() : "many", $"Moved {list.Count} work instruction(s) to {folderName ?? "no folder"}");
+            return Results.Ok(new { moved = list.Count });
+        }).RequireAny(Permissions.WiEdit);
     }
 
     static string? NoteOf(IFormCollection form)

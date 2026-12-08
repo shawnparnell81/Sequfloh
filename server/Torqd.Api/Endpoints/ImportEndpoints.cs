@@ -91,11 +91,14 @@ public static class ImportEndpoints
             if (baseName.Length is 0 or > 100) return Validate.Problem("The file name can't be used as a work instruction number (1 to 100 characters).");
             Guid? lineId = Guid.TryParse(form!["lineId"], out var lid) ? lid : null;
             if (lineId is { } l0 && !await db.ProductLines.AnyAsync(l => l.Id == l0, ct)) return Validate.Problem("That product line doesn't exist.");
+            // Optional. With no folder the import stays at the top of the list, as it always has. The number and title are still the file name without its extension, and the revision stays blank.
+            Guid? folderId = Guid.TryParse(form["folderId"], out var fid) ? fid : null;
+            if (folderId is { } f0 && !await db.WorkInstructionFolders.AnyAsync(f => f.Id == f0, ct)) return Validate.Problem("That folder doesn't exist.");
             var key = baseName.ToLowerInvariant();
             if (await db.WorkInstructions.AnyAsync(x => x.NumberKey == key, ct)) return Validate.Problem("A work instruction with this number is already here. Nothing was changed.", 409);
             var me = (await current.GetAsync())?.DisplayName;
             var (sk, size) = await DrawingEndpoints.StoreAsync(store, file, ct);
-            var w = new WorkInstruction { Number = baseName, NumberKey = key, Title = baseName, ProductLineId = lineId, CreatedByName = me, UpdatedByName = me };
+            var w = new WorkInstruction { Number = baseName, NumberKey = key, Title = baseName, ProductLineId = lineId, FolderId = folderId, CreatedByName = me, UpdatedByName = me };
             w.Revisions.Add(new WorkInstructionRevision { Seq = 1, Revision = "", FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, CreatedByName = me, Note = "Imported" });
             db.WorkInstructions.Add(w);
             await db.SaveChangesAsync(ct);
