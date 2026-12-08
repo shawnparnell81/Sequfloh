@@ -9,6 +9,7 @@ import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { isWordDoc } from "../../lib/files";
 
 type Attached = { id: string; name: string; size: number; createdAt: string; createdByName: string | null };
 
@@ -30,6 +31,7 @@ function Attachments({ id }: { id: string }) {
             <a className="linkish" href={`/api/inspections/${id}/files/${f.id}?inline=true`} target="_blank" rel="noreferrer">{f.name}</a>
             <small>{f.size < MB ? `${Math.max(1, Math.round(f.size / 1024))} KB` : `${(f.size / MB).toFixed(1)} MB`} · {f.createdByName ?? ""} {fmtDate(f.createdAt)}</small>
             <a className="mini" href={`/api/inspections/${id}/files/${f.id}`}>Download</a>
+            {isWordDoc(f.name) && <Link className="mini" to={`/files/file/${f.id}/edit?view=1`}>View</Link>}
           </div>
         ))}
         {(can("inspections.create") || can("inspections.manage")) && <div className="no-print"><ImportButtons accept={ATTACHMENT_TYPES} maxBytes={10 * MB} send={sendFile(`/api/inspections/${id}/files`)} onDone={load} what="file" note="Files are attached to this request under their own names. A file with a name already attached is skipped." /></div>}

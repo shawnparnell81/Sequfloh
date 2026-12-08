@@ -7,6 +7,8 @@ public static class SyncTarget
 {
     public const string Files = "files";
     public const string Drawings = "drawings";
+    /// <summary>The work-instruction copy of a File Room path. The laptop never sends this; the server records it.</summary>
+    public const string WorkInstructions = "wi";
     public static bool Known(string? t) => t is Files or Drawings;
 }
 

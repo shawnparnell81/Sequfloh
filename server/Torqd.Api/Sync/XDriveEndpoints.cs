@@ -94,6 +94,14 @@ public static class XDriveEndpoints
             return Results.Ok(new { results = await svc.CheckAsync(req, ct) });
         });
 
+        sync.MapPost("/folders", async (SyncFoldersRequest req, XDriveSync svc, CancellationToken ct) =>
+        {
+            if (req.Folders is null || req.Folders.Count == 0) return Results.Ok(new { results = Array.Empty<object>() });
+            if (req.Folders.Count > XDriveKeys.MaxBatch) return Validate.Problem($"Send at most {XDriveKeys.MaxBatch} folders at a time.");
+            if (req.RunId == Guid.Empty) return Validate.Problem("A run id is required.");
+            return Results.Ok(new { results = await svc.SyncFoldersAsync(req, ct) });
+        });
+
         sync.MapPost("/upload", async (HttpRequest request, XDriveSync svc, CancellationToken ct) =>
         {
             if (!request.HasFormContentType) return Validate.Problem("Send the file as a form upload.");

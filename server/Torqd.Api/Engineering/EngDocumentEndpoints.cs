@@ -15,14 +15,22 @@ public static class EngDocumentEndpoints
 {
     public static void MapEngDocuments(this RouteGroupBuilder g)
     {
-        g.MapGet("/docs/procedures", async (TorqdDb db, DocumentApproval docs) =>
+        g.MapGet("/docs/procedures", async (Guid? folderId, TorqdDb db, DocumentApproval docs) =>
         {
             await docs.EnsureDefaultsAsync();
-            var folderId = await docs.GetGuidSettingAsync(EngDocSettings.ProceduresFolderKey);
-            if (folderId is null) return Results.Ok(new { folder = (object?)null, files = Array.Empty<object>(), path = (string?)null });
-            var folder = await db.Folders.AsNoTracking().FirstOrDefaultAsync(f => f.Id == folderId);
-            if (folder is null) return Results.Ok(new { folder = (object?)null, files = Array.Empty<object>(), path = (string?)null });
+            var rootId = await docs.GetGuidSettingAsync(EngDocSettings.ProceduresFolderKey);
+            if (rootId is null) return Results.Ok(new { folder = (object?)null, files = Array.Empty<object>(), folders = Array.Empty<object>(), crumbs = Array.Empty<object>(), path = (string?)null, rootId = (Guid?)null });
+            var root = await db.Folders.AsNoTracking().FirstOrDefaultAsync(f => f.Id == rootId);
+            if (root is null) return Results.Ok(new { folder = (object?)null, files = Array.Empty<object>(), folders = Array.Empty<object>(), crumbs = Array.Empty<object>(), path = (string?)null, rootId = (Guid?)null });
+            var folder = root;
+            if (folderId is { } asked && asked != root.Id)
+            {
+                var chosen = await db.Folders.AsNoTracking().FirstOrDefaultAsync(f => f.Id == asked);
+                if (chosen is null || !await IsUnderAsync(db, root.Id, chosen)) return Validate.Problem("That folder isn't inside the Procedures folder.");
+                folder = chosen;
+            }
             var trail = await FolderPathAsync(db, folder);
+            var crumbs = await CrumbsFromAsync(db, root.Id, folder);
             var list = await db.Files.AsNoTracking().Where(f => f.FolderId == folder.Id && f.Scope == FileScope.Files && f.ArchivedAt == null).OrderBy(f => f.NameKey).ToListAsync();
             var required = await docs.RequiredAsync("policies-procedures");
             var files = new List<object>();
@@ -32,11 +40,45 @@ public static class EngDocumentEndpoints
                 if (required) files.Add(new { file = row, approval = await docs.StatusForFileAsync(f) });
                 else files.Add(new { file = row });
             }
-            return Results.Ok(new { folder = new { folder.Id, folder.Name }, path = trail, files });
+            var folders = await ChildFoldersAsync(db, folder.Id, lstOnly: false);
+            return Results.Ok(new { folder = new { folder.Id, folder.Name }, rootId = root.Id, path = trail, crumbs, folders, files });
         }).RequireAny(Permissions.EngView);
 
         g.MapGet("/docs/calibration", (TorqdDb db, DocumentApproval docs, FileService files) => FileTabAsync(db, docs, files, EngDocSettings.CalibrationFileKey)).RequireAny(Permissions.EngView);
-        g.MapGet("/docs/master-documents", (TorqdDb db, DocumentApproval docs, FileService files) => FileTabAsync(db, docs, files, EngDocSettings.MasterDocumentsFileKey)).RequireAny(Permissions.EngView);
+        g.MapGet("/docs/master-documents", async (Guid? fileId, TorqdDb db, DocumentApproval docs, FileService files) =>
+        {
+            if (fileId is null) return await FileTabAsync(db, docs, files, EngDocSettings.MasterDocumentsFileKey);
+            return await MasterListFileAsync(db, docs, files, fileId.Value);
+        }).RequireAny(Permissions.EngView);
+
+        // LST- files under the quality manual folder, in the same folders they have in the File Room. Other files in that folder stay in Files.
+        g.MapGet("/docs/master-lists", async (Guid? folderId, TorqdDb db, DocumentApproval docs) =>
+        {
+            await docs.EnsureDefaultsAsync();
+            var rootId = await docs.FindFolderAsync(EngDocSettings.QualityManualPath);
+            if (rootId is null) return Results.Ok(new { folder = (object?)null, path = (string?)null, rootId = (Guid?)null, crumbs = Array.Empty<object>(), folders = Array.Empty<object>(), files = Array.Empty<object>() });
+            var root = await db.Folders.AsNoTracking().FirstAsync(f => f.Id == rootId);
+            var folder = root;
+            if (folderId is { } asked && asked != root.Id)
+            {
+                var chosen = await db.Folders.AsNoTracking().FirstOrDefaultAsync(f => f.Id == asked);
+                if (chosen is null || !await IsUnderAsync(db, root.Id, chosen)) return Validate.Problem("That folder isn't inside the quality manual folder.");
+                folder = chosen;
+            }
+            var files = await db.Files.AsNoTracking()
+                .Where(f => f.FolderId == folder.Id && f.Scope == FileScope.Files && f.ArchivedAt == null && f.NameKey.StartsWith("lst-"))
+                .OrderBy(f => f.NameKey)
+                .Select(f => new { f.Id, f.Name, f.Size, f.UpdatedAt }).ToListAsync();
+            return Results.Ok(new
+            {
+                folder = new { folder.Id, folder.Name },
+                rootId = root.Id,
+                path = await FolderPathAsync(db, folder),
+                crumbs = await CrumbsFromAsync(db, root.Id, folder),
+                folders = await ChildFoldersAsync(db, folder.Id, lstOnly: true),
+                files,
+            });
+        }).RequireAny(Permissions.EngView);
 
         g.MapGet("/docs/approval/flags", async (DocumentApproval docs) => Results.Ok(new { areas = await docs.FlagsAsync() })).RequireAny(Permissions.EngView, Permissions.SettingsManage);
 
@@ -121,6 +163,65 @@ public static class EngDocumentEndpoints
             .Select(v => new { v.Number, v.Size, v.UploadedAt, v.UploadedByName, v.Note }).ToListAsync();
         var trail = await files.BreadcrumbAsync(f.FolderId);
         return Results.Ok(new { file = FileEndpoints.FileDto(f), path = string.Join(" / ", trail.Select(t => t.Name)), versions });
+    }
+
+    static async Task<IResult> MasterListFileAsync(TorqdDb db, DocumentApproval docs, FileService files, Guid fileId)
+    {
+        await docs.EnsureDefaultsAsync();
+        var rootId = await docs.FindFolderAsync(EngDocSettings.QualityManualPath);
+        var f = await db.Files.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fileId && x.Scope == FileScope.Files && x.ArchivedAt == null);
+        if (rootId is null || f is null || !f.NameKey.StartsWith("lst-")) return Results.NotFound();
+        var home = f.FolderId is { } fid ? await db.Folders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fid) : null;
+        if (home is null || !await IsUnderAsync(db, rootId.Value, home)) return Results.NotFound();
+        var versions = await db.FileVersions.AsNoTracking().Where(v => v.FileId == f.Id).OrderByDescending(v => v.Number)
+            .Select(v => new { v.Number, v.Size, v.UploadedAt, v.UploadedByName, v.Note }).ToListAsync();
+        var trail = await files.BreadcrumbAsync(f.FolderId);
+        return Results.Ok(new { file = FileEndpoints.FileDto(f), path = string.Join(" / ", trail.Select(t => t.Name)), versions });
+    }
+
+    static async Task<bool> IsUnderAsync(TorqdDb db, Guid rootId, Folder folder)
+    {
+        var guard = 0;
+        Guid? id = folder.Id;
+        while (id is Guid cur && guard++ < 200)
+        {
+            if (cur == rootId) return true;
+            id = await db.Folders.AsNoTracking().Where(f => f.Id == cur).Select(f => f.ParentId).FirstOrDefaultAsync();
+        }
+        return false;
+    }
+
+    static async Task<List<object>> CrumbsFromAsync(TorqdDb db, Guid rootId, Folder folder)
+    {
+        var crumbs = new List<object>();
+        var guard = 0;
+        var cur = folder;
+        var stack = new List<Folder>();
+        while (guard++ < 200)
+        {
+            stack.Insert(0, cur);
+            if (cur.Id == rootId || cur.ParentId is null) break;
+            var parent = await db.Folders.AsNoTracking().FirstOrDefaultAsync(f => f.Id == cur.ParentId);
+            if (parent is null) break;
+            cur = parent;
+        }
+        foreach (var c in stack) crumbs.Add(new { c.Id, c.Name });
+        return crumbs;
+    }
+
+    static async Task<List<object>> ChildFoldersAsync(TorqdDb db, Guid parentId, bool lstOnly)
+    {
+        var kids = await db.Folders.AsNoTracking().Where(f => f.ParentId == parentId).OrderBy(f => f.NameKey).Select(f => new { f.Id, f.Name }).ToListAsync();
+        var ids = kids.Select(k => k.Id).ToList();
+        var files = await db.Files.AsNoTracking()
+            .Where(f => f.FolderId != null && ids.Contains(f.FolderId.Value) && f.Scope == FileScope.Files && f.ArchivedAt == null)
+            .Select(f => new { f.FolderId, f.NameKey }).ToListAsync();
+        return kids.Select(k => (object)new
+        {
+            k.Id,
+            k.Name,
+            files = files.Count(f => f.FolderId == k.Id && (!lstOnly || f.NameKey.StartsWith("lst-"))),
+        }).ToList();
     }
 
     static async Task<string> FolderPathAsync(TorqdDb db, Folder folder)

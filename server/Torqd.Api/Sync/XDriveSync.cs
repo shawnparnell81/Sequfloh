@@ -10,6 +10,8 @@ using Torqd.Api.Services;
 namespace Torqd.Api.Sync;
 
 public record SyncCheckItem(string Target, string Path, long Size, DateTime Modified, string? Sha256);
+public record SyncFolderItem(string Target, string Path);
+public record SyncFoldersRequest(Guid RunId, string? Kind, string? Computer, bool DryRun, List<SyncFolderItem>? Folders);
 public record SyncCheckRequest(Guid RunId, string? Kind, string? Computer, bool DryRun, List<SyncCheckItem>? Items);
 public record SyncProblem(string Path, string Message);
 public record SyncRunEnd(int Scanned, List<SyncProblem>? Errors);
@@ -48,7 +50,7 @@ public static class XDriveKeys
 /// no revision is ever added on its own, a locked Validation or Development form is never overwritten, and a copy changed in the app since the
 /// last sync is flagged instead of overwritten. Every change is recorded in the change history as "X: Drive sync".
 /// </summary>
-public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IFileStore store, AuditTrail audit, IServiceProvider services)
+public partial class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IFileStore store, AuditTrail audit, IServiceProvider services)
 {
     public static readonly Actor SyncActor = new(null, XDriveKeys.ActorName);
 
@@ -58,8 +60,38 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
     // Fuel Pump drawings: only the ALL folder is in the app, as with the drawings import.
     private static readonly HashSet<string> FuelPumpLeftOut = ["oreilly's", "o'reilly's", "oreillys", "o'reilly", "oreilly", "napa", "bobcat"];
 
-    /// <summary>The only File Room folder in the app so far. More can be added later without changing this list in code: the client already has IncludeFolders.</summary>
-    public static readonly string[] IncludedFileFolders = ["iso compliance documents"];
+    /// <summary>
+    /// File Room folders the sync may create, matched ignoring case. The laptop sends only the IncludeFolders lines.
+    /// Anything else is refused and named in the sync log, so a misspelled folder is reported and not created.
+    /// Part drawings is not in this list: it syncs to the Drawings page. The NAPA folder is accepted with Engineering spelled either way.
+    /// </summary>
+    public static readonly string[] IncludedFileFolders =
+    [
+        "iso compliance documents",
+        "ctw automation",
+        "development documents",
+        "dma standards",
+        "eng printer scans",
+        "form",
+        "incoming inspection",
+        "j project",
+        "napa air suspension enginerring proof",
+        "napa air suspension engineering proof",
+        "napa fuel",
+        "new development tracker",
+        "non-conformance",
+        "oe data",
+        "probe",
+        "product comparison",
+        "product engineering documentation",
+        "quality assurance documentation",
+        "quarantine",
+        "repurpose units",
+        "sensen shock development pictures",
+        "suspension calculator",
+        "templates",
+        "test standards",
+    ];
 
     public static bool IsIncludedFilePath(string[] segs) => segs.Length > 0 && IncludedFileFolders.Contains(FileNames.Key(segs[0]));
 
@@ -204,9 +236,11 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         if (segs.Any(IsTempName)) return new("skipped", "Temp or lock file.");
         foreach (var s in segs)
             if (FileNames.Problem(s) is { } p) return new("error", $"\"{s}\": {p}");
-        // Only ISO Compliance Documents is in the app so far. Other Engineering folders are left out until they are added to IncludeFolders.
+        // Part drawings go to the Drawings page, not the File Room. Any other top folder that isn't listed is named and left out.
+        if (item.Target == SyncTarget.Files && FileNames.Key(segs[0]) == "part drawings")
+            return new("skipped", "Part drawings are not copied into the File Room. Set DrawingsFolder to that folder so new drawings sync to the Drawings page. This file was left out.");
         if (item.Target == SyncTarget.Files && !IsIncludedFilePath(segs))
-            return new("skipped", "Outside the folders the sync is set to copy (ISO Compliance Documents).");
+            return new("skipped", $"\"{segs[0]}\" isn't one of the X: folders the sync copies into the File Room. Check the spelling in config.txt. Nothing from it was added.");
         XDriveItem? rec;
         if (_batch is { } b) b.Records.TryGetValue((item.Target, PathKey(segs)), out rec);
         else rec = await db.XDriveItems.AsNoTracking().FirstOrDefaultAsync(x => x.Target == item.Target && x.PathKey == PathKey(segs), ct);
@@ -283,6 +317,15 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
             // an older revision's file still sitting on the X: drive
             var older = inFolder.FirstOrDefault(x => x.Revs.Any(r => FileNames.Key(r.FileName) == key));
             if (older is not null) return new("unchanged", "This is an earlier revision's file.") { Drawing = older.D };
+            // Same drawing number (the file name without its extension) already in this folder, under a different file name. Don't add a second one.
+            var stemKey = DrawingKeys.Key(Path.GetFileNameWithoutExtension(name));
+            var byNumber = inFolder.FirstOrDefault(x => x.D.NumberKey == stemKey);
+            if (byNumber is not null)
+            {
+                var size = byNumber.Revs.Count > 0 ? byNumber.Revs[0].Size : -1;
+                if (size == item.Size) return new("unchanged", "This drawing is already in this folder. It was left as it is.") { Drawing = byNumber.D };
+                return new("review", $"Changed on the X: drive. Drawing revisions are only added by a person: open drawing {byNumber.D.DrawingNumber} and use Revise.") { Drawing = byNumber.D };
+            }
         }
         if (rec is { RecordId: not null } && rec.LastOutcome is "added" or "unchanged")
             return new("review", "It was moved or deleted in the app after an earlier sync, so it isn't added back.");
@@ -384,10 +427,46 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
                 // A dry run doesn't make the laptop read the file to compare contents: say it would be checked instead of asking for the hash.
                 var action = req.DryRun && d.Action == "need-hash" ? "would-check" : d.Action;
                 var message = req.DryRun && d.Action == "need-hash" ? "Same size as the app copy. The dry run doesn't compare the contents; the real sync does." : d.Message;
+                string[]? segs = FileNames.SplitPath(item.Path);
+                // The File Room copy can already match while the Work instructions copy is missing or older. Ask for the file so that copy can be added or updated.
+                if (d.Action == "unchanged" && segs is not null && IsWorkInstructionPath(segs))
+                {
+                    try
+                    {
+                        var wi = await DecideWorkInstructionAsync(item, segs, ct);
+                        if (wi.Action is "send-new" or "send-update")
+                        {
+                            action = "update";
+                            message = wi.Message;
+                        }
+                        else if (wi.Action is "review" or "conflict" or "error")
+                        {
+                            action = wi.Action;
+                            message = wi.Message;
+                            if (run is not null)
+                                await RememberAsync(item with { Target = SyncTarget.WorkInstructions }, segs, wi.Action, wi.Message, wi.Id, wi.AppSha, null, synced: false, ct);
+                        }
+                        else if (wi.Action == "unchanged" && run is not null)
+                            await RememberAsync(item with { Target = SyncTarget.WorkInstructions }, segs, "unchanged", wi.Message, wi.Id, wi.AppSha, null, synced: false, ct);
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException)
+                    {
+                        action = "error";
+                        message = Short(e.Message);
+                    }
+                }
                 results.Add(new { target = item.Target, path = item.Path, action, message });
-                if (run is null || d.Action is "new" or "update" or "need-hash") continue;
+                if (run is null || action is "new" or "update" or "need-hash") continue;
+                if (action != d.Action && d.Action == "unchanged" && segs is not null)
+                {
+                    // The file itself is unchanged. The note is about the Work instructions copy.
+                    Count(run, action, item.Path, message);
+                    if (!segs.Any(IsTempName))
+                        await RememberAsync(item, segs, d.Action, d.Message, d.File?.Id, d.AppSha, appSize: null, synced: false, ct);
+                    continue;
+                }
                 Count(run, d.Action, item.Path, d.Message);
-                if (FileNames.SplitPath(item.Path) is { } segs && !segs.Any(IsTempName))
+                if (segs is not null && !segs.Any(IsTempName))
                     await RememberAsync(item, segs, d.Action, d.Message, d.File?.Id ?? d.Drawing?.Id, d.AppSha, appSize: null, synced: false, ct);
             }
         }
@@ -429,6 +508,25 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
             db.ChangeTracker.Clear();
             run = await RunAsync(runId, kind, computer, ct);
             r = ("locked", "This record is locked in the app. It is never changed.", d.File?.Id, null, null);
+        }
+        if (item.Target == SyncTarget.Files && segs is not null && IsWorkInstructionPath(segs) && !segs.Any(IsTempName) && r.outcome is not "error")
+        {
+            try
+            {
+                var wi = await ApplyWorkInstructionAsync(item, segs, upload, ct);
+                if (SyncDecision.Flagged(wi.Outcome) && !SyncDecision.Flagged(r.outcome))
+                    run.Note($"{item.Path}: {wi.Message}");
+                if (r.outcome is "unchanged" or "need-hash" && wi.Outcome is "added" or "updated")
+                    r = (wi.Outcome, JoinNote(r.message, wi.Message), r.id ?? wi.Id, r.appSha ?? item.Sha256, r.appSize ?? item.Size);
+                else
+                    r = (r.outcome, JoinNote(r.message, wi.Message), r.id ?? wi.Id, r.appSha, r.appSize);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                db.ChangeTracker.Clear();
+                run = await RunAsync(runId, kind, computer, ct);
+                run.Note($"{item.Path}: Work instructions copy failed: {Short(e.Message)}");
+            }
         }
         run = await RunAsync(runId, kind, computer, ct);
         Count(run, r.outcome, item.Path, r.message);
@@ -495,6 +593,9 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         if (number.Length == 0 || number.Length > 100) return ("error", "The drawing number (the file name without its extension) is empty or too long.", null, null, null);
         var (folderId, err) = await EnsureDrawingFolderPathAsync(segs[..^1], ct);
         if (err is not null) return ("error", err, null, null, null);
+        var stemKey = DrawingKeys.Key(number);
+        if (await db.Drawings.AnyAsync(d => d.FolderId == folderId && d.NumberKey == stemKey, ct))
+            return ("review", "This drawing is already in this folder. It was left as it is.", null, null, null);
         var storageKey = StorageKeys.New();
         await using (var s = upload.OpenReadStream()) await store.PutAsync(storageKey, s, FileNames.ContentType(name), ct);
         // Same as the drawings import: one drawing per file, the number is the file name without its extension, the revision is left blank for a person to type.
@@ -526,6 +627,126 @@ public class XDriveSync(TorqdDb db, FileService files, DocumentApproval docs, IF
         }
         _drawingFolders = null;
         return (current, null);
+    }
+
+    /// <summary>
+    /// Creates folders that are on the X: drive and missing in the app, including empty ones. An existing folder is left as it is:
+    /// its name is not changed to match the X: spelling, and nothing is deleted or moved because a folder is missing on X:.
+    /// </summary>
+    public async Task<List<object>> SyncFoldersAsync(SyncFoldersRequest req, CancellationToken ct)
+    {
+        var results = new List<object>();
+        var run = req.DryRun ? null : await RunAsync(req.RunId, req.Kind, req.Computer, ct);
+        var fileMap = (await db.Folders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct))
+            .GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+        var drawMap = (await db.DrawingFolders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct))
+            .GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+        var wiMap = (await db.WorkInstructionFolders.AsNoTracking().Select(f => new { f.ParentId, f.NameKey, f.Id }).ToListAsync(ct))
+            .GroupBy(f => (f.ParentId, f.NameKey)).ToDictionary(g => g.Key, g => g.First().Id);
+        foreach (var folder in req.Folders ?? [])
+        {
+            string action;
+            string? message;
+            try { (action, message) = await OneFolderAsync(folder, req.DryRun, fileMap, drawMap, wiMap, ct); }
+            catch (Exception e) when (e is not OperationCanceledException) { action = "error"; message = Short(e.Message); }
+            results.Add(new { target = folder.Target, path = folder.Path, action, message });
+            if (run is null) continue;
+            if (action == "added") Count(run, "added", folder.Path, message);
+            else if (action == "unchanged") Count(run, "unchanged", folder.Path, null);
+            else
+            {
+                Count(run, action, folder.Path, message);
+                if (action == "skipped" && message is not null) run.Note($"{folder.Path}: {message}");
+            }
+        }
+        if (run is not null) { run.LastAt = DateTime.UtcNow; _folders = null; _drawingFolders = null; await db.SaveChangesAsync(ct); }
+        return results;
+    }
+
+    private async Task<(string Action, string? Message)> OneFolderAsync(SyncFolderItem folder, bool dryRun,
+        Dictionary<(Guid?, string), Guid> fileMap, Dictionary<(Guid?, string), Guid> drawMap, Dictionary<(Guid?, string), Guid> wiMap, CancellationToken ct)
+    {
+        if (!SyncTarget.Known(folder.Target)) return ("error", "Unknown target.");
+        var segs = FileNames.SplitPath(folder.Path);
+        if (segs is null || segs.Length == 0) return ("error", "That path isn't allowed.");
+        if (segs.Any(IsTempName)) return ("skipped", "Temp or lock file.");
+        foreach (var s in segs)
+            if (FileNames.Problem(s) is { } problem) return ("error", $"\"{s}\": {problem}");
+        var drawings = folder.Target == SyncTarget.Drawings;
+        if (!drawings && FileNames.Key(segs[0]) == "part drawings")
+            return ("skipped", "Part drawings are not copied into the File Room. Set DrawingsFolder to that folder so new drawings sync to the Drawings page. This folder was left out.");
+        if (!drawings && !IsIncludedFilePath(segs))
+            return ("skipped", $"\"{segs[0]}\" isn't one of the X: folders the sync copies into the File Room. Check the spelling in config.txt. Nothing from it was added.");
+        if (drawings && segs.Length >= 2 && segs[0].Equals("Fuel Pump Drawings", StringComparison.OrdinalIgnoreCase) && FuelPumpLeftOut.Contains(segs[1].ToLowerInvariant()))
+            return ("skipped", "Fuel Pump drawings: only the ALL folder is in the app.");
+        var map = drawings ? drawMap : fileMap;
+        var exists = WalkFolders(map, segs).found;
+        var wiSegs = IsWorkInstructionFolderPath(segs) ? segs[2..] : null;
+        var wiMissing = wiSegs is not null && !WalkFolders(wiMap, wiSegs).found;
+        if (exists && !wiMissing) return ("unchanged", null);
+        if (dryRun) return ("new", "This folder will be created with the X: name. A folder already in the app is left as it is.");
+        if (!exists)
+        {
+            if (drawings)
+            {
+                var (_, err) = await EnsureDrawingFolderPathAsync(segs, ct);
+                if (err is not null) return ("error", err);
+                RememberCreated(drawMap, segs, await IdsAlongAsync(segs, drawings: true, ct));
+            }
+            else
+            {
+                var (_, err) = await files.EnsureFolderPathAsync(null, segs, SyncActor);
+                if (err is not null) return ("error", err);
+                RememberCreated(fileMap, segs, await IdsAlongAsync(segs, drawings: false, ct));
+            }
+        }
+        if (wiMissing)
+        {
+            var (_, err) = await EnsureWorkInstructionFoldersAsync(wiSegs!, ct);
+            if (err is not null) return ("error", err);
+            RememberCreated(wiMap, wiSegs!, await WiIdsAlongAsync(wiSegs!, ct));
+        }
+        return ("added", "Created the folder. Existing folders were not renamed or moved.");
+    }
+
+    private static void RememberCreated(Dictionary<(Guid?, string), Guid> map, string[] segs, IReadOnlyList<Guid> ids)
+    {
+        Guid? parent = null;
+        for (var i = 0; i < segs.Length && i < ids.Count; i++)
+        {
+            map[(parent, FileNames.Key(segs[i]))] = ids[i];
+            parent = ids[i];
+        }
+    }
+
+    private async Task<List<Guid>> IdsAlongAsync(string[] segs, bool drawings, CancellationToken ct)
+    {
+        var ids = new List<Guid>();
+        Guid? current = null;
+        foreach (var seg in segs)
+        {
+            var key = FileNames.Key(seg);
+            var id = drawings
+                ? await db.DrawingFolders.Where(f => f.ParentId == current && f.NameKey == key).Select(f => f.Id).FirstAsync(ct)
+                : await db.Folders.Where(f => f.ParentId == current && f.NameKey == key).Select(f => f.Id).FirstAsync(ct);
+            ids.Add(id);
+            current = id;
+        }
+        return ids;
+    }
+
+    private async Task<List<Guid>> WiIdsAlongAsync(string[] segs, CancellationToken ct)
+    {
+        var ids = new List<Guid>();
+        Guid? current = null;
+        foreach (var seg in segs)
+        {
+            var key = FileNames.Key(seg);
+            var id = await db.WorkInstructionFolders.Where(f => f.ParentId == current && f.NameKey == key).Select(f => f.Id).FirstAsync(ct);
+            ids.Add(id);
+            current = id;
+        }
+        return ids;
     }
 
     private async Task<string?> CurrentShaAsync(StoredFile f, CancellationToken ct) =>

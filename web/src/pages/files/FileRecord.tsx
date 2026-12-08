@@ -10,6 +10,7 @@ import { editable, fmtSize, kindName, typeBadge } from "../../lib/files";
 import { Preview } from "./Preview";
 import { EditApproval } from "../../components/EditApproval";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { ViewWord } from "../../components/ViewWord";
 
 type Detail = { file: FileRec; versions: VersionRec[]; breadcrumb: Crumb[] };
 
@@ -119,6 +120,7 @@ export function FileRecord() {
 
           <div className="file-actions no-print">
             <a className="btn primary" href={`/api/files/${f.id}/download`}>Download</a>
+            <ViewWord name={f.name} to={`/files/file/${f.id}/edit?view=1`} />
             {editable(f.extension) && (
               <button className="btn dark" disabled={!docServer} onClick={() => navigate(`/files/file/${f.id}/edit`)}
                 title={docServer ? undefined : "The document server isn't set up yet. Admin connects it in settings."}>

@@ -15,6 +15,7 @@ import { EditApproval } from "../../components/EditApproval";
 import { LinkByNumber } from "./LinkDialogs";
 import { MoveToFolder } from "./Drawings";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { ViewWord } from "../../components/ViewWord";
 
 export function DrawingRecord() {
   const { id } = useParams();
@@ -78,6 +79,7 @@ export function DrawingRecord() {
             )}
             <div className="file-actions no-print">
               {rev && <a className="btn primary" href={fileUrl}>Download {rev.revision ? `Rev ${rev.revision}` : "file"}</a>}
+              {rev && <ViewWord name={rev.fileName} to={`/engineering/drawings/revisions/${rev.id}/view`} />}
               {rev && <EditApproval area="drawings" subjectType="drawing" subjectId={d.id} version={rev.seq} name={d.drawingNumber} />}
               {can("drawings.revise") && !lockedByOther && <button className="btn dark" onClick={() => setRevising(true)}>Revise</button>}
               {can("drawings.edit") && !d.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/eng/drawings/${d.id}/checkout`, { method: "POST" }))}>Check out to edit</button>}

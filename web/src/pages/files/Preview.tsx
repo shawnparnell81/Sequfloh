@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type FileRec } from "../../lib/api";
+import { isWordDoc } from "../../lib/files";
 
 type P =
   | { kind: "pdf" | "image" | "none" | "tooLarge" | "error" }
@@ -19,7 +20,7 @@ export function Preview({ file, version, previewUrl, inlineUrl }: { file: Pick<F
   const src = inlineUrl ?? `/api/files/${file.id}/inline?v=${version}`;
   if (p.kind === "pdf") return <iframe className="preview-frame" src={src} title={file.name} />;
   if (p.kind === "image") return <img className="preview-img" src={src} alt={file.name} />;
-  if (p.kind === "none") return <div className="preview-note">No preview for .{file.extension || "?"} files. Download it to open it in its own program.</div>;
+  if (p.kind === "none") return <div className="preview-note">{isWordDoc(file.extension) ? "Use View to open this Word document in the browser. Viewing doesn't change the file." : `No preview for .${file.extension || "?"} files. Download it to open it in its own program.`}</div>;
   if (p.kind === "tooLarge") return <div className="preview-note">Too large to preview here. Download it instead.</div>;
   if (p.kind === "error") return <div className="preview-note">This file couldn't be read for a preview. The download is unaffected.</div>;
   if (p.kind === "text") return <div className="preview-text">{p.paragraphs.map((t, i) => <p key={i}>{t || "\u00a0"}</p>)}</div>;

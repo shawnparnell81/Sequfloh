@@ -15,7 +15,7 @@ import { RoleRecord } from "./pages/admin/RoleRecord";
 import { Audit } from "./pages/admin/Audit";
 import { Explorer } from "./pages/files/Explorer";
 import { FileRecord } from "./pages/files/FileRecord";
-import { Editor } from "./pages/files/Editor";
+import { DrawingRevisionView, Editor, WiRevisionView, WiView } from "./pages/files/Editor";
 import { PartMaster } from "./pages/eng/PartMaster";
 import { PartRecord } from "./pages/eng/PartRecord";
 import { Drawings } from "./pages/eng/Drawings";
@@ -148,7 +148,7 @@ export function App() {
           {can("files.view") && <Route path="/files" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/folder/:id" element={<Explorer />} />}
           {can("files.view") && <Route path="/files/file/:id" element={<FileRecord />} />}
-          {(can("files.view") || can("engineering.view")) && <Route path="/files/file/:id/edit" element={<Editor />} />}
+          {(can("files.view") || can("engineering.view") || can("inspections.view")) && <Route path="/files/file/:id/edit" element={<Editor />} />}
           {can("engineering.view") && <Route path="/engineering" element={<PartMaster />} />}
           {can("engineering.view") && <Route path="/engineering/parts/:id" element={<PartRecord />} />}
           {can("engineering.view") && <Route path="/engineering/drawings" element={<Drawings />} />}
@@ -156,6 +156,9 @@ export function App() {
           {can("engineering.view") && <Route path="/engineering/history" element={<History />} />}
           {can("engineering.view") && <Route path="/engineering/wi" element={<WorkInstructions />} />}
           {can("engineering.view") && <Route path="/engineering/wi/:id" element={<WiRecord />} />}
+          {can("engineering.view") && <Route path="/engineering/wi/:id/view" element={<WiView />} />}
+          {can("engineering.view") && <Route path="/engineering/wi/revisions/:rid/view" element={<WiRevisionView />} />}
+          {can("engineering.view") && <Route path="/engineering/drawings/revisions/:rid/view" element={<DrawingRevisionView />} />}
           {can("engineering.view") && <Route path="/engineering/procedures" element={<Procedures />} />}
           {can("engineering.view") && <Route path="/engineering/procedures/:id" element={<ProcedureFile />} />}
           {can("engineering.view") && <Route path="/engineering/calibration" element={<Calibration />} />}

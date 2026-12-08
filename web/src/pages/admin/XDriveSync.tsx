@@ -77,7 +77,7 @@ export function XDriveSync() {
             {data.flagged.map((f) => (
               <tr key={f.target + f.path} className="static">
                 <td className="mono nowrap">{fmtDate(f.at)}</td>
-                <td>{f.target === "drawings" ? "Drawings" : "Files"}</td>
+                <td>{f.target === "drawings" ? "Drawings" : f.target === "wi" ? "Work instructions" : "Files"}</td>
                 <td>{f.path}</td>
                 <td>{outcomeLabel[f.outcome] ?? f.outcome}</td>
                 <td>{f.message}</td>
