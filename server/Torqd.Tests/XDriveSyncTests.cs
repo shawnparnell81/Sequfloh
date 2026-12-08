@@ -42,23 +42,23 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
 
     private static readonly Guid Run = Guid.NewGuid();
 
-    private static async Task<JsonElement> Check(HttpClient c, string target, string path, byte[]? bytes, DateTime modified, bool withHash = true, bool dryRun = false, long? size = null)
+    private static async Task<JsonElement> Check(HttpClient c, string target, string path, byte[]? bytes, DateTime modified, bool withHash = true, bool dryRun = false, long? size = null, Guid? runId = null)
     {
         var r = await c.PostAsJsonAsync("/api/xdrive/check", new
         {
-            runId = Run, kind = "scan", computer = "TEST-PC", dryRun,
+            runId = runId ?? Run, kind = "scan", computer = "TEST-PC", dryRun,
             items = new[] { new { target, path, size = size ?? bytes?.LongLength ?? 0, modified, sha256 = withHash && bytes is not null ? Sha(bytes) : null } },
         });
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         return (await Json(r)).GetProperty("results")[0];
     }
 
-    private static async Task<JsonElement> Upload(HttpClient c, string target, string path, byte[] bytes, DateTime modified)
+    private static async Task<JsonElement> Upload(HttpClient c, string target, string path, byte[] bytes, DateTime modified, Guid? runId = null)
     {
         var form = new MultipartFormDataContent
         {
             { new StringContent(target), "target" }, { new StringContent(path), "path" }, { new StringContent(bytes.Length.ToString()), "size" },
-            { new StringContent(modified.ToString("O")), "modified" }, { new StringContent(Sha(bytes)), "sha256" }, { new StringContent(Run.ToString()), "runId" },
+            { new StringContent(modified.ToString("O")), "modified" }, { new StringContent(Sha(bytes)), "sha256" }, { new StringContent((runId ?? Run).ToString()), "runId" },
             { new StringContent("scan"), "kind" }, { new ByteArrayContent(bytes), "file", Path.GetFileName(path) },
         };
         var r = await c.PostAsync("/api/xdrive/upload", form);
@@ -160,11 +160,11 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
 
         // a new drawing file creates a drawing named after the file, in the same folders, with a blank revision
         var pdf2 = Text("%PDF-1.4 drawing 1002");
-        Assert.Equal("new", (await Check(sync, "drawings", "CSA Drawings/SENSEN/1002/1002 OLD.pdf", pdf2, DateTime.UtcNow)).GetProperty("action").GetString());
-        Assert.Equal("added", (await Upload(sync, "drawings", "CSA Drawings/SENSEN/1002/1002 OLD.pdf", pdf2, DateTime.UtcNow)).GetProperty("outcome").GetString());
-        var d = Db(db => db.Drawings.Include(x => x.Revisions).First(x => x.DrawingNumber == "1002 OLD"));
+        Assert.Equal("new", (await Check(sync, "drawings", "CSA Drawings/SENSEN/1002/1002.pdf", pdf2, DateTime.UtcNow)).GetProperty("action").GetString());
+        Assert.Equal("added", (await Upload(sync, "drawings", "CSA Drawings/SENSEN/1002/1002.pdf", pdf2, DateTime.UtcNow)).GetProperty("outcome").GetString());
+        var d = Db(db => db.Drawings.Include(x => x.Revisions).First(x => x.DrawingNumber == "1002"));
         Assert.Equal("", d.Revisions.Single().Revision);
-        Assert.Equal("1002 OLD.pdf", d.Revisions.Single().FileName);
+        Assert.Equal("1002.pdf", d.Revisions.Single().FileName);
         Assert.Equal("1002", Db(db => db.DrawingFolders.First(f => f.Id == d.FolderId).Name));
 
         // a changed drawing is never revised on its own
@@ -540,10 +540,15 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
     {
         var (_, sync) = await SetupAsync();
         var when = DateTime.UtcNow.AddMinutes(-5);
-        Assert.Equal("new", (await Check(sync, "files", "CTW Automation/Notes.txt", Text("n"), when)).GetProperty("action").GetString());
+        var ctw = await Check(sync, "files", "CTW Automation/Notes.txt", Text("n"), when);
+        Assert.Equal("skipped", ctw.GetProperty("action").GetString());
+        Assert.Contains("CTW Automation", ctw.GetProperty("message").GetString());
         Assert.Equal("added", (await Upload(sync, "files", "product Engineering Documentation/Spec.pdf", Text("s"), when)).GetProperty("outcome").GetString());
         Assert.Equal("product Engineering Documentation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "product engineering documentation").Name));
-        Assert.Equal("new", (await Check(sync, "files", "NAPA Air suspension Engineering proof/Photo.jpg", Text("p"), when)).GetProperty("action").GetString());
+        var photo = await Check(sync, "files", "NAPA Air suspension Engineering proof/Photo.jpg", Text("p"), when);
+        Assert.Equal("skipped", photo.GetProperty("action").GetString());
+        Assert.Contains("Pictures", photo.GetProperty("message").GetString());
+        Assert.Equal("new", (await Check(sync, "files", "NAPA Air suspension Engineering proof/Proof.pdf", Text("p"), when)).GetProperty("action").GetString());
         var skipped = await Check(sync, "files", "Not A Real Folder/a.txt", Text("x"), when);
         Assert.Equal("skipped", skipped.GetProperty("action").GetString());
         Assert.Contains("Not A Real Folder", skipped.GetProperty("message").GetString());
@@ -575,7 +580,9 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         Assert.Equal("1001.pdf", d.Revisions.Single().FileName);
         Assert.Equal(pdf.Length, d.Revisions.Single().Size);
 
-        Assert.Equal("review", (await Upload(sync, "drawings", "CSA Drawings/1001.dwg", Text("dwg-bytes"), DateTime.UtcNow)).GetProperty("outcome").GetString());
+        var cad = await Upload(sync, "drawings", "CSA Drawings/1001.dwg", Text("dwg-bytes"), DateTime.UtcNow);
+        Assert.Equal("skipped", cad.GetProperty("outcome").GetString());
+        Assert.Contains("CAD", cad.GetProperty("message").GetString());
         Assert.Equal(1, Db(db => db.Drawings.Count()));
 
         Assert.Equal("added", (await Upload(sync, "drawings", "CSA Drawings/1003.pdf", Text("%PDF new 1003"), DateTime.UtcNow)).GetProperty("outcome").GetString());
@@ -607,49 +614,170 @@ public class XDriveSyncTests(TestApp app) : IAsyncLifetime
         var family = await admin.PostAsJsonAsync("/api/eng/drawings/folders", new { name = "CSA Drawings" });
         Assert.Equal(HttpStatusCode.OK, family.StatusCode);
 
-        var dry = await Folders(sync, dryRun: true, ("files", "CTW Automation/Empty/Nested"), ("drawings", "CSA Drawings/1001/Notes"));
+        var dry = await Folders(sync, dryRun: true,
+            ("files", "Quality Assurance Documentation/Empty/Nested"),
+            ("files", "CTW Automation/Empty/Nested"),
+            ("drawings", "CSA Drawings/1001/Notes"),
+            ("drawings", "3D Scans/Springs/One"));
         Assert.Equal("new", dry.GetProperty("results")[0].GetProperty("action").GetString());
+        Assert.Equal("skipped", dry.GetProperty("results")[1].GetProperty("action").GetString());
+        Assert.Equal("new", dry.GetProperty("results")[2].GetProperty("action").GetString());
+        Assert.Equal("skipped", dry.GetProperty("results")[3].GetProperty("action").GetString());
         Assert.Equal(0, Db(db => db.Folders.Count(f => f.Name == "Empty" || f.Name == "Nested")));
-        Assert.Equal(0, Db(db => db.DrawingFolders.Count(f => f.Name == "Notes")));
+        Assert.Equal(0, Db(db => db.DrawingFolders.Count(f => f.Name == "Notes" || f.Name == "Springs" || f.Name == "One")));
 
         var madeFolders = await Folders(sync, dryRun: false,
+            ("files", "Quality Assurance Documentation/Empty/Nested"),
             ("files", "CTW Automation/Empty/Nested"),
+            ("files", "Suspension Calculator/OLD Versions"),
             ("files", "Not A Real Folder/Empty"),
             ("files", "Part drawings/Empty"),
             ("files", "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/EmptyBatch"),
             ("files", "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/EmptyBatch/~$Temp"),
             ("drawings", "CSA Drawings/1001/Notes"),
+            ("drawings", "3D Scans/Springs/One"),
             ("drawings", "Fuel Pump Drawings/NAPA/SkipMe"));
         var results = madeFolders.GetProperty("results");
-        Assert.Equal("added", results[0].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[0].GetProperty("action").GetString());
+        Assert.Contains("not created on its own", results[0].GetProperty("message").GetString());
         Assert.Equal("skipped", results[1].GetProperty("action").GetString());
-        Assert.Contains("Not A Real Folder", results[1].GetProperty("message").GetString());
+        Assert.Contains("CTW Automation", results[1].GetProperty("message").GetString());
         Assert.Equal("skipped", results[2].GetProperty("action").GetString());
-        Assert.Equal("added", results[3].GetProperty("action").GetString());
+        Assert.Contains("Suspension Calculator", results[2].GetProperty("message").GetString());
+        Assert.Equal("skipped", results[3].GetProperty("action").GetString());
+        Assert.Contains("Not A Real Folder", results[3].GetProperty("message").GetString());
         Assert.Equal("skipped", results[4].GetProperty("action").GetString());
-        Assert.Equal("added", results[5].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[5].GetProperty("action").GetString());
         Assert.Equal("skipped", results[6].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[7].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[8].GetProperty("action").GetString());
+        Assert.Equal("skipped", results[9].GetProperty("action").GetString());
 
         Assert.Equal("ctw automation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "ctw automation").Name));
-        Assert.Equal("Empty", Db(db => db.Folders.Single(f => f.NameKey == "empty").Name));
-        Assert.Equal("Nested", Db(db => db.Folders.Single(f => f.NameKey == "nested").Name));
         Assert.Equal("Templates", Db(db => db.Folders.Single(f => f.NameKey == "templates").Name));
-        Assert.Equal(0, Db(db => db.Folders.Count(f => f.NameKey == "not a real folder" || f.NameKey == "part drawings")));
-        Assert.Equal("EmptyBatch", Db(db => db.WorkInstructionFolders.Single(f => f.NameKey == "emptybatch").Name));
-        Assert.Equal("TST _Work_Instructions", Db(db => db.WorkInstructionFolders.Single(f => f.ParentId == null && f.NameKey == "tst _work_instructions").Name));
+        Assert.Equal(0, Db(db => db.Folders.Count(f => f.NameKey == "quality assurance documentation" || f.NameKey == "empty" || f.NameKey == "nested" || f.NameKey == "suspension calculator" || f.NameKey == "not a real folder" || f.NameKey == "part drawings")));
+        Assert.Equal(0, Db(db => db.WorkInstructionFolders.Count()));
         Assert.Equal(0, Db(db => db.WorkInstructions.Count()));
-        Assert.Equal(0, Db(db => db.WorkInstructionFolders.Count(f => f.NameKey.StartsWith("~$"))));
-
         Assert.Equal("CSA Drawings", Db(db => db.DrawingFolders.Single(f => f.ParentId == null).Name));
-        Assert.Equal("1001", Db(db => db.DrawingFolders.Single(f => f.NameKey == "1001").Name));
-        Assert.Equal("Notes", Db(db => db.DrawingFolders.Single(f => f.NameKey == "notes").Name));
-        Assert.Equal(0, Db(db => db.DrawingFolders.Count(f => f.NameKey == "napa" || f.NameKey == "skipme")));
+        Assert.Equal(0, Db(db => db.DrawingFolders.Count(f => f.NameKey == "1001" || f.NameKey == "notes" || f.NameKey == "3d scans" || f.NameKey == "napa")));
         Assert.Equal(0, Db(db => db.Drawings.Count()));
 
-        var again = await Folders(sync, dryRun: false, ("files", "ctw automation/empty/nested"), ("drawings", "csa drawings/1001/notes"));
+        Assert.Equal("added", (await Upload(sync, "files", "Quality Assurance Documentation/Empty/Nested/Spec.pdf", Text("spec"), DateTime.UtcNow)).GetProperty("outcome").GetString());
+        Assert.Equal("Quality Assurance Documentation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "quality assurance documentation").Name));
+        Assert.Equal("Empty", Db(db => db.Folders.Single(f => f.NameKey == "empty").Name));
+        Assert.Equal("Nested", Db(db => db.Folders.Single(f => f.NameKey == "nested").Name));
+        Assert.Equal("added", (await Upload(sync, "files", "ISO Compliance Documents/02_Procedures/TST _Work_Instructions/EmptyBatch/WIN-1.docx", Text("wi"), DateTime.UtcNow)).GetProperty("outcome").GetString());
+        Assert.Equal("EmptyBatch", Db(db => db.WorkInstructionFolders.Single(f => f.NameKey == "emptybatch").Name));
+        Assert.Equal("TST _Work_Instructions", Db(db => db.WorkInstructionFolders.Single(f => f.ParentId == null && f.NameKey == "tst _work_instructions").Name));
+        Assert.Equal("added", (await Upload(sync, "drawings", "CSA Drawings/1001/Notes/1009.pdf", Text("%PDF 1009"), DateTime.UtcNow)).GetProperty("outcome").GetString());
+        Assert.Equal("1001", Db(db => db.DrawingFolders.Single(f => f.NameKey == "1001").Name));
+        Assert.Equal("Notes", Db(db => db.DrawingFolders.Single(f => f.NameKey == "notes").Name));
+        Assert.Equal("1009.pdf", Db(db => db.Drawings.Include(d => d.Revisions).Single().Revisions.Single().FileName));
+
+        var again = await Folders(sync, dryRun: false, ("files", "quality assurance documentation/empty/nested"), ("drawings", "csa drawings/1001/notes"));
         Assert.Equal("unchanged", again.GetProperty("results")[0].GetProperty("action").GetString());
         Assert.Equal("unchanged", again.GetProperty("results")[1].GetProperty("action").GetString());
         Assert.Equal("ctw automation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "ctw automation").Name));
+        Assert.Equal("Quality Assurance Documentation", Db(db => db.Folders.Single(f => f.ParentId == null && f.NameKey == "quality assurance documentation").Name));
         Assert.Equal("CSA Drawings", Db(db => db.DrawingFolders.Single(f => f.ParentId == null).Name));
+    }
+
+    [Fact]
+    public async Task Excluded_files_and_folders_are_refused_and_drawing_pdfs_are_not_renamed()
+    {
+        var (admin, sync) = await SetupAsync();
+        var when = DateTime.UtcNow;
+        var bytes = Text("bytes");
+
+        async Task<string> Skipped(string target, string path)
+        {
+            var up = await Upload(sync, target, path, bytes, when);
+            Assert.Equal("skipped", up.GetProperty("outcome").GetString());
+            return up.GetProperty("message").GetString()!;
+        }
+
+        Assert.Contains("Pictures", await Skipped("files", "j project/shot.png"));
+        Assert.Contains("Pictures", await Skipped("files", "SENSEN Shock Development Pictures/Second Batch/a.webp"));
+        Assert.Contains("Packed archives", await Skipped("files", "SENSEN Shock Development Pictures/Second Batch.zip"));
+        Assert.Contains("Videos", await Skipped("files", "incoming inspection/clip.mp4"));
+        Assert.Contains("Backup", await Skipped("files", "j project/Organize.bat"));
+        Assert.Contains("Backup", await Skipped("drawings", "CSA Drawings/1001/1001.bak"));
+        Assert.Contains("CAD", await Skipped("drawings", "CSA Drawings/1004/1004.dwg"));
+        Assert.Contains("CAD", await Skipped("files", "Development documents/model.step"));
+        Assert.Contains("Program", await Skipped("files", "Probe/Probe.exe"));
+        Assert.Contains("Program", await Skipped("files", "Probe/Probe.dll"));
+        Assert.Contains("Program", await Skipped("files", "Probe/app.config"));
+        Assert.Contains("Program", await Skipped("files", "Probe/Drivers/FTDI Serial Drivers/licence.txt"));
+        Assert.Contains("Program", await Skipped("files", "Probe/settings.xml"));
+        Assert.Contains("Program", await Skipped("files", "Probe/Probe.exe.WebView2/EBWebView/PlaceHolder.json"));
+        Assert.Contains("CTW Automation", await Skipped("files", "CTW Automation/Settings/Probe.xml"));
+        Assert.Contains("Suspension Calculator", await Skipped("files", "Suspension Calculator/Suspension_Calculator_Web_v2.9.html"));
+        Assert.Contains("3D Scans", await Skipped("drawings", "3D Scans/Springs/SP08509/scan.stl"));
+        Assert.Contains("Only PDF", await Skipped("drawings", "CSA Drawings/notes/Sheet.xlsx"));
+        Assert.Contains("OLD drawing", await Skipped("drawings", "Fuel Pump Drawings/All/JH-A331/JH-A331 OLD.pdf"));
+        Assert.Contains("OLD drawing", await Skipped("drawings", "Fuel Pump Drawings/All/JH-A331/JH-A331 OLD 2.pdf"));
+        // An OLD file in the File Room is a document, not a drawing backup, so it is still copied.
+        Assert.Equal("new", (await Check(sync, "files", "Development documents/S0039-806 OLD.pdf", bytes, when)).GetProperty("action").GetString());
+        Assert.Equal("new", (await Check(sync, "files", "Probe/Notes.pdf", bytes, when)).GetProperty("action").GetString());
+        Assert.Equal(0, Db(db => db.Files.Count() + db.Drawings.Count()));
+        Assert.Equal(0, Db(db => db.Folders.Count(f => f.NameKey == "ctw automation" || f.NameKey == "suspension calculator" || f.NameKey == "3d scans")));
+        Assert.Equal(0, Db(db => db.DrawingFolders.Count(f => f.NameKey == "3d scans")));
+
+        var list = Text("kept in the app");
+        var listPath = "ISO Compliance Documents/01_Quality_Manual/LST-EQP-001 - Master Equipment List - Rev B.xlsx";
+        var form = new MultipartFormDataContent
+        {
+            { new StringContent("new"), "mode" }, { new ByteArrayContent(list), "files", "LST-EQP-001 - Master Equipment List - Rev B.xlsx" },
+            { new StringContent(listPath), "paths" },
+        };
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/files/upload", form)).StatusCode);
+        var refused = await Upload(sync, "files", listPath, Text("newer from the X drive"), DateTime.UtcNow.AddMinutes(10));
+        Assert.Equal("skipped", refused.GetProperty("outcome").GetString());
+        Assert.Contains("LST-EQP-001", refused.GetProperty("message").GetString());
+        var kept = Db(db => db.Files.Single(f => f.Name.StartsWith("LST-EQP-001")));
+        Assert.Equal(1, kept.CurrentVersion);
+        Assert.Equal(list.Length, kept.Size);
+
+        var pdf = Text("%PDF twin");
+        var clean = "Fuel Pump Drawings/All/JH-A171B/JH-A171B.pdf";
+        var copy = "Fuel Pump Drawings/All/JH-A171B/JH-A171B.pdf\u200c";
+        var check = await sync.PostAsJsonAsync("/api/xdrive/check", new
+        {
+            runId = Guid.NewGuid(), kind = "scan", computer = "TEST-PC", dryRun = true,
+            items = new[]
+            {
+                new { target = "drawings", path = clean, size = pdf.LongLength, modified = when, sha256 = Sha(pdf) },
+                new { target = "drawings", path = copy, size = pdf.LongLength, modified = when, sha256 = Sha(pdf) },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, check.StatusCode);
+        var pair = (await Json(check)).GetProperty("results");
+        Assert.Equal("new", pair[0].GetProperty("action").GetString());
+        Assert.Equal("skipped", pair[1].GetProperty("action").GetString());
+        Assert.Contains("invisible", pair[1].GetProperty("message").GetString());
+
+        Assert.Equal("added", (await Upload(sync, "drawings", clean, pdf, when)).GetProperty("outcome").GetString());
+        var second = await Upload(sync, "drawings", copy, pdf, when, Guid.NewGuid());
+        Assert.Equal("skipped", second.GetProperty("outcome").GetString());
+        Assert.Contains("invisible", second.GetProperty("message").GetString());
+        var drawing = Db(db => db.Drawings.Include(x => x.Revisions).Single(x => x.DrawingNumber == "JH-A171B"));
+        Assert.Equal("JH-A171B.pdf", drawing.Revisions.Single().FileName);
+
+        var batchRun = Guid.NewGuid();
+        var laterClean = "Fuel Pump Drawings/All/JH-A344/JH-A344.pdf";
+        var laterCopy = "Fuel Pump Drawings/All/JH-A344/JH-A344.pdf\u200c";
+        Assert.Equal("new", (await Check(sync, "drawings", laterClean, pdf, when, runId: batchRun)).GetProperty("action").GetString());
+        var later = await Check(sync, "drawings", laterCopy, pdf, when, runId: batchRun);
+        Assert.Equal("skipped", later.GetProperty("action").GetString());
+        var laterUp = await Upload(sync, "drawings", laterCopy, pdf, when, batchRun);
+        Assert.Equal("skipped", laterUp.GetProperty("outcome").GetString());
+        Assert.Equal(0, Db(db => db.Drawings.Count(d => d.DrawingNumber == "JH-A344")));
+
+        var only = "Fuel Pump Drawings/All/JH-A328/JH-A328.pdf\u200c\u200c";
+        Assert.Equal("added", (await Upload(sync, "drawings", only, pdf, when)).GetProperty("outcome").GetString());
+        var keptName = Db(db => db.Drawings.Include(x => x.Revisions).Single(x => x.DrawingNumber == "JH-A328").Revisions.Single());
+        Assert.Equal("JH-A328.pdf\u200c\u200c", keptName.FileName);
+        Assert.Equal("application/pdf", keptName.ContentType);
+        Assert.Equal(2, Db(db => db.Drawings.Count()));
     }
 }

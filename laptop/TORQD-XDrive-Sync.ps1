@@ -10,6 +10,16 @@ Nothing in TORQ'D is ever deleted, renamed or renumbered by this program.
             after it's saved, and does a full catch-up scan at start, after the
             laptop wakes up, and every 10 minutes. This is what the scheduled task runs.
   (none)    One full scan, then stops.
+
+Left out, here and again on the server: pictures, CAD files, backup and batch files,
+packed archives, videos, and program files (including the Probe program's support
+files). The CTW Automation folder, the Suspension Calculator folder, and the 3D Scans
+drawing folder are left out. A new folder is created only when a file this sync copies
+is in that folder or in a folder under it. A folder already in TORQ'D is left as it is.
+Drawings: only a new PDF that is not already in the app.
+A changed drawing is left for a person. OLD drawing copies are left out. Two PDFs
+whose names differ only by invisible characters after .pdf count as one copy, and
+the file is not renamed. LST-EQP-001 is not updated from the X: drive.
 #>
 [CmdletBinding()]
 param(
@@ -123,8 +133,128 @@ function Send-Json($client, [string]$url, $payload) {
 
 $TempNames = '^(~\$|\.~lock)|^(thumbs\.db|desktop\.ini|\.ds_store)$|\.(tmp|crdownload|partial)$'
 $SkipDirs = '^(\$recycle\.bin|system volume information)$'
+# The server refuses these same names, so an older copy of this script cannot upload them either.
+$PictureExt = @('.jpg', '.jpeg', '.png', '.bmp', '.tif', '.tiff', '.gif', '.webp')
+$CadExt = @('.dwg', '.dxf', '.dwl', '.dwl2', '.step', '.stp', '.iges', '.igs', '.stl', '.obj', '.ply', '.ipt', '.iam', '.idw', '.sldprt', '.sldasm', '.slddrw', '.3dm', '.sat', '.prt', '.asm', '.catpart', '.catproduct')
+$ArchiveExt = @('.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.xz', '.cab', '.iso')
+$VideoExt = @('.mp4', '.mov', '.avi', '.wmv', '.mkv', '.m4v', '.mpeg', '.mpg', '.webm', '.flv', '.3gp')
+$BackupExt = @('.bak', '.bat', '.cmd', '.wbk', '.xlk', '.orig', '.backup', '.bkp', '.old')
+$ProgramExt = @('.dll', '.exe', '.lib', '.sys', '.application', '.manifest', '.config', '.ini', '.cat', '.inf')
+$ExcludedDirNames = @{ '3d scans' = $true; 'ctw automation' = $true; 'suspension calculator' = $true }
+$Zw = [char]0x200C
 
 function Test-TempName([string]$Name) { return $Name.ToLowerInvariant() -match $TempNames }
+
+function Get-NameWithoutZw([string]$Name) {
+    while ($Name.Length -gt 0 -and $Name[$Name.Length - 1] -eq $Zw) { $Name = $Name.Substring(0, $Name.Length - 1) }
+    return $Name
+}
+
+function Get-PlainExtension([string]$Name) {
+    $n = Get-NameWithoutZw $Name
+    $i = $n.LastIndexOf('.')
+    if ($i -lt 0 -or $i -eq $n.Length - 1) { return '' }
+    return $n.Substring($i).ToLowerInvariant()
+}
+
+function Test-ExcludedDirName([string]$Name) { return $ExcludedDirNames.ContainsKey($Name.ToLowerInvariant()) }
+
+function Test-OldDrawingCopy([string]$Name) {
+    $stem = [IO.Path]::GetFileNameWithoutExtension((Get-NameWithoutZw $Name))
+    return $stem -match '(^|[\s_\-])old(\s+\d+)?\s*$'
+}
+
+function Test-ProbeProgramFile([string]$Rel, [string]$Name, [string]$Ext) {
+    $top = ($Rel -split '/')[0]
+    if ($top.ToLowerInvariant() -ne 'probe') { return $false }
+    if ($Ext -in @('.xml', '.json', '.lic', '.licence', '.license')) { return $true }
+    return (Get-NameWithoutZw $Name) -match '^(?i)licen[cs]e(\.|$)'
+}
+
+# True when this file is one of the kinds the sync leaves out. The file is not renamed.
+function Test-LeaveOut([string]$Target, [string]$Rel, [string]$Name) {
+    foreach ($part in $Rel.Split('/')) { if ($part -and (Test-ExcludedDirName $part)) { return $true } }
+    $plain = Get-NameWithoutZw $Name
+    if ($plain.StartsWith('LST-EQP-001', [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    $ext = Get-PlainExtension $Name
+    if ($PictureExt -contains $ext -or $CadExt -contains $ext -or $ArchiveExt -contains $ext -or $VideoExt -contains $ext -or $BackupExt -contains $ext -or $ProgramExt -contains $ext) { return $true }
+    if (Test-ProbeProgramFile $Rel $Name $ext) { return $true }
+    if ($Target -eq 'drawings') {
+        if ($ext -ne '.pdf') { return $true }
+        if (Test-OldDrawingCopy $Name) { return $true }
+    }
+    return $false
+}
+
+function Test-RootExcluded($root) {
+    if ($root.Prefix) {
+        foreach ($part in ($root.Prefix -split '[\\/]')) { if ($part -and (Test-ExcludedDirName $part)) { return $true } }
+    }
+    $leaf = Split-Path -Leaf $root.Path
+    return ($leaf -and (Test-ExcludedDirName $leaf))
+}
+
+function Get-RelFromRoot($root, [string]$Dir) {
+    $dirTrim = $Dir.TrimEnd('\', '/')
+    $rootTrim = $root.Path.TrimEnd('\', '/')
+    if ($dirTrim.Equals($rootTrim, [StringComparison]::OrdinalIgnoreCase)) { return [string]$root.Prefix }
+    if (-not $Dir.StartsWith($root.Path, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+    $rel = $Dir.Substring($root.Path.Length).TrimStart('\', '/').Replace('\', '/')
+    if ($root.Prefix) { $rel = if ($rel) { $root.Prefix + '/' + $rel } else { $root.Prefix } }
+    return $rel
+}
+
+function Test-DirUnderExcluded($root, [string]$Dir) {
+    if (Test-RootExcluded $root) { return $true }
+    $rel = Get-RelFromRoot $root $Dir
+    if (-not $rel) { return $false }
+    foreach ($part in $rel.Split('/')) { if ($part -and (Test-ExcludedDirName $part)) { return $true } }
+    return $false
+}
+
+# True when another file in the same folder is the same name with fewer invisible characters after it.
+# That other file is the one kept. This file is not renamed.
+function Test-ZwExtraCopy([string]$Full) {
+    $name = [IO.Path]::GetFileName($Full)
+    $extra = 0
+    $clean = $name
+    while ($clean.Length -gt 0 -and $clean[$clean.Length - 1] -eq $Zw) { $extra++; $clean = $clean.Substring(0, $clean.Length - 1) }
+    if ($extra -eq 0) { return $false }
+    $dir = [IO.Path]::GetDirectoryName($Full)
+    if (-not $dir) { return $false }
+    foreach ($other in [IO.Directory]::EnumerateFiles($dir)) {
+        $on = [IO.Path]::GetFileName($other)
+        if ($on.Equals($name, [StringComparison]::Ordinal)) { continue }
+        $oc = $on
+        $oe = 0
+        while ($oc.Length -gt 0 -and $oc[$oc.Length - 1] -eq $Zw) { $oe++; $oc = $oc.Substring(0, $oc.Length - 1) }
+        if ($oc.Equals($clean, [StringComparison]::OrdinalIgnoreCase) -and $oe -lt $extra) { return $true }
+    }
+    return $false
+}
+
+# A new folder is sent only when a file this sync copies is inside it or under it.
+function Select-FoldersToSend($folders, $files) {
+    $keep = New-Object System.Collections.Generic.List[object]
+    $withFile = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    if ($null -ne $files) {
+        foreach ($f in $files) {
+            if ($null -eq $f -or $f.IsFolder) { continue }
+            $rel = [string]$f.Rel
+            $target = [string]$f.Target
+            while ($rel.Contains('/')) {
+                $rel = $rel.Substring(0, $rel.LastIndexOf('/'))
+                [void]$withFile.Add($target + '|' + $rel)
+            }
+        }
+    }
+    if ($null -eq $folders) { return $keep }
+    foreach ($folder in $folders) {
+        if ($null -eq $folder) { continue }
+        if ($withFile.Contains([string]$folder.Target + '|' + [string]$folder.Rel)) { $keep.Add($folder) }
+    }
+    return $keep
+}
 
 function Get-Roots($cfg) {
     $roots = @()
@@ -151,8 +281,11 @@ function Get-RootFor($roots, [string]$FullPath) {
 }
 
 function New-Entry($root, [IO.FileInfo]$fi) {
+    if (Test-RootExcluded $root) { return $null }
     $rel = $fi.FullName.Substring($root.Path.Length).TrimStart('\', '/').Replace('\', '/')
     if ($root.Prefix) { $rel = if ($rel) { $root.Prefix + '/' + $rel } else { $root.Prefix } }
+    if (Test-LeaveOut $root.Target $rel $fi.Name) { return $null }
+    if (Test-ZwExtraCopy $fi.FullName) { return $null }
     $mod = $fi.LastWriteTimeUtc
     $mod = [DateTime]::new($mod.Ticks - ($mod.Ticks % [TimeSpan]::TicksPerSecond), [DateTimeKind]::Utc)
     [pscustomobject]@{ Target = $root.Target; Rel = $rel; Full = $fi.FullName; Size = $fi.Length; Modified = $mod; Key = ($root.Target + '|' + $rel.ToLowerInvariant()); IsFolder = $false }
@@ -160,6 +293,7 @@ function New-Entry($root, [IO.FileInfo]$fi) {
 
 # A folder entry. The drawings root itself is not a folder in the app; every folder under it is. File roots use their IncludeFolders name.
 function New-FolderEntry($root, [string]$Dir) {
+    if (Test-RootExcluded $root) { return $null }
     $leaf = Split-Path -Leaf $Dir
     if (Test-TempName $leaf) { return $null }
     $dirTrim = $Dir.TrimEnd('\', '/')
@@ -174,7 +308,10 @@ function New-FolderEntry($root, [string]$Dir) {
         if ($root.Prefix) { $rel = $root.Prefix + '/' + $rel }
     }
     if (-not $rel) { return $null }
-    foreach ($part in $rel.Split('/')) { if (Test-TempName $part) { return $null } }
+    foreach ($part in $rel.Split('/')) {
+        if (Test-TempName $part) { return $null }
+        if (Test-ExcludedDirName $part) { return $null }
+    }
     $di = New-Object IO.DirectoryInfo $Dir
     $mod = $di.LastWriteTimeUtc
     $mod = [DateTime]::new($mod.Ticks - ($mod.Ticks % [TimeSpan]::TicksPerSecond), [DateTimeKind]::Utc)
@@ -184,17 +321,20 @@ function New-FolderEntry($root, [string]$Dir) {
 # Walks one root folder. A folder that can't be read is noted and skipped; the rest of the walk carries on.
 function Get-Entries($root, $allRoots, $problems, [string]$Start) {
     $list = New-Object System.Collections.Generic.List[object]
+    if (Test-RootExcluded $root) { return $list }
     $nested = @($allRoots | Where-Object { $_.Path -ne $root.Path -and $_.Path.StartsWith($root.Path + $Sep, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { $_.Path })
     $stack = New-Object System.Collections.Generic.Stack[string]
     $stack.Push($(if ($Start) { $Start } else { $root.Path }))
     while ($stack.Count -gt 0) {
         $dir = $stack.Pop()
         try {
+            if (Test-DirUnderExcluded $root $dir) { continue }
             $folderEntry = New-FolderEntry $root $dir
             if ($null -ne $folderEntry) { $list.Add($folderEntry) }
             $di = New-Object IO.DirectoryInfo $dir
             foreach ($sub in $di.EnumerateDirectories()) {
                 if ($sub.Name.ToLowerInvariant() -match $SkipDirs) { continue }
+                if (Test-ExcludedDirName $sub.Name) { continue }
                 if (($sub.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
                 if ($nested -contains $sub.FullName) { continue }
                 $stack.Push($sub.FullName)
@@ -202,7 +342,8 @@ function Get-Entries($root, $allRoots, $problems, [string]$Start) {
             foreach ($fi in $di.EnumerateFiles()) {
                 if (Test-TempName $fi.Name) { continue }
                 if (($fi.Attributes -band [IO.FileAttributes]::Hidden) -ne 0 -and ($fi.Attributes -band [IO.FileAttributes]::System) -ne 0) { continue }
-                $list.Add((New-Entry $root $fi))
+                $entry = New-Entry $root $fi
+                if ($null -ne $entry) { $list.Add($entry) }
             }
         } catch {
             $problems.Add([pscustomobject]@{ path = $dir; message = "Couldn't read this folder: $($_.Exception.Message)" })
@@ -393,8 +534,10 @@ function Invoke-FullScan($cfg, $client, $state, $roots, $dryList) {
     $problems = New-Object System.Collections.Generic.List[object]
     $changed = New-Object System.Collections.Generic.List[object]
     $folderChanged = New-Object System.Collections.Generic.List[object]
+    $keptFiles = New-Object System.Collections.Generic.List[object]
     $scanned = 0
     foreach ($r in $roots) {
+        if (Test-RootExcluded $r) { continue }
         if (-not (Test-Path -LiteralPath $r.Path)) {
             $parent = Split-Path -Parent $r.Path
             $leaf = Split-Path -Leaf $r.Path
@@ -408,9 +551,10 @@ function Invoke-FullScan($cfg, $client, $state, $roots, $dryList) {
         $all = Get-Entries $r $roots $problems $null
         foreach ($e in $all) {
             if ($e.IsFolder) { if ($DryRun -or (Test-Changed $state $e)) { $folderChanged.Add($e) } }
-            else { $scanned++; if ($DryRun -or (Test-Changed $state $e)) { $changed.Add($e) } }
+            else { $scanned++; $keptFiles.Add($e); if ($DryRun -or (Test-Changed $state $e)) { $changed.Add($e) } }
         }
     }
+    $folderChanged = Select-FoldersToSend $folderChanged $keptFiles
     if ($scanned -eq 0 -and $folderChanged.Count -eq 0 -and $problems.Count -eq 0) { return $null }
     $fc = Send-Folders $cfg $client $state $folderChanged 'scan' $dryList
     if ($DryRun) { Write-Host "Found $scanned files. Asking TORQ'D about them..." }
@@ -441,7 +585,7 @@ if ($DryRun) {
     if ($dryList.Count -gt 0) { $dryList | Export-Csv -LiteralPath $csv -NoTypeInformation -Encoding UTF8 }
     Write-Host ''
     Write-Host ("Would add:        {0}" -f $c.new)
-    Write-Host ("Would add folders:{0}  (empty folders too; a folder already in TORQ'D is left as it is)" -f $c.foldersNew)
+    Write-Host ("Would add folders:{0}  (only a folder that has a copied file in it or under it; a folder already in TORQ'D is left as it is)" -f $c.foldersNew)
     Write-Host ("Would update:     {0}" -f $c.update)
     Write-Host ("Already the same: {0}" -f $c.unchanged)
     Write-Host ("Would check:      {0}  (same size as the app copy; the real sync compares the contents)" -f $c.wouldcheck)
@@ -535,11 +679,13 @@ try {
                 if ($null -eq $root) { continue }
                 if (Test-Path -LiteralPath $p -PathType Container) {
                     $probs = New-Object System.Collections.Generic.List[object]
+                    $walked = @(Get-Entries $root $roots $probs $p)
                     $readyFolders = New-Object System.Collections.Generic.List[object]
-                    foreach ($e in (Get-Entries $root $roots $probs $p)) {
+                    foreach ($e in $walked) {
                         if (-not (Test-Changed $state $e)) { continue }
                         if ($e.IsFolder) { $readyFolders.Add($e) } else { $ready.Add($e) }
                     }
+                    $readyFolders = Select-FoldersToSend $readyFolders $walked
                     if ($readyFolders.Count -gt 0) { Send-Folders $cfg $client $state $readyFolders 'watch' $null | Out-Null }
                     continue
                 }
@@ -549,6 +695,7 @@ try {
                 $nested = @($roots | Where-Object { $_.Path -ne $root.Path -and $p.StartsWith($_.Path + $Sep, [StringComparison]::OrdinalIgnoreCase) })
                 if ($nested.Count -gt 0) { continue }
                 $e = New-Entry $root $fi
+                if ($null -eq $e) { continue }
                 if (-not (Test-Changed $state $e)) { continue }
                 try { (Open-Quiet $p).Dispose(); $ready.Add($e) } catch { $pending[$p] = Get-Date }   # still open or still being saved: wait
             }
