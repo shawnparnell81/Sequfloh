@@ -42,12 +42,18 @@ public static class WorkOrderEndpoints
         var g = app.MapGroup("/api/wo");
 
         // ---------- Lists ----------
-        g.MapGet("", async (string? status, Guid? typeId, Guid? lineId, string? q, bool? mine, TorqdDb db, CurrentUser current) =>
+        g.MapGet("", async (string? status, Guid? typeId, Guid? lineId, string? q, bool? mine, string? kind, TorqdDb db, CurrentUser current) =>
         {
             var w = db.WorkOrders.AsNoTracking().AsQueryable();
             if (status == "open") w = w.Where(x => WoStatus.Open.Contains(x.Status));
             else if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
             if (typeId is { } t) w = w.Where(x => x.TypeId == t);
+            if (!string.IsNullOrWhiteSpace(kind))
+            {
+                var k = kind.Trim().ToLowerInvariant();
+                var typeIds = await db.WorkOrderTypes.Where(x => x.Kind == k).Select(x => x.Id).ToListAsync();
+                w = w.Where(x => typeIds.Contains(x.TypeId));
+            }
             if (lineId is { } l) w = w.Where(x => x.ProductLineId == l);
             if (mine == true && await current.GetAsync() is { } me) w = w.Where(x => db.WorkOrderCrew.Any(c => c.WorkOrderId == x.Id && c.UserId == me.Id));
             if (!string.IsNullOrWhiteSpace(q))

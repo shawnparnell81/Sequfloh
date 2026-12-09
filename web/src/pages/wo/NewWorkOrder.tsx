@@ -37,7 +37,12 @@ export function NewWorkOrder() {
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [projectId, setProjectId] = useState(params.get("projectId") ?? "");
   useEffect(() => { api<{ id: string; name: string }[]>("/api/projects/pick?open=true").then(setProjects).catch(() => setProjects([])); }, []);
-  useEffect(() => { api<WoType[]>("/api/wo-types").then((t) => setTypes(t.filter((x) => x.isActive))).catch((e) => setError(e.message)); }, []);
+  useEffect(() => { api<WoType[]>("/api/wo-types").then((t) => {
+    const on = t.filter((x) => x.isActive);
+    setTypes(on);
+    const kind = params.get("kind");
+    if (kind) { const match = on.find((x) => x.kind === kind); if (match) setTypeId(match.id); }
+  }).catch((e) => setError(e.message)); }, [params]);
   const type = types?.find((t) => t.id === typeId);
 
   const create = async (startNow: boolean) => {

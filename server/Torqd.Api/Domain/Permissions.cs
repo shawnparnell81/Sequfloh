@@ -73,6 +73,12 @@ public static class Permissions
     public const string FilesArchive = "files.archive";
     public const string ReportsSchedule = "reports.schedule";
     public const string ReportsShare = "reports.share";
+    public const string NcrView = "ncr.view";
+    public const string NcrCreate = "ncr.create";
+    public const string NcrEdit = "ncr.edit";
+    /// <summary>Answer whether a part can be repaired, and pick the disposition. Admin grants this on a role; no role is hard-coded.</summary>
+    public const string NcrDecide = "ncr.decide";
+    public const string NcrDelete = "ncr.delete";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -139,6 +145,11 @@ public static class Permissions
         new(ReportsDelete, "Reports", "Delete monthly, time and work order reports", "Delete a monthly, time or work order report."),
         new(ReportsSchedule, "Reports", "Schedule reports", "Set a monthly, time or work order report to run by itself and choose who gets it."),
         new(ReportsShare, "Reports", "Share reports", "Make an expiring link to one monthly, time or work order report, and turn links off early."),
+        new(NcrView, "NCR", "See non-conformance records", "Open the NCR list, each record, and the needs-a-decision list."),
+        new(NcrCreate, "NCR", "Make non-conformance records", "Start an NCR from the NCR page or from a rejected inspection."),
+        new(NcrEdit, "NCR", "Edit non-conformance records", "Change the part, drawing, quantity, what was found, who found it, and photos. The repair decision is separate."),
+        new(NcrDecide, "NCR", "Decide if a part can be repaired", "Answer yes, no, or not sure, and when the answer is no pick a disposition and type a reason. Admin grants this; no role is hard-coded."),
+        new(NcrDelete, "NCR", "Delete non-conformance records", "Delete an NCR. A repair work order made from it stays."),
         new(MessagesUse, "Messages", "Use messages", "Send and read direct messages, take part in groups you're added to, react, and send and download files."),
         new(MessagesGroups, "Messages", "Start and manage groups", "Start group conversations, rename any group you're in, and add or remove its members."),
         new(MessagesManage, "Messages", "Remove other people's messages", "Delete anyone's message in a conversation you're in (recorded in the audit trail)."),

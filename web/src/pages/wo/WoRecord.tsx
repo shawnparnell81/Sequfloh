@@ -122,6 +122,8 @@ export function WoRecord() {
           {w.signOffRequired && !w.signedOffAt && open && can("wo.signoff") && <button className="btn approve" onClick={() => ask("signoff", w)}>Sign off</button>}
           {w.signedOffAt && open && can("wo.signoff") && <button className="btn ghost" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
           {open && can("wo.close") && <button className="btn dark" onClick={() => ask("close", w)}>Close order</button>}
+          {w.status === "FAI review" && can("fai.review") && <button className="btn approve" onClick={() => ask("fai-concession", w)}>Pass with concession</button>}
+          {w.status === "FAI review" && can("fai.review") && <button className="btn" onClick={() => ask("fai-reject", w)}>Not accepted</button>}
           {["Closed", "Cancelled", "FAI not accepted"].includes(w.status) && can("wo.close") && <button className="btn" onClick={() => post(w, "reopen")}>Reopen</button>}
           <button className="btn" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
           {can("wo.create") && <button className="btn ghost" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}

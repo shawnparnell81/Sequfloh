@@ -17,14 +17,18 @@ public static class PeopleEndpoints
         var users = app.MapGroup("/api/users");
 
         users.MapGet("/", async (TorqdDb db) =>
-            (await db.Users.AsNoTracking().Include(u => u.Roles).ThenInclude(r => r.Role)
-                .OrderBy(u => u.DisplayName).ToListAsync()).Select(UserDto))
-            .RequireAny(Permissions.UsersView, Permissions.UsersManage);
+        {
+            var sites = await db.Sites.AsNoTracking().ToDictionaryAsync(s => s.Id, s => s.Name);
+            var list = await db.Users.AsNoTracking().Include(u => u.Roles).ThenInclude(r => r.Role).OrderBy(u => u.DisplayName).ToListAsync();
+            return Results.Ok(list.Select(u => UserDto(u, u.SiteId is { } sid && sites.TryGetValue(sid, out var n) ? n : null)));
+        }).RequireAny(Permissions.UsersView, Permissions.UsersManage);
 
         users.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
         {
             var u = await db.Users.AsNoTracking().Include(x => x.Roles).ThenInclude(r => r.Role).FirstOrDefaultAsync(x => x.Id == id);
-            return u is null ? Results.NotFound() : Results.Ok(UserDto(u));
+            if (u is null) return Results.NotFound();
+            var site = u.SiteId is { } sid ? await db.Sites.AsNoTracking().Where(s => s.Id == sid).Select(s => s.Name).FirstOrDefaultAsync() : null;
+            return Results.Ok(UserDto(u, site));
         }).RequireAny(Permissions.UsersView, Permissions.UsersManage);
 
         users.MapPost("/", async (UserSaveRequest req, TorqdDb db, IPasswordHasher<User> hasher, AuditTrail audit) =>
@@ -36,7 +40,8 @@ public static class PeopleEndpoints
             var roleIds = await ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
 
-            var user = new User { DisplayName = req.DisplayName.Trim(), Email = email, IsActive = req.IsActive, MustChangePassword = PasswordChange.FlagFor(email, req.MustChangePassword ?? true) };
+            if (await Work.SiteEndpoints.CheckAsync(db, req.SiteId) is { } siteErr) return Validate.Problem(siteErr);
+            var user = new User { DisplayName = req.DisplayName.Trim(), Email = email, IsActive = req.IsActive, MustChangePassword = PasswordChange.FlagFor(email, req.MustChangePassword ?? true), SiteId = req.SiteId };
             user.PasswordHash = hasher.HashPassword(user, req.Password!);
             user.Roles = roleIds.Select(r => new UserRole { UserId = user.Id, RoleId = r }).ToList();
             db.Users.Add(user);
@@ -57,9 +62,11 @@ public static class PeopleEndpoints
             var roleIds = await ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
 
+            if (await Work.SiteEndpoints.CheckAsync(db, req.SiteId) is { } siteErr) return Validate.Problem(siteErr);
             user.DisplayName = req.DisplayName.Trim();
             user.Email = email;
             user.IsActive = req.IsActive;
+            user.SiteId = req.SiteId;
             user.UpdatedAt = DateTime.UtcNow;
             if (!string.IsNullOrEmpty(req.Password)) user.PasswordHash = hasher.HashPassword(user, req.Password);
             if (req.MustChangePassword is bool flagged) user.MustChangePassword = PasswordChange.FlagFor(email, flagged);
@@ -211,9 +218,9 @@ public static class PeopleEndpoints
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    private static object UserDto(User u) => new
+    private static object UserDto(User u, string? siteName = null) => new
     {
-        u.Id, u.DisplayName, u.Email, u.IsActive, u.MustChangePassword, u.CreatedAt, u.UpdatedAt,
+        u.Id, u.DisplayName, u.Email, u.IsActive, u.MustChangePassword, u.CreatedAt, u.UpdatedAt, u.SiteId, siteName,
         passwordChangeExempt = PasswordChange.IsExempt(u.Email),
         roles = u.Roles.Where(r => r.Role != null).Select(r => new { r.Role!.Id, r.Role.Name }).OrderBy(r => r.Name),
     };

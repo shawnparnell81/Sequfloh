@@ -38,12 +38,13 @@ export function Users() {
         <>
           <div className="list-tools"><span className="count">{rows.length} {rows.length === 1 ? "user" : "users"}</span><PrintButton /></div>
           <table className="grid-table">
-            <thead><tr><th>Name</th><th>Email</th><th>Roles</th><th>Status</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Site</th><th>Roles</th><th>Status</th></tr></thead>
             <tbody>
               {rows.map((u) => (
                 <tr key={u.id} onClick={() => navigate(`/admin/users/${u.id}`)}>
                   <td className="strong"><Link to={`/admin/users/${u.id}`}>{u.displayName}</Link></td>
                   <td className="mono">{u.email}</td>
+                  <td>{u.siteName ?? "—"}</td>
                   <td>{u.roles.map((r) => <span key={r.id} className="chip">{r.name}</span>)}</td>
                   <td>{u.isActive ? <span className="state ok">Active</span> : <span className="state off">Inactive</span>}</td>
                 </tr>

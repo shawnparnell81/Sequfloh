@@ -145,6 +145,10 @@ public static class EngineeringEndpoints
         }).RequireAny(Permissions.LinesManage);
 
         // ---------- Product lines ----------
+        g.MapGet("/line-names", async (TorqdDb db) =>
+            Results.Ok(await db.ProductLines.AsNoTracking().Where(l => !l.IsHidden).OrderBy(l => l.SortOrder).ThenBy(l => l.NameKey)
+                .Select(l => new { l.Id, l.Name }).ToListAsync())).RequireAny();
+
         g.MapGet("/lines", async (TorqdDb db) =>
         {
             var lines = await db.ProductLines.AsNoTracking().OrderBy(l => l.SortOrder).ThenBy(l => l.NameKey)

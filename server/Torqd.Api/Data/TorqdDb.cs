@@ -29,6 +29,15 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<WorkOrderDrawingLink> WorkOrderDrawingLinks => Set<WorkOrderDrawingLink>();
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
     public DbSet<InspectionRequest> InspectionRequests => Set<InspectionRequest>();
+    public DbSet<InspectionReportLine> InspectionReportLines => Set<InspectionReportLine>();
+    public DbSet<Site> Sites => Set<Site>();
+    public DbSet<RepairProfile> RepairProfiles => Set<RepairProfile>();
+    public DbSet<RepairProfilePart> RepairProfileParts => Set<RepairProfilePart>();
+    public DbSet<NcrRecord> NcrRecords => Set<NcrRecord>();
+    public DbSet<DevelopmentPacket> DevelopmentPackets => Set<DevelopmentPacket>();
+    public DbSet<DevelopmentNote> DevelopmentNotes => Set<DevelopmentNote>();
+    public DbSet<DevelopmentDrawing> DevelopmentDrawings => Set<DevelopmentDrawing>();
+    public DbSet<DevelopmentLink> DevelopmentLinks => Set<DevelopmentLink>();
     public DbSet<DayClockEntry> DayClock => Set<DayClockEntry>();
     public DbSet<TimeCorrection> TimeCorrections => Set<TimeCorrection>();
     public DbSet<Project> Projects => Set<Project>();
@@ -340,6 +349,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Requirement).HasMaxLength(2000);
             e.Property(x => x.Priority).HasMaxLength(50);
             e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.InspectionType).HasMaxLength(120);
+            e.Property(x => x.Lot).HasMaxLength(200);
+            e.Property(x => x.InspectionResult).HasMaxLength(80);
             e.HasIndex(x => x.NumberKey).IsUnique();
         });
         b.Entity<DayClockEntry>(e =>
@@ -769,6 +781,90 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.StorageKey).HasMaxLength(80);
             e.Property(x => x.ContentType).HasMaxLength(160);
             e.Property(x => x.Note).HasMaxLength(400);
+        });
+        b.Entity<Site>(e =>
+        {
+            e.ToTable("sites");
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.Property(x => x.NameKey).HasMaxLength(120);
+            e.HasIndex(x => x.NameKey).IsUnique();
+        });
+        b.Entity<User>(e => e.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.Restrict));
+        b.Entity<InspectionReportLine>(e =>
+        {
+            e.ToTable("inspection_report_lines");
+            e.Property(x => x.Parameter).HasMaxLength(200);
+            e.Property(x => x.Specification).HasMaxLength(500);
+            e.Property(x => x.Actual).HasMaxLength(500);
+            e.Property(x => x.Result).HasMaxLength(80);
+            e.HasIndex(x => new { x.InspectionRequestId, x.Seq });
+            e.HasOne<InspectionRequest>().WithMany().HasForeignKey(x => x.InspectionRequestId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<RepairProfile>(e =>
+        {
+            e.ToTable("repair_profiles");
+            e.HasIndex(x => x.PartId).IsUnique();
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<WorkInstruction>().WithMany().HasForeignKey(x => x.WorkInstructionId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<RepairProfilePart>(e =>
+        {
+            e.ToTable("repair_profile_parts");
+            e.Property(x => x.PartNumber).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.Quantity).HasPrecision(12, 3);
+            e.HasOne<RepairProfile>().WithMany().HasForeignKey(x => x.ProfileId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<NcrRecord>(e =>
+        {
+            e.ToTable("ncr_records");
+            e.Property(x => x.Number).HasMaxLength(20);
+            e.Property(x => x.NumberKey).HasMaxLength(20);
+            e.Property(x => x.PartNumber).HasMaxLength(200);
+            e.Property(x => x.Repairable).HasMaxLength(20);
+            e.Property(x => x.Disposition).HasMaxLength(200);
+            e.Property(x => x.DispositionReason).HasMaxLength(2000);
+            e.Property(x => x.Found).HasMaxLength(4000);
+            e.Property(x => x.Status).HasMaxLength(20);
+            e.HasIndex(x => x.NumberKey).IsUnique();
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<DevelopmentPacket>(e =>
+        {
+            e.ToTable("development_packets");
+            e.Property(x => x.PartNumber).HasMaxLength(100);
+            e.Property(x => x.PartKey).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Status).HasMaxLength(40);
+            e.Property(x => x.ReleaseChoice).HasMaxLength(20);
+            e.HasIndex(x => x.PartKey).IsUnique();
+            e.HasOne<ProductLine>().WithMany().HasForeignKey(x => x.ProductLineId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<DevelopmentNote>(e =>
+        {
+            e.ToTable("development_notes");
+            e.Property(x => x.Text).HasMaxLength(4000);
+            e.Property(x => x.AuthorName).HasMaxLength(200);
+            e.HasOne<DevelopmentPacket>().WithMany().HasForeignKey(x => x.PacketId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<DevelopmentDrawing>(e =>
+        {
+            e.ToTable("development_drawings");
+            e.Property(x => x.DrawingNumber).HasMaxLength(100);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Revision).HasMaxLength(20);
+            e.HasOne<DevelopmentPacket>().WithMany().HasForeignKey(x => x.PacketId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<DevelopmentLink>(e =>
+        {
+            e.ToTable("development_links");
+            e.Property(x => x.Kind).HasMaxLength(20);
+            e.Property(x => x.Label).HasMaxLength(80);
+            e.HasIndex(x => new { x.PacketId, x.Kind, x.TargetId }).IsUnique();
+            e.HasOne<DevelopmentPacket>().WithMany().HasForeignKey(x => x.PacketId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -2,6 +2,11 @@ export type Station = { path: string; label: string; title: string; phase?: numb
 
 // The station rail. Stations that are not built yet say which phase builds them and show no data.
 export const stations: Station[] = [
+  { path: "/m/inspection", label: "Inspection", title: "Inspection", blurb: "Inspection requests, AQL sampling and inspection reports." },
+  { path: "/m/repair", label: "Repair", title: "Repair", blurb: "Open repair work and an optional repair profile per part." },
+  { path: "/m/ncr", label: "NCR", title: "NCR", blurb: "Non-conformance records and what is waiting for a decision." },
+  { path: "/m/fai", label: "FAI", title: "FAI", blurb: "FAI work orders. Failed results still go to engineering review." },
+  { path: "/m/development", label: "Development", title: "Development", blurb: "One packet per new part number, until it is released." },
   { path: "/", label: "Floor", title: "Shop Floor", blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
   { path: "/work-orders", label: "Work Orders", title: "Work Orders", blurb: "Every work order type, with optional sign-off, repair parts lists and FAI links." },
   { path: "/inspections", label: "Inspections", title: "Inspection Requests", blurb: "Requests to have parts inspected, highest priority first." },
@@ -30,6 +35,7 @@ export const adminPages = [
   { path: "/admin/company", label: "Company", perms: ["settings.manage"] },
   { path: "/admin/settings", label: "Settings", perms: ["settings.manage"] },
   { path: "/admin/dropdowns", label: "Dropdown lists", perms: ["settings.manage"] },
+  { path: "/admin/sites", label: "Sites", perms: ["settings.manage", "users.manage"] },
 ];
 
 export function titleFor(path: string): string {
@@ -66,6 +72,14 @@ export function titleFor(path: string): string {
   if (path.startsWith("/messages/")) return "Conversation";
   if (path === "/work-orders/new") return "New work order";
   if (path.startsWith("/work-orders/")) return "Work order";
+  if (path === "/m/inspection") return "Inspection";
+  if (path === "/m/repair") return "Repair";
+  if (path.startsWith("/m/repair/")) return "Repair profile";
+  if (path === "/m/ncr") return "NCR";
+  if (path.startsWith("/m/ncr/")) return "NCR";
+  if (path === "/m/fai") return "FAI";
+  if (path === "/m/development") return "Development";
+  if (path.startsWith("/m/development/")) return "Development packet";
   if (path.startsWith("/files/")) return path.endsWith("/edit") ? "Editor" : "Files";
   if (path.endsWith("/new")) return "New";
   return "Record";
