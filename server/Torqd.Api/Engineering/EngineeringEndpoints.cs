@@ -215,7 +215,7 @@ public static class EngineeringEndpoints
         }).RequireAny(Permissions.LinesManage);
 
         // ---------- Parts ----------
-        g.MapGet("/parts", async (Guid? lineId, Guid? customerId, Guid? brandId, string? q, string? filter, TorqdDb db) =>
+        g.MapGet("/parts", async (Guid? lineId, Guid? customerId, Guid? brandId, string? q, string? filter, int? take, TorqdDb db) =>
         {
             var parts = db.Parts.AsNoTracking().AsQueryable();
             if (lineId is { } l) parts = parts.Where(p => p.ProductLineId == l);
@@ -257,7 +257,7 @@ public static class EngineeringEndpoints
                                       revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
                                       status = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
                                   },
-                              }).Take(2000).ToListAsync();
+                              }).Take(Math.Clamp(take ?? 2000, 1, 100_000)).ToListAsync();
             return Results.Ok(new { counts, rows });
         }).RequireAny(Permissions.EngView);
 

@@ -15,6 +15,8 @@ import { useImportsOn } from "../../lib/imports";
 
 type Draft = { partNumber: string; description: string; drawingNumber: string; customer: string; upc: string };
 const blank: Draft = { partNumber: "", description: "", drawingNumber: "", customer: "", upc: "" };
+/** Rows fetched at a time; Show more fetches the next lot. The filter counts always cover every part. */
+const PAGE = 2000;
 const FILTERS = [["all", "All"], ["noDrawing", "No drawing"], ["linked", "Linked"], ["recent", "Changed this week"]] as const;
 
 export function PartMaster() {
@@ -31,6 +33,7 @@ export function PartMaster() {
   const [brandId, setBrandId] = useState("");
   const [brands, setBrands] = useState<BrandRec[]>([]);
   const [data, setData] = useState<PartList | null>(null);
+  const [take, setTake] = useState(PAGE);
   const [error, setError] = useState("");
   const [editId, setEditId] = useState<string | null>(null); // a part id, or "new"
   const [draft, setDraft] = useState<Draft>(blank);
@@ -53,8 +56,9 @@ export function PartMaster() {
   }).catch((e) => setError(e.message)), []);
   const load = useCallback(() => {
     if (!lineId) { setData(null); return Promise.resolve(); }
-    return api<PartList>(`/api/eng/parts?lineId=${lineId}&filter=${filter}&q=${encodeURIComponent(q)}${customerId ? `&customerId=${customerId}` : ""}${brandId ? `&brandId=${brandId}` : ""}`).then(setData).catch((e) => setError(e.message));
-  }, [lineId, filter, q, customerId, brandId]);
+    return api<PartList>(`/api/eng/parts?lineId=${lineId}&filter=${filter}&q=${encodeURIComponent(q)}${customerId ? `&customerId=${customerId}` : ""}${brandId ? `&brandId=${brandId}` : ""}&take=${take}`).then(setData).catch((e) => setError(e.message));
+  }, [lineId, filter, q, customerId, brandId, take]);
+  useEffect(() => setTake(PAGE), [lineId, filter, q, customerId, brandId]);
   useEffect(() => { loadLines(); }, [loadLines]);
   const loadCustomers = useCallback(() => api<CustomerRec[]>("/api/eng/customers").then(setCustomers).catch(() => undefined), []);
   useEffect(() => { loadCustomers(); }, [loadCustomers]);
@@ -207,6 +211,9 @@ export function PartMaster() {
               {data && data.rows.length === 0 && editId !== "new" && (
                 <div className="drop-empty"><b>{q || filter !== "all" ? "Nothing matches" : "No parts in this line yet"}</b>
                   {can("parts.edit") && !q && filter === "all" && <span>Drop an Excel or CSV parts file here, or use Add part.</span>}</div>
+              )}
+              {data && data.rows.length < (data.counts[filter as keyof PartList["counts"]] ?? 0) && (
+                <div className="no-print"><button className="btn" onClick={() => setTake(take + PAGE)}>Show {Math.min(PAGE, data.counts[filter as keyof PartList["counts"]] - data.rows.length).toLocaleString()} more</button> <span className="muted small">Showing {data.rows.length.toLocaleString()} of {data.counts[filter as keyof PartList["counts"]].toLocaleString()}</span></div>
               )}
               {can("parts.edit") && <div className="drop-hint no-print">Double-click a row to edit it in place · drop an Excel or CSV file anywhere here to import into {line?.name}</div>}
             </div>

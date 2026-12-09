@@ -119,9 +119,14 @@ if (build != "")
 
 app.UseDefaultFiles();
 // index.html must never be cached, or a browser keeps loading the old build after a deploy.
+// Everything under /assets has its content hash in the name, so it can be kept for good.
 var noCacheIndex = new StaticFileOptions
 {
-    OnPrepareResponse = c => { if (c.File.Name == "index.html") c.Context.Response.Headers.CacheControl = "no-cache"; },
+    OnPrepareResponse = c =>
+    {
+        if (c.File.Name == "index.html") c.Context.Response.Headers.CacheControl = "no-cache";
+        else if (c.Context.Request.Path.StartsWithSegments("/assets")) c.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    },
 };
 app.UseStaticFiles(noCacheIndex);
 app.UseAuthentication();
@@ -180,6 +185,7 @@ Torqd.Api.Switchover.SwitchoverEndpoints.MapSwitchover(app);
 Torqd.Api.Sharing.ShareEndpoints.MapSharing(app);
 Torqd.Api.Endpoints.InviteEndpoints.MapInvites(app);
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
+app.MapFallback("/assets/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html", noCacheIndex);
 
 if (args.Contains("--import-filled"))

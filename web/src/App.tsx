@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { TabsProvider } from "./lib/tabsContext";
@@ -7,68 +8,89 @@ import { Login } from "./pages/Login";
 import { Setup } from "./pages/Setup";
 import { ChangePassword } from "./pages/ChangePassword";
 import { Station } from "./pages/Station";
-import { AdminHome } from "./pages/admin/AdminFrame";
-import { Users } from "./pages/admin/Users";
-import { UserRecord } from "./pages/admin/UserRecord";
-import { Roles } from "./pages/admin/Roles";
-import { RoleRecord } from "./pages/admin/RoleRecord";
-import { Audit } from "./pages/admin/Audit";
-import { Explorer } from "./pages/files/Explorer";
-import { FileRecord } from "./pages/files/FileRecord";
-import { DrawingRevisionView, Editor, WiRevisionView, WiView } from "./pages/files/Editor";
-import { PartMaster } from "./pages/eng/PartMaster";
-import { PartRecord } from "./pages/eng/PartRecord";
-import { Drawings } from "./pages/eng/Drawings";
-import { DrawingRecord } from "./pages/eng/DrawingRecord";
-import { History } from "./pages/eng/History";
-import { WorkInstructions } from "./pages/eng/WorkInstructions";
-import { WiRecord } from "./pages/eng/WiRecord";
-import { Procedures, ProcedureFile } from "./pages/eng/Procedures";
-import { Calibration, MasterDocuments } from "./pages/eng/EngWorkbook";
-import { ProductLines } from "./pages/eng/ProductLines";
-import { ShopFloor } from "./pages/floor/ShopFloor";
-import { WorkOrders } from "./pages/wo/WorkOrders";
-import { NewWorkOrder } from "./pages/wo/NewWorkOrder";
-import { WoRecord } from "./pages/wo/WoRecord";
-import { Time } from "./pages/time/Time";
-import { Inspections } from "./pages/inspections/Inspections";
-import { InspectionRecord } from "./pages/inspections/InspectionRecord";
-import { InspectionHome, RepairHome, RepairProfilePage, FaiHome } from "./pages/modules/WorkHomes";
-import { NcrHome, NcrRecord, DevelopmentHome, DevelopmentRecord } from "./pages/modules/Records";
-import { Sites } from "./pages/admin/Sites";
-import { WoTypes } from "./pages/admin/WoTypes";
-import { Customers } from "./pages/admin/Customers";
-import { Brands } from "./pages/admin/Brands";
-import { FullBlank, FullDrawing, FullFilled, FullFormStart, FullWi, FullWoFile } from "./pages/view/FullView";
-import { FormsLibrary } from "./pages/forms/FormsLibrary";
-import { FormRecord } from "./pages/forms/FormRecord";
-import { FilledForms } from "./pages/forms/FilledForms";
-import { FilledRecord } from "./pages/forms/FilledRecord";
-import { Assignments } from "./pages/forms/Assignments";
-import { BuiltForms } from "./pages/forms/BuiltForms";
-import { BuiltDesign } from "./pages/forms/BuiltDesign";
-import { BuiltLibrary } from "./pages/forms/BuiltLibrary";
-import { BuiltEntry } from "./pages/forms/BuiltEntry";
-import { BuiltRecords } from "./pages/forms/BuiltRecords";
-import { SignInSettings } from "./pages/admin/SignInSettings";
-import { ImportsSettings } from "./pages/admin/ImportsSettings";
-import { XDriveSync } from "./pages/admin/XDriveSync";
-import { CompanySettings } from "./pages/admin/CompanySettings";
-import { AppSettings } from "./pages/admin/AppSettings";
-import { DropdownLists } from "./pages/admin/DropdownLists";
-import { DocumentSettings } from "./pages/admin/DocumentSettings";
-import { Traveler } from "./pages/view/Traveler";
-import { Projects } from "./pages/projects/Projects";
-import { NewProject, ProjectRecord } from "./pages/projects/ProjectRecord";
-import { Reports } from "./pages/reports/Reports";
-import { ChargebackRecord } from "./pages/reports/ChargebackRecord";
-import { ChargebackPrint } from "./pages/view/ChargebackPrint";
-import { SavedReports } from "./pages/reports/SavedReports";
-import { ReportRecord } from "./pages/reports/ReportRecord";
-import { MonthlyQualityList, MonthlyQualityRecord } from "./pages/reports/MonthlyQuality";
-import { ReportPrint } from "./pages/view/ReportPrint";
-import { InvitePage, SharePage } from "./pages/public/PublicPages";
-import { Messages } from "./pages/messages/Messages";
+
+// Each page loads the first time it is opened, so the first visit downloads only the shell.
+const AdminHome = lazy(() => import("./pages/admin/AdminFrame").then((m) => ({ default: m.AdminHome })));
+const Users = lazy(() => import("./pages/admin/Users").then((m) => ({ default: m.Users })));
+const UserRecord = lazy(() => import("./pages/admin/UserRecord").then((m) => ({ default: m.UserRecord })));
+const Roles = lazy(() => import("./pages/admin/Roles").then((m) => ({ default: m.Roles })));
+const RoleRecord = lazy(() => import("./pages/admin/RoleRecord").then((m) => ({ default: m.RoleRecord })));
+const Audit = lazy(() => import("./pages/admin/Audit").then((m) => ({ default: m.Audit })));
+const Explorer = lazy(() => import("./pages/files/Explorer").then((m) => ({ default: m.Explorer })));
+const FileRecord = lazy(() => import("./pages/files/FileRecord").then((m) => ({ default: m.FileRecord })));
+const DrawingRevisionView = lazy(() => import("./pages/files/Editor").then((m) => ({ default: m.DrawingRevisionView })));
+const Editor = lazy(() => import("./pages/files/Editor").then((m) => ({ default: m.Editor })));
+const WiRevisionView = lazy(() => import("./pages/files/Editor").then((m) => ({ default: m.WiRevisionView })));
+const WiView = lazy(() => import("./pages/files/Editor").then((m) => ({ default: m.WiView })));
+const PartMaster = lazy(() => import("./pages/eng/PartMaster").then((m) => ({ default: m.PartMaster })));
+const PartRecord = lazy(() => import("./pages/eng/PartRecord").then((m) => ({ default: m.PartRecord })));
+const Drawings = lazy(() => import("./pages/eng/Drawings").then((m) => ({ default: m.Drawings })));
+const DrawingRecord = lazy(() => import("./pages/eng/DrawingRecord").then((m) => ({ default: m.DrawingRecord })));
+const History = lazy(() => import("./pages/eng/History").then((m) => ({ default: m.History })));
+const WorkInstructions = lazy(() => import("./pages/eng/WorkInstructions").then((m) => ({ default: m.WorkInstructions })));
+const WiRecord = lazy(() => import("./pages/eng/WiRecord").then((m) => ({ default: m.WiRecord })));
+const Procedures = lazy(() => import("./pages/eng/Procedures").then((m) => ({ default: m.Procedures })));
+const ProcedureFile = lazy(() => import("./pages/eng/Procedures").then((m) => ({ default: m.ProcedureFile })));
+const Calibration = lazy(() => import("./pages/eng/EngWorkbook").then((m) => ({ default: m.Calibration })));
+const MasterDocuments = lazy(() => import("./pages/eng/EngWorkbook").then((m) => ({ default: m.MasterDocuments })));
+const ProductLines = lazy(() => import("./pages/eng/ProductLines").then((m) => ({ default: m.ProductLines })));
+const ShopFloor = lazy(() => import("./pages/floor/ShopFloor").then((m) => ({ default: m.ShopFloor })));
+const WorkOrders = lazy(() => import("./pages/wo/WorkOrders").then((m) => ({ default: m.WorkOrders })));
+const NewWorkOrder = lazy(() => import("./pages/wo/NewWorkOrder").then((m) => ({ default: m.NewWorkOrder })));
+const WoRecord = lazy(() => import("./pages/wo/WoRecord").then((m) => ({ default: m.WoRecord })));
+const Time = lazy(() => import("./pages/time/Time").then((m) => ({ default: m.Time })));
+const Inspections = lazy(() => import("./pages/inspections/Inspections").then((m) => ({ default: m.Inspections })));
+const InspectionRecord = lazy(() => import("./pages/inspections/InspectionRecord").then((m) => ({ default: m.InspectionRecord })));
+const InspectionHome = lazy(() => import("./pages/modules/WorkHomes").then((m) => ({ default: m.InspectionHome })));
+const RepairHome = lazy(() => import("./pages/modules/WorkHomes").then((m) => ({ default: m.RepairHome })));
+const RepairProfilePage = lazy(() => import("./pages/modules/WorkHomes").then((m) => ({ default: m.RepairProfilePage })));
+const FaiHome = lazy(() => import("./pages/modules/WorkHomes").then((m) => ({ default: m.FaiHome })));
+const NcrHome = lazy(() => import("./pages/modules/Records").then((m) => ({ default: m.NcrHome })));
+const NcrRecord = lazy(() => import("./pages/modules/Records").then((m) => ({ default: m.NcrRecord })));
+const DevelopmentHome = lazy(() => import("./pages/modules/Records").then((m) => ({ default: m.DevelopmentHome })));
+const DevelopmentRecord = lazy(() => import("./pages/modules/Records").then((m) => ({ default: m.DevelopmentRecord })));
+const Sites = lazy(() => import("./pages/admin/Sites").then((m) => ({ default: m.Sites })));
+const WoTypes = lazy(() => import("./pages/admin/WoTypes").then((m) => ({ default: m.WoTypes })));
+const Customers = lazy(() => import("./pages/admin/Customers").then((m) => ({ default: m.Customers })));
+const Brands = lazy(() => import("./pages/admin/Brands").then((m) => ({ default: m.Brands })));
+const FullBlank = lazy(() => import("./pages/view/FullView").then((m) => ({ default: m.FullBlank })));
+const FullDrawing = lazy(() => import("./pages/view/FullView").then((m) => ({ default: m.FullDrawing })));
+const FullFilled = lazy(() => import("./pages/view/FullView").then((m) => ({ default: m.FullFilled })));
+const FullFormStart = lazy(() => import("./pages/view/FullView").then((m) => ({ default: m.FullFormStart })));
+const FullWi = lazy(() => import("./pages/view/FullView").then((m) => ({ default: m.FullWi })));
+const FullWoFile = lazy(() => import("./pages/view/FullView").then((m) => ({ default: m.FullWoFile })));
+const FormsLibrary = lazy(() => import("./pages/forms/FormsLibrary").then((m) => ({ default: m.FormsLibrary })));
+const FormRecord = lazy(() => import("./pages/forms/FormRecord").then((m) => ({ default: m.FormRecord })));
+const FilledForms = lazy(() => import("./pages/forms/FilledForms").then((m) => ({ default: m.FilledForms })));
+const FilledRecord = lazy(() => import("./pages/forms/FilledRecord").then((m) => ({ default: m.FilledRecord })));
+const Assignments = lazy(() => import("./pages/forms/Assignments").then((m) => ({ default: m.Assignments })));
+const BuiltForms = lazy(() => import("./pages/forms/BuiltForms").then((m) => ({ default: m.BuiltForms })));
+const BuiltDesign = lazy(() => import("./pages/forms/BuiltDesign").then((m) => ({ default: m.BuiltDesign })));
+const BuiltLibrary = lazy(() => import("./pages/forms/BuiltLibrary").then((m) => ({ default: m.BuiltLibrary })));
+const BuiltEntry = lazy(() => import("./pages/forms/BuiltEntry").then((m) => ({ default: m.BuiltEntry })));
+const BuiltRecords = lazy(() => import("./pages/forms/BuiltRecords").then((m) => ({ default: m.BuiltRecords })));
+const SignInSettings = lazy(() => import("./pages/admin/SignInSettings").then((m) => ({ default: m.SignInSettings })));
+const ImportsSettings = lazy(() => import("./pages/admin/ImportsSettings").then((m) => ({ default: m.ImportsSettings })));
+const XDriveSync = lazy(() => import("./pages/admin/XDriveSync").then((m) => ({ default: m.XDriveSync })));
+const CompanySettings = lazy(() => import("./pages/admin/CompanySettings").then((m) => ({ default: m.CompanySettings })));
+const AppSettings = lazy(() => import("./pages/admin/AppSettings").then((m) => ({ default: m.AppSettings })));
+const DropdownLists = lazy(() => import("./pages/admin/DropdownLists").then((m) => ({ default: m.DropdownLists })));
+const DocumentSettings = lazy(() => import("./pages/admin/DocumentSettings").then((m) => ({ default: m.DocumentSettings })));
+const Traveler = lazy(() => import("./pages/view/Traveler").then((m) => ({ default: m.Traveler })));
+const Projects = lazy(() => import("./pages/projects/Projects").then((m) => ({ default: m.Projects })));
+const NewProject = lazy(() => import("./pages/projects/ProjectRecord").then((m) => ({ default: m.NewProject })));
+const ProjectRecord = lazy(() => import("./pages/projects/ProjectRecord").then((m) => ({ default: m.ProjectRecord })));
+const Reports = lazy(() => import("./pages/reports/Reports").then((m) => ({ default: m.Reports })));
+const ChargebackRecord = lazy(() => import("./pages/reports/ChargebackRecord").then((m) => ({ default: m.ChargebackRecord })));
+const ChargebackPrint = lazy(() => import("./pages/view/ChargebackPrint").then((m) => ({ default: m.ChargebackPrint })));
+const SavedReports = lazy(() => import("./pages/reports/SavedReports").then((m) => ({ default: m.SavedReports })));
+const ReportRecord = lazy(() => import("./pages/reports/ReportRecord").then((m) => ({ default: m.ReportRecord })));
+const MonthlyQualityList = lazy(() => import("./pages/reports/MonthlyQuality").then((m) => ({ default: m.MonthlyQualityList })));
+const MonthlyQualityRecord = lazy(() => import("./pages/reports/MonthlyQuality").then((m) => ({ default: m.MonthlyQualityRecord })));
+const ReportPrint = lazy(() => import("./pages/view/ReportPrint").then((m) => ({ default: m.ReportPrint })));
+const InvitePage = lazy(() => import("./pages/public/PublicPages").then((m) => ({ default: m.InvitePage })));
+const SharePage = lazy(() => import("./pages/public/PublicPages").then((m) => ({ default: m.SharePage })));
+const Messages = lazy(() => import("./pages/messages/Messages").then((m) => ({ default: m.Messages })));
 
 export function App() {
   const { state, can } = useAuth();
@@ -76,7 +98,7 @@ export function App() {
   if (state.status === "loading") return <div className="boot" />;
   // Links opened by people outside or not signed in: an invite, or one shared file or report.
   if (location.pathname.startsWith("/invite/") || location.pathname.startsWith("/share/")) {
-    return <Routes><Route path="/invite/:token" element={<InvitePage />} /><Route path="/share/:token" element={<SharePage />} /></Routes>;
+    return <Suspense fallback={<div className="boot" />}><Routes><Route path="/invite/:token" element={<InvitePage />} /><Route path="/share/:token" element={<SharePage />} /></Routes></Suspense>;
   }
   if (state.status === "setup") return <Setup />;
   if (state.status === "signedOut") return <Login />;
@@ -85,6 +107,7 @@ export function App() {
   // Full-screen windows opened from a work order: no rail, no tabs, the document fills the window.
   if (location.pathname.startsWith("/view/")) {
     return (
+      <Suspense fallback={<div className="boot" />}>
       <Routes>
         {can("wo.view") && <Route path="/view/wo/:id/drawing" element={<FullDrawing />} />}
         {can("wo.view") && <Route path="/view/wo/:id/wi" element={<FullWi />} />}
@@ -97,12 +120,14 @@ export function App() {
         {can("reports.view") && <Route path="/view/report/:id" element={<ReportPrint />} />}
         <Route path="*" element={<div className="fv-msg">You don't have access to this, or it doesn't exist.</div>} />
       </Routes>
+      </Suspense>
     );
   }
 
   return (
     <TabsProvider key={state.me.id} userId={state.me.id}>
       <Shell>
+        <Suspense fallback={<section className="content" />}>
         <Routes>
           {stations.filter((s) => s.phase).map((s) => <Route key={s.path} path={s.path} element={<Station station={s} />} />)}
           <Route path="/" element={can("wo.view") ? <ShopFloor /> : <section className="content"><div className="empty-board">You don't have access to the Shop Floor yet. An Admin can grant it.</div></section>} />
@@ -184,6 +209,7 @@ export function App() {
           {can("audit.manage") && <Route path="/admin/audit" element={<Audit />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </Shell>
     </TabsProvider>
   );
