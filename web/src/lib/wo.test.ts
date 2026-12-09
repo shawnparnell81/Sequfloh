@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds } from "./wo";
+import { clock, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
 
 describe("code128", () => {
   it("has a complete, well-formed pattern table", () => {
@@ -16,6 +16,32 @@ describe("code128", () => {
   });
   it("refuses characters set B can't carry", () => {
     expect(() => code128("A\u00e9")).toThrow();
+  });
+});
+
+describe("module work order types", () => {
+  const types = [
+    { id: "fai", name: "FAI", kind: "fai", isActive: true },
+    { id: "dev", name: "Development", kind: "standard", isActive: true },
+    { id: "photo", name: "Photo", kind: "standard", isActive: true },
+    { id: "ins", name: "Inspection request", kind: "standard", isActive: true },
+    { id: "rep", name: "Repair", kind: "repair", isActive: true },
+    { id: "rew", name: "Rework", kind: "standard", isActive: true },
+    { id: "tst", name: "Test", kind: "standard", isActive: true },
+    { id: "off", name: "Old FAI", kind: "fai", isActive: false },
+  ];
+  it("offers only the module kind on New Order, and every active type with no kind", () => {
+    expect(typesForNewOrder(types, "fai").map((t) => t.name)).toEqual(["FAI"]);
+    expect(typesForNewOrder(types, "repair").map((t) => t.name)).toEqual(["Repair"]);
+    expect(typesForNewOrder(types, null).map((t) => t.name)).toEqual(["FAI", "Development", "Photo", "Inspection request", "Repair", "Rework", "Test"]);
+    expect(typesForNewOrder(types, "").map((t) => t.name)).toEqual(["FAI", "Development", "Photo", "Inspection request", "Repair", "Rework", "Test"]);
+    expect(typesForNewOrder(types, " FAI ").map((t) => t.name)).toEqual(["FAI"]);
+  });
+  it("names the Development type and leaves the other standard types out", () => {
+    expect(typeIdsNamed(types, "Development")).toEqual(["dev"]);
+    expect(typeIdsNamed(types, " development ")).toEqual(["dev"]);
+    expect(typeIdsNamed(types, "Photo")).toEqual(["photo"]);
+    expect(typeIdsNamed(types, "")).toEqual([]);
   });
 });
 
