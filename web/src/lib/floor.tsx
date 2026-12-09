@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "./api";
 import { useAuth } from "./auth";
+import { useDropdown } from "./dropdowns";
 import { clock, type PartPick } from "./wo";
 import { Modal } from "../components/Modal";
 import { PartPicker, WiSelect } from "../pages/wo/Pickers";
@@ -80,16 +81,20 @@ export type InspectionDetail = {
   id: string; number: string; partId: string | null; partNumber: string | null; partDescription: string | null; quantity: number | null; reason: string | null; requirement: string | null;
   requestedDate: string | null; priority: string; status: string; requestedByName: string; assignedUserId: string | null; assignedUserName: string | null; projectId: string | null;
   include8D: boolean; workOrderId: string | null; workOrderNumber: string | null; workInstructionId: string | null; createdAt: string; updatedAt: string; updatedByName: string | null;
-  workInstruction: { id: string; number: string; title: string } | null; project: { id: string; name: string } | null;
+  inspectionType: string | null; aql: boolean;
+  report: { lot: string | null; lotSize: number | null; sampleSize: number | null; acceptNumber: number | null; rejectNumber: number | null; defectsFound: number | null; criticalDefects: number | null; majorDefects: number | null; minorDefects: number | null; result: string | null; lines: { id: string; parameter: string | null; specification: string | null; actual: string | null; result: string | null }[] };
+  productLine: { id: string; name: string } | null; ncr: { id: string; number: string } | null;
+  workInstruction: { id: string; number: string; title: string; instructionType?: string | null } | null; project: { id: string; name: string } | null;
 };
 
 /** The inspection request form, new or edit. */
-export function InspectionForm({ start, onClose, onSaved }: { start?: InspectionDetail; onClose: () => void; onSaved: (id: string) => void }) {
+export function InspectionForm({ start, initialType, onClose, onSaved }: { start?: InspectionDetail; initialType?: string; onClose: () => void; onSaved: (id: string) => void }) {
   const priorities = usePriorities();
+  const types = useDropdown("inspection-types");
   const [part, setPart] = useState<PartPick | null>(null);
   const [keepPart, setKeepPart] = useState(!!start?.partId);
   const [f, setF] = useState({ quantity: start?.quantity?.toString() ?? "", reason: start?.reason ?? "", requirement: start?.requirement ?? "", wi: start?.workInstructionId ?? "",
-    date: start?.requestedDate ?? "", priority: start?.priority ?? "Normal", projectId: start?.projectId ?? "", include8D: start?.include8D ?? false });
+    date: start?.requestedDate ?? "", priority: start?.priority ?? "Normal", projectId: start?.projectId ?? "", include8D: start?.include8D ?? false, inspectionType: start?.inspectionType ?? initialType ?? "" });
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -99,7 +104,7 @@ export function InspectionForm({ start, onClose, onSaved }: { start?: Inspection
     setBusy(true); setError("");
     try {
       const body = { partId, partNumber: part?.partNumber ?? (keepPart ? start?.partNumber : null) ?? null, quantity: f.quantity ? Number(f.quantity) : null, reason: f.reason.trim() || null,
-        requirement: f.requirement.trim() || null, workInstructionId: f.wi || null, requestedDate: f.date || null, priority: f.priority, projectId: f.projectId || null, include8D: f.include8D };
+        requirement: f.requirement.trim() || null, workInstructionId: f.wi || null, requestedDate: f.date || null, priority: f.priority, projectId: f.projectId || null, include8D: f.include8D, inspectionType: f.inspectionType || null };
       if (start) { await api(`/api/inspections/${start.id}`, { method: "PUT", body }); onSaved(start.id); }
       else { const r = await api<{ id: string }>("/api/inspections", { method: "POST", body }); onSaved(r.id); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -113,6 +118,7 @@ export function InspectionForm({ start, onClose, onSaved }: { start?: Inspection
           {keepPart && start ? <div className="picked"><b className="mono">{start.partNumber}</b><span>{start.partDescription}</span><button type="button" className="mini ghost" onClick={() => setKeepPart(false)}>Change</button></div>
             : <PartPicker value={part} onPick={setPart} />}
         </label>
+        <label>Type <small>optional</small><select value={f.inspectionType} onChange={(e) => setF({ ...f, inspectionType: e.target.value })}><option value="">None</option>{types.map((t) => <option key={t}>{t}</option>)}{f.inspectionType && !types.includes(f.inspectionType) && <option>{f.inspectionType}</option>}</select></label>
         <label>Quantity<input type="number" min="0" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
         <label>Priority<select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>{(priorities.length ? priorities : [f.priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
         <label className="span2">Reason<input maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
@@ -127,14 +133,14 @@ export function InspectionForm({ start, onClose, onSaved }: { start?: Inspection
 }
 
 /** "New inspection request" quick button: opens the form right there. */
-export function NewInspectionButton() {
+export function NewInspectionButton({ type, label }: { type?: string; label?: string } = {}) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   if (!can("inspections.create")) return null;
   return <>
-    <button className="btn" onClick={() => setOpen(true)}>+ New inspection request</button>
-    {open && <InspectionForm onClose={() => setOpen(false)} onSaved={(id) => { setOpen(false); if (can("inspections.view")) navigate(`/inspections/${id}`); }} />}
+    <button className="btn" onClick={() => setOpen(true)}>{label ?? "+ New inspection request"}</button>
+    {open && <InspectionForm initialType={type} onClose={() => setOpen(false)} onSaved={(id) => { setOpen(false); if (can("inspections.view")) navigate(`/inspections/${id}`); }} />}
   </>;
 }
 

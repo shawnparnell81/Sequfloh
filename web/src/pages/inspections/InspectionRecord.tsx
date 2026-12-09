@@ -10,6 +10,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { isWordDoc } from "../../lib/files";
+import { useDropdown } from "../../lib/dropdowns";
 
 type Attached = { id: string; name: string; size: number; createdAt: string; createdByName: string | null };
 
@@ -41,6 +42,97 @@ function Attachments({ id }: { id: string }) {
 }
 
 const STATUSES = ["Open", "In progress", "Done", "Cancelled"];
+
+function num(v: number | null) { return v == null ? "" : String(v); }
+function optNum(v: string) { return v.trim() === "" ? null : Number(v); }
+
+/** The inspection report: type, lot, quantity, sample size, final status, and lines. AQL numbers stay blank until someone types them. */
+function InspectionReport({ request: r, canEdit, onSaved, onError }: { request: InspectionDetail; canEdit: boolean; onSaved: () => void; onError: (m: string) => void }) {
+  const { can } = useAuth();
+  const results = useDropdown("inspection-results");
+  const lineResults = useDropdown("characteristic-results");
+  const rep = r.report;
+  const [f, setF] = useState({
+    lot: rep?.lot ?? "", lotSize: num(rep?.lotSize ?? null), sampleSize: num(rep?.sampleSize ?? null),
+    accept: num(rep?.acceptNumber ?? null), reject: num(rep?.rejectNumber ?? null), defects: num(rep?.defectsFound ?? null),
+    critical: num(rep?.criticalDefects ?? null), major: num(rep?.majorDefects ?? null), minor: num(rep?.minorDefects ?? null),
+    result: rep?.result ?? "",
+    lines: (rep?.lines ?? []).map((l) => ({ parameter: l.parameter ?? "", specification: l.specification ?? "", actual: l.actual ?? "", result: l.result ?? "" })),
+  });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setF({
+      lot: rep?.lot ?? "", lotSize: num(rep?.lotSize ?? null), sampleSize: num(rep?.sampleSize ?? null),
+      accept: num(rep?.acceptNumber ?? null), reject: num(rep?.rejectNumber ?? null), defects: num(rep?.defectsFound ?? null),
+      critical: num(rep?.criticalDefects ?? null), major: num(rep?.majorDefects ?? null), minor: num(rep?.minorDefects ?? null),
+      result: rep?.result ?? "",
+      lines: (rep?.lines ?? []).map((l) => ({ parameter: l.parameter ?? "", specification: l.specification ?? "", actual: l.actual ?? "", result: l.result ?? "" })),
+    });
+  }, [r.id, r.updatedAt]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await api(`/api/inspections/${r.id}/report`, { method: "PUT", body: {
+        lot: f.lot.trim() || null, lotSize: optNum(f.lotSize), sampleSize: optNum(f.sampleSize),
+        acceptNumber: optNum(f.accept), rejectNumber: optNum(f.reject), defectsFound: optNum(f.defects),
+        criticalDefects: optNum(f.critical), majorDefects: optNum(f.major), minorDefects: optNum(f.minor),
+        result: f.result || null,
+        lines: f.lines.filter((l) => l.parameter || l.specification || l.actual || l.result).map((l) => ({
+          parameter: l.parameter.trim() || null, specification: l.specification.trim() || null, actual: l.actual.trim() || null, result: l.result || null,
+        })),
+      } });
+      onSaved();
+    } catch (e) { onError((e as Error).message); } finally { setBusy(false); }
+  };
+  const openNcr = async () => {
+    try {
+      const n = await api<{ id: string }>(`/api/inspections/${r.id}/ncr`, { method: "POST" });
+      window.location.assign(`/m/ncr/${n.id}`);
+    } catch (e) { onError((e as Error).message); }
+  };
+  const setLine = (i: number, patch: Partial<(typeof f.lines)[number]>) => setF({ ...f, lines: f.lines.map((l, j) => j === i ? { ...l, ...patch } : l) });
+  return (
+    <article className="record print-area">
+      <div className="section-label">Inspection report {r.aql && <small>AQL sampling · sample size and accept/reject stay blank until entered</small>}</div>
+      <div className="fields two">
+        <label>Lot <small>typed, optional</small><input value={f.lot} disabled={!canEdit} onChange={(e) => setF({ ...f, lot: e.target.value })} /></label>
+        <label>Quantity<b className="mono">{r.quantity ?? "—"}</b></label>
+        <label>Sample size<input type="number" min="0" value={f.sampleSize} disabled={!canEdit} onChange={(e) => setF({ ...f, sampleSize: e.target.value })} /></label>
+        <label>Final status<select value={f.result} disabled={!canEdit} onChange={(e) => setF({ ...f, result: e.target.value })}><option value="">Not entered</option>{results.map((x) => <option key={x}>{x}</option>)}{f.result && !results.includes(f.result) && <option>{f.result}</option>}</select></label>
+        {r.aql && <>
+          <label>Lot size<input type="number" min="0" value={f.lotSize} disabled={!canEdit} onChange={(e) => setF({ ...f, lotSize: e.target.value })} /></label>
+          <label>Accept number<input type="number" min="0" value={f.accept} disabled={!canEdit} onChange={(e) => setF({ ...f, accept: e.target.value })} /></label>
+          <label>Reject number<input type="number" min="0" value={f.reject} disabled={!canEdit} onChange={(e) => setF({ ...f, reject: e.target.value })} /></label>
+          <label>Defects found<input type="number" min="0" value={f.defects} disabled={!canEdit} onChange={(e) => setF({ ...f, defects: e.target.value })} /></label>
+          <label>Critical <small>optional</small><input type="number" min="0" value={f.critical} disabled={!canEdit} onChange={(e) => setF({ ...f, critical: e.target.value })} /></label>
+          <label>Major <small>optional</small><input type="number" min="0" value={f.major} disabled={!canEdit} onChange={(e) => setF({ ...f, major: e.target.value })} /></label>
+          <label>Minor <small>optional</small><input type="number" min="0" value={f.minor} disabled={!canEdit} onChange={(e) => setF({ ...f, minor: e.target.value })} /></label>
+        </>}
+      </div>
+      <table className="grid-table">
+        <thead><tr><th>Checked item</th><th>Spec</th><th>Actual</th><th>Result</th><th /></tr></thead>
+        <tbody>
+          {f.lines.length === 0 && <tr className="static"><td colSpan={5} className="muted">No lines yet.</td></tr>}
+          {f.lines.map((l, i) => (
+            <tr key={i} className="static">
+              <td><input value={l.parameter} disabled={!canEdit} aria-label={`Line ${i + 1} item`} onChange={(e) => setLine(i, { parameter: e.target.value })} /></td>
+              <td><input value={l.specification} disabled={!canEdit} aria-label={`Line ${i + 1} spec`} onChange={(e) => setLine(i, { specification: e.target.value })} /></td>
+              <td><input value={l.actual} disabled={!canEdit} aria-label={`Line ${i + 1} actual`} onChange={(e) => setLine(i, { actual: e.target.value })} /></td>
+              <td><select value={l.result} disabled={!canEdit} aria-label={`Line ${i + 1} result`} onChange={(e) => setLine(i, { result: e.target.value })}><option value=""> </option>{lineResults.map((x) => <option key={x}>{x}</option>)}</select></td>
+              <td>{canEdit && <button type="button" className="mini ghost" onClick={() => setF({ ...f, lines: f.lines.filter((_, j) => j !== i) })}>×</button>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {canEdit && <div className="row no-print">
+        <button type="button" className="btn ghost" onClick={() => setF({ ...f, lines: [...f.lines, { parameter: "", specification: "", actual: "", result: "" }] })}>+ Add line</button>
+        <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save report"}</button>
+        {r.report?.result === "Rejected" && can("ncr.create") && !r.ncr && <button type="button" className="btn" onClick={openNcr}>Open an NCR</button>}
+        {r.ncr && <Link className="btn" to={`/m/ncr/${r.ncr.id}`}>{r.ncr.number}</Link>}
+      </div>}
+    </article>
+  );
+}
 
 export function InspectionRecord() {
   const { id } = useParams();
@@ -85,7 +177,8 @@ export function InspectionRecord() {
           {manage && <button className="btn ghost danger-text" onClick={() => setDel(true)}>Delete</button>}
         </div>
         <dl className="props">
-          <dt>Part</dt><dd>{r.partNumber ? <><b className="mono">{r.partNumber}</b>{r.partDescription && ` · ${r.partDescription}`}</> : "—"}</dd>
+          <dt>Type</dt><dd>{r.inspectionType ?? "—"}</dd>
+          <dt>Part</dt><dd>{r.partNumber ? <><b className="mono">{r.partNumber}</b>{r.partDescription && ` · ${r.partDescription}`}</> : "—"}{r.productLine && <small> · {r.productLine.name}</small>}</dd>
           <dt>Quantity</dt><dd>{r.quantity ?? "—"}</dd>
           {r.requirement && <><dt>Requirement</dt><dd className="pre">{r.requirement}</dd></>}
           <dt>Work instruction</dt><dd>{r.workInstruction ? `${r.workInstruction.number} · ${r.workInstruction.title}` : "—"}</dd>
@@ -98,6 +191,7 @@ export function InspectionRecord() {
         </dl>
       </article>
       <Attachments id={r.id} />
+      <InspectionReport request={r} canEdit={can("inspections.create") || manage} onSaved={load} onError={setError} />
       {editing && <InspectionForm start={r} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} />}
       {convert && (
         <Modal title={`Turn ${r.number} into a work order`} onClose={() => setConvert(null)}

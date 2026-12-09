@@ -67,6 +67,10 @@ public static partial class DropdownListEndpoints
         new("evidence-types", "Evidence types", "Kinds of evidence references.", ["Photo", "Measurement record", "Test report", "Certificate", "Data file"]),
         new("indirect-tasks", "Indirect tasks", "Tasks a person clocks onto when they are not on a work order.",
             ["Lab Setup", "Training", "Lab Cleaning", "Admin Work (paperwork, writing processes / work instructions)", "Meetings", "Equipment Maintenance / Calibration", "Waiting on Parts / Material"]),
+        new("inspection-types", "Inspection types", "Kinds of inspection request. Add more here. AQL sampling is the sampling inspection; it does not use an AQL table.",
+            ["Incoming", "AQL sampling", "Customer complaint", "Supplier request"]),
+        new("ncr-decisions", "NCR decisions", "Choices when a part is not repaired. Nothing is chosen until someone with the decision permission picks one.",
+            ["Repair", "Rework", "Use as is with concession", "Scrap", "Re-inspect or re-test", "Other"]),
     ];
 
     /// <summary>Adds any built-in list that isn't there yet. A list that exists is never touched, so Admin edits stay.</summary>
