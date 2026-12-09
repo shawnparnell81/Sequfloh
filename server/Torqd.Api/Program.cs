@@ -129,6 +129,8 @@ var noCacheIndex = new StaticFileOptions
     },
 };
 app.UseStaticFiles(noCacheIndex);
+// A built file that isn't here belongs to an older build; answer 404 rather than index.html (which would then be cached for a year).
+app.Use((ctx, next) => ctx.Request.Path.StartsWithSegments("/assets") ? Results.NotFound().ExecuteAsync(ctx) : next());
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -185,7 +187,6 @@ Torqd.Api.Switchover.SwitchoverEndpoints.MapSwitchover(app);
 Torqd.Api.Sharing.ShareEndpoints.MapSharing(app);
 Torqd.Api.Endpoints.InviteEndpoints.MapInvites(app);
 app.MapFallback("/api/{**rest}", () => Results.NotFound());
-app.MapFallback("/assets/{**rest}", () => Results.NotFound());
 app.MapFallbackToFile("index.html", noCacheIndex);
 
 if (args.Contains("--import-filled"))
