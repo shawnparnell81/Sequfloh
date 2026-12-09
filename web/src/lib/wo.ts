@@ -98,6 +98,13 @@ export function typeIdsNamed<T extends { id: string; name: string }>(types: read
   return types.filter((t) => t.name.trim().toLowerCase() === n).map((t) => t.id);
 }
 
+/** Active types with this exact name. An inspection request converts only into the "Inspection request" work order type. */
+export function activeTypesNamed<T extends { name: string; isActive: boolean }>(types: readonly T[], name: string): T[] {
+  const n = name.trim().toLowerCase();
+  if (!n) return [];
+  return types.filter((t) => t.isActive && t.name.trim().toLowerCase() === n);
+}
+
 /** Seconds as h:mm:ss for a running clock. */
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));

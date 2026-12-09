@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
+import { activeTypesNamed, clock, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
 
 describe("code128", () => {
   it("has a complete, well-formed pattern table", () => {
@@ -42,6 +42,12 @@ describe("module work order types", () => {
     expect(typeIdsNamed(types, " development ")).toEqual(["dev"]);
     expect(typeIdsNamed(types, "Photo")).toEqual(["photo"]);
     expect(typeIdsNamed(types, "")).toEqual([]);
+  });
+  it("offers only the active Inspection request type when a request becomes a work order", () => {
+    const withOff = [...types, { id: "ins-off", name: "Inspection request", kind: "standard", isActive: false }];
+    expect(activeTypesNamed(withOff, "Inspection request").map((t) => t.id)).toEqual(["ins"]);
+    expect(activeTypesNamed(withOff, " inspection request ").map((t) => t.name)).toEqual(["Inspection request"]);
+    expect(activeTypesNamed(withOff, "FAI").map((t) => t.name)).toEqual(["FAI"]);
   });
 });
 
