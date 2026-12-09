@@ -4,7 +4,7 @@ import { api } from "../lib/api";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
-import { adminPages, stations } from "../lib/stations";
+import { adminPages, menuStations } from "../lib/stations";
 import { SearchBar } from "./SearchBar";
 import { AskButton } from "./AskButton";
 import { UpdateBanner } from "./UpdateBanner";
@@ -46,13 +46,14 @@ export function Shell({ children }: { children: ReactNode }) {
   useAppSettings();
   const logo = logoUrl(company);
   const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
+  const nav = menuStations();
 
   return (
     <div className="app">
       <div className="rail no-print">
         <Link to="/" className="logo" aria-label="TORQ'D home">{logo ? <img className="company-logo" src={logo} alt={company.name ?? "Company logo"} /> : <><span className="stamp">T</span><span className="word">TORQ'D</span></>}</Link>
         <nav className="stations" aria-label="Stations">
-          {stations.filter((s) => !s.needs || can(s.needs)).map((s) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>)}
+          {nav.filter((s) => !s.needs || can(s.needs)).map((s) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>)}
           {showAdmin && <Link to="/admin" className={location.pathname.startsWith("/admin") ? "on" : ""}>Admin</Link>}
         </nav>
         <SearchBar />
@@ -79,13 +80,13 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
 
       <nav className="dock no-print" aria-label="Stations">
-        {stations.filter((s) => ["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => (
+        {nav.filter((s) => ["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => (
           <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>
         ))}
         <button onClick={() => setMore((m) => !m)} className={more ? "on" : ""}>More</button>
         {more && (
           <div className="dock-more" onClick={() => setMore(false)}>
-            {stations.filter((s) => !["/", "/work-orders", "/files", "/messages"].includes(s.path) && (!s.needs || can(s.needs))).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
+            {nav.filter((s) => !["/", "/work-orders", "/files", "/messages"].includes(s.path) && (!s.needs || can(s.needs))).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
             {showAdmin && <Link to="/admin">Admin</Link>}
           </div>
         )}
