@@ -82,7 +82,7 @@ public static class NotificationEndpoints
 
             if (perms.Contains(Permissions.FormsSignOff) && perms.Contains(Permissions.FormsView))
             {
-                var forms = await db.FilledForms.AsNoTracking().Where(f => f.Status == FilledStatus.Submitted)
+                var forms = await db.FilledForms.AsNoTracking().Where(f => f.Status == FilledStatus.Submitted && f.LockedAt == null)
                     .OrderBy(f => f.SubmittedAt).Take(PerKind)
                     .Select(f => new { f.Id, f.Reference, f.SubmittedAt, f.SubmittedByName, title = db.FormTemplates.Where(t => t.Id == f.TemplateId).Select(t => t.Title).FirstOrDefault() })
                     .ToListAsync();
