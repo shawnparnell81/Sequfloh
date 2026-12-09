@@ -17,9 +17,9 @@ public record WoPartLine(string PartNumber, string? Description, decimal Quantit
 /// Part Master number, as in QualGuard IQ. Left out, or not one of the part's numbers, the Part Master number is used.</summary>
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
     Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null, string? PartNumber = null,
-    string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, List<Guid>? DrawingIds = null);
+    string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, List<Guid>? DrawingIds = null, DateOnly? DueDate = null);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null);
+    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, DateOnly? DueDate = null);
 public record WoNumber(string? Number);
 public record WoReason(string? Reason);
 /// <summary>Closing an order. For an FAI order, FaiResult ("Pass" or "Fail") is required; ConcessionReason only goes with a Fail.</summary>
@@ -189,10 +189,10 @@ public static class WorkOrderEndpoints
             var now = DateTime.UtcNow;
             var mins = (await db.TimeEntries.AsNoTracking().Where(x => x.WorkOrderId != null && ids.Contains(x.WorkOrderId.Value)).ToListAsync())
                 .GroupBy(x => x.WorkOrderId!.Value).ToDictionary(g2 => g2.Key, g2 => g2.Sum(e => WorkClock.Minutes(e, now)));
-            string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by"];
+            string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Due date", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by"];
             var data = list.Select(x => new object?[]
             {
-                x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity,
+                x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity, x.DueDate?.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture),
                 x.SignedOffAt is not null ? (x.SignOffRequired ? $"Signed by {x.SignedOffByName}" : $"Completed by {x.SignedOffByName}") : x.SignOffRequired ? "Needed" : "",
                 string.Join("; ", crew[x.Id].Select(c => c.UserName)), Math.Round((mins.TryGetValue(x.Id, out var m) ? m : 0) / 60, 2),
                 x.CreatedAt, x.CreatedByName, x.ClosedAt, x.ClosedByName,
@@ -237,7 +237,7 @@ public static class WorkOrderEndpoints
             }
             var me = (await current.GetAsync())!;
             var w = new WorkOrder { TypeId = type.Id, ProjectId = req.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.WorkCompleted, req.Include8D, req.Found), true) is { } aerr)
+            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.WorkCompleted, req.Include8D, req.Found, req.DueDate), true) is { } aerr)
                 return Validate.Problem(aerr);
             var drawingIds = (req.DrawingIds ?? []).Distinct().ToList();
             if (drawingIds.Count > 0 && await db.Drawings.CountAsync(d => drawingIds.Contains(d.Id)) != drawingIds.Count)
@@ -841,6 +841,7 @@ public static class WorkOrderEndpoints
         w.Customer = Clean(r.Customer) ?? (partChanged && w.PartId is { } p2 ? await db.Parts.Where(x => x.Id == p2).Select(x => x.Customer).FirstOrDefaultAsync() : null);
         w.Quantity = r.Quantity; w.Notes = Clean(r.Notes); w.SignOffRequired = r.SignOffRequired;
         w.Priority = string.IsNullOrWhiteSpace(r.Priority) ? "Normal" : r.Priority.Trim();
+        w.DueDate = r.DueDate;
         w.Findings = Clean(r.Findings);
         w.WorkCompleted = Clean(r.WorkCompleted);
         w.Include8D = type.Kind != WoKind.Fai && r.Include8D;
@@ -859,13 +860,13 @@ public static class WorkOrderEndpoints
 
     /// <summary>Makes an order the same way the New work order page does (used when an inspection request becomes a work order).</summary>
     public static async Task<(WorkOrder? Order, string? Error)> CreateAsync(TorqdDb db, User me, Guid typeId, string title, Guid? partId, int? quantity, string? notes,
-        Guid? workInstructionId, Guid? projectId, string? priority, bool include8D, string? partNumber)
+        Guid? workInstructionId, Guid? projectId, string? priority, bool include8D, string? partNumber, DateOnly? dueDate = null)
     {
         var type = await db.WorkOrderTypes.FirstOrDefaultAsync(t => t.Id == typeId);
         if (type is null || !type.IsActive) return (null, "Pick a work order type that is turned on.");
         if (projectId is { } pid && !await db.Projects.AnyAsync(p => p.Id == pid && p.Status == ProjectStatus.Open)) projectId = null;
         var w = new WorkOrder { TypeId = type.Id, ProjectId = projectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-        if (await ApplyAsync(db, w, type, new WoSave(title, partId, null, quantity, notes, false, workInstructionId, null, partNumber, priority, null, null, include8D), true) is { } err) return (null, err);
+        if (await ApplyAsync(db, w, type, new WoSave(title, partId, null, quantity, notes, false, workInstructionId, null, partNumber, priority, null, null, include8D, DueDate: dueDate), true) is { } err) return (null, err);
         await using var tx = await db.Database.BeginTransactionAsync();
         await NumberAsync(db, w, type);
         db.WorkOrders.Add(w);
@@ -1021,7 +1022,7 @@ public static class WorkOrderEndpoints
             var entries = time[w.Id].ToList();
             return (object)new
             {
-                w.Id, w.Number, w.Title, w.Status, w.Priority, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
+                w.Id, w.Number, w.Title, w.Status, w.Priority, w.DueDate, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
                 w.PartNumber, w.Customer, w.ProductLineId, lineName = w.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null,
                 w.SignOffRequired, signedOff = w.SignedOffAt != null, w.HoldReason, w.CreatedAt, w.CreatedByName, w.ClosedAt, w.ClosedByName, w.CancelledAt,
                 crew = crew[w.Id].Select(c => new { c.UserId, c.UserName }),
@@ -1075,7 +1076,7 @@ public static class WorkOrderEndpoints
         return new
         {
             card, typeName = type.Name, kind = type.Kind, typeColor = type.Color,
-            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.Findings, w.WorkCompleted, w.Include8D, w.DateDiscovered, w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
+            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.DueDate, w.Findings, w.WorkCompleted, w.Include8D, w.DateDiscovered, w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
             drawing, drawings, partDrawings,
             workInstruction = wi, validationForm = blank, filledForm = filled,
             w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,

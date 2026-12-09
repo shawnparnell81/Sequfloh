@@ -72,6 +72,25 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Due_date_is_optional_saved_listed_exported_and_cleared()
+    {
+        var c = await app.SetupAdminAsync();
+        var t = await Type(c, "Test Due", "TD", "standard");
+        var undated = await Create(c, Wo(t, "Test no due date"));
+        var dated = await Create(c, new { typeId = t, title = "Test due", signOffRequired = false, dueDate = "2026-12-08" });
+        var id = dated.GetProperty("id").GetGuid();
+
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{undated.GetProperty("id").GetGuid()}"))).GetProperty("dueDate").ValueKind);
+        Assert.Equal("2026-12-08", (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("dueDate").GetString());
+        var board = await Json(await c.GetAsync("/api/wo/board"));
+        Assert.Contains(board.GetProperty("orders").EnumerateArray(), o => o.GetProperty("dueDate").ValueKind == JsonValueKind.String && o.GetProperty("dueDate").GetString() == "2026-12-08");
+        Assert.Contains("12/08/2026", await c.GetStringAsync("/api/wo/export?format=csv"));
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test due", signOffRequired = false, dueDate = (string?)null })).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("dueDate").ValueKind);
+    }
+
+    [Fact]
     public async Task FAI_takes_the_drawing_only_from_an_existing_link_and_fills_a_copy_of_the_blank()
     {
         var c = await app.SetupAdminAsync();

@@ -6,7 +6,7 @@ export type Running = Person & { startedAt: string };
 export type WoType = { id: string; name: string; prefix: string; kind: "standard" | "repair" | "fai"; color: string; isActive: boolean; sortOrder: number; nextNumber: number; orders: number };
 
 export type WoCard = {
-  id: string; number: string; title: string; status: string; priority: string; typeId: string; typeName: string; typeColor: string; kind: string;
+  id: string; number: string; title: string; status: string; priority: string; dueDate: string | null; typeId: string; typeName: string; typeColor: string; kind: string;
   partNumber: string | null; customer: string | null; productLineId: string | null; lineName: string | null;
   signOffRequired: boolean; signedOff: boolean; holdReason: string | null; hasTime: boolean;
   createdAt: string; createdByName: string | null; closedAt: string | null; closedByName: string | null; cancelledAt: string | null;
@@ -29,7 +29,7 @@ export type WoTime = { id: string; userId: string; userName: string; startedAt: 
 
 export type WoDetail = {
   card: WoCard; typeName: string; kind: "standard" | "repair" | "fai"; typeColor: string;
-  id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null; priority: string; findings: string | null; workCompleted: string | null; include8D: boolean;
+  id: string; number: string; title: string; status: string; customer: string | null; quantity: number | null; notes: string | null; priority: string; dueDate: string | null; findings: string | null; workCompleted: string | null; include8D: boolean;
   dateDiscovered: string | null; discoveredBy: string | null; purchaseOrder: string | null; qtyAffected: number | null; warrantyClaim: string | null; recallNumber: string | null; repairMethod: string | null;
   partId: string | null; partNumber: string | null; partDescription: string | null; productLineId: string | null;
   drawing: WoDrawing | null;
@@ -168,6 +168,24 @@ export function code128(text: string): number[] {
   });
   const check = values.reduce((sum, v, i) => sum + v * (i + 1), 104) % 103;
   return [104, ...values, check, 106].flatMap((v) => [...C128[v]].map(Number));
+}
+
+/** Today's calendar day on this computer, as "2026-12-09" (the form date inputs and the server use). */
+export function todayYmd(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+const OPEN_STATUSES = ["New", "In work", "On hold", "Open", "In progress"];
+
+/** Still open and its due date is before today. Closed, cancelled and undated work is never overdue. */
+export function isOverdue(item: { status: string; dueDate: string | null }, today: string): boolean {
+  return !!item.dueDate && OPEN_STATUSES.includes(item.status) && item.dueDate.slice(0, 10) < today;
+}
+
+/** Undated items last, then the earliest due date first. */
+export function byDue<T extends { dueDate: string | null }>(a: T, b: T): number {
+  if (!a.dueDate || !b.dueDate) return a.dueDate ? -1 : b.dueDate ? 1 : 0;
+  return a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0;
 }
 
 export const HAS_TIME = "This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.";

@@ -552,6 +552,10 @@ ul.plain { margin: 0; padding-left: 18px; }
 .closed-by { font-family: var(--mono); font-size: 11.5px; font-weight: 700; color: var(--green); }
 .so { display: inline-block; font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; border: 1.5px dashed var(--navy); color: var(--navy); padding: 1px 5px; margin-left: 6px; }
 .so.ok { border-style: solid; border-color: var(--green); color: var(--green); }
+.due { display: inline-block; font-size: 12px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
+.due.late { color: #9f1d17; background: #fde2e1; padding: 1px 6px; border-radius: 4px; }
+.counter.t-red { background: #fde2e1; border-color: #f4c3c0; } .counter.t-red b { color: #9f1d17; }
+.counter-btn { all: unset; cursor: pointer; display: flex; }
 .t-foot { display: grid; grid-template-columns: 1fr 1fr 1fr; border-top: 1px solid var(--line); }
 .t-foot div { padding: 6px 10px; font-size: 12px; font-weight: 700; border-right: 1px solid var(--rule); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-foot div:last-child { border-right: 0; }

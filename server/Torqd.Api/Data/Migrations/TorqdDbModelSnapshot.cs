@@ -2404,6 +2404,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<Guid?>("DrawingRevisionId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("FaiConcessionReason")
                         .HasColumnType("text");
 

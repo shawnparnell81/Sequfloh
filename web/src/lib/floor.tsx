@@ -124,7 +124,7 @@ export function InspectionForm({ start, initialType, onClose, onSaved }: { start
         <label className="span2">Reason<input maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
         <label className="span2">Requirement <small>optional · what to check</small><textarea rows={2} value={f.requirement} onChange={(e) => setF({ ...f, requirement: e.target.value })} /></label>
         <label>Work instruction <small>optional</small><WiSelect value={f.wi} onChange={(v) => setF({ ...f, wi: v })} /></label>
-        <label>Requested date <small>optional</small><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+        <label>Needed by <small>optional</small><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
         {projects.length > 0 && <label>Project <small>optional</small><select value={f.projectId} onChange={(e) => setF({ ...f, projectId: e.target.value })}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
         <label className="switch-row span2"><input type="checkbox" checked={f.include8D} onChange={(e) => setF({ ...f, include8D: e.target.checked })} /><span className="switch" aria-hidden /><span><b>Include 8D Report</b><small>Attach it on the work order, now or later.</small></span></label>
       </div>
