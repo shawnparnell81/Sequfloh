@@ -124,7 +124,7 @@ export function ShopFloor() {
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
           )}
-          {board && (can("fai.review") || review.length > 0) && (
+          {board && filter !== "overdue" && (can("fai.review") || review.length > 0) && (
             <div className="lane fai-review">
               <div className="lane-label"><b>FAI Engineering Review</b><small>failed at close</small><span className="lane-n">{review.length}</span></div>
               <div className="lane-cards">
