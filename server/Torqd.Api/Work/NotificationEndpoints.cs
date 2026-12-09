@@ -33,37 +33,31 @@ public static class NotificationEndpoints
             if (perms.Contains(Permissions.WoView))
             {
                 var allLate = perms.Contains(Permissions.WoEdit);
-                var orders = await db.WorkOrders.AsNoTracking()
-                    .Where(w => WoStatus.Open.Contains(w.Status))
-                    .Select(w => new { w.Id, w.Number, w.Title, w.DueDate, w.CreatedAt, mine = db.WorkOrderCrew.Any(c => c.WorkOrderId == w.Id && c.UserId == meId) })
-                    .Where(w => w.mine || (allLate && w.DueDate != null && w.DueDate < day))
-                    .OrderBy(w => w.DueDate == null).ThenBy(w => w.DueDate).ThenByDescending(w => w.CreatedAt)
-                    .Take(PerKind * 2).ToListAsync();
-                foreach (var w in orders)
-                {
-                    var link = $"/work-orders/{w.Id}";
-                    if (w.DueDate is { } due && due < day)
-                        list.Add(new($"overdue:wo:{w.Id}:{due:yyyy-MM-dd}", "overdue", $"{w.Number} is overdue", $"Due {due:MM/dd/yyyy} · {w.Title}", link, due.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)));
-                    else
-                        list.Add(new($"assigned:wo:{w.Id}", "assigned", $"{w.Number} is assigned to you", w.Title, link, w.CreatedAt));
-                }
+                var open = db.WorkOrders.AsNoTracking().Where(w => WoStatus.Open.Contains(w.Status))
+                    .Select(w => new { w.Id, w.Number, w.Title, w.DueDate, w.CreatedAt, mine = db.WorkOrderCrew.Any(c => c.WorkOrderId == w.Id && c.UserId == meId) });
+                var late = await open.Where(w => w.DueDate != null && w.DueDate < day && (w.mine || allLate))
+                    .OrderBy(w => w.DueDate).Take(PerKind).ToListAsync();
+                var assigned = await open.Where(w => w.mine && (w.DueDate == null || w.DueDate >= day))
+                    .OrderByDescending(w => w.CreatedAt).Take(PerKind).ToListAsync();
+                foreach (var w in late)
+                    list.Add(new($"overdue:wo:{w.Id}:{w.DueDate:yyyy-MM-dd}", "overdue", $"{w.Number} is overdue", $"Due {w.DueDate:MM/dd/yyyy} · {w.Title}", $"/work-orders/{w.Id}", w.DueDate!.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)));
+                foreach (var w in assigned)
+                    list.Add(new($"assigned:wo:{w.Id}", "assigned", $"{w.Number} is assigned to you", w.Title, $"/work-orders/{w.Id}", w.CreatedAt));
             }
 
             if (perms.Contains(Permissions.InspView))
             {
                 var allLate = perms.Contains(Permissions.InspManage);
-                var insp = await db.InspectionRequests.AsNoTracking()
-                    .Where(r => OpenInspections.Contains(r.Status) && (r.AssignedUserId == meId || (allLate && r.RequestedDate != null && r.RequestedDate < day)))
-                    .OrderBy(r => r.RequestedDate == null).ThenBy(r => r.RequestedDate).ThenByDescending(r => r.CreatedAt)
-                    .Take(PerKind * 2).Select(r => new { r.Id, r.Number, r.PartNumber, r.RequestedDate, r.CreatedAt }).ToListAsync();
-                foreach (var r in insp)
-                {
-                    var link = $"/inspections/{r.Id}";
-                    if (r.RequestedDate is { } due && due < day)
-                        list.Add(new($"overdue:insp:{r.Id}:{due:yyyy-MM-dd}", "overdue", $"{r.Number} is overdue", $"Needed by {due:MM/dd/yyyy}{(r.PartNumber is null ? "" : $" · {r.PartNumber}")}", link, due.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)));
-                    else
-                        list.Add(new($"assigned:insp:{r.Id}", "assigned", $"{r.Number} is assigned to you", r.PartNumber, link, r.CreatedAt));
-                }
+                var open = db.InspectionRequests.AsNoTracking().Where(r => OpenInspections.Contains(r.Status))
+                    .Select(r => new { r.Id, r.Number, r.PartNumber, r.RequestedDate, r.CreatedAt, mine = r.AssignedUserId == meId });
+                var late = await open.Where(r => r.RequestedDate != null && r.RequestedDate < day && (r.mine || allLate))
+                    .OrderBy(r => r.RequestedDate).Take(PerKind).ToListAsync();
+                var assigned = await open.Where(r => r.mine && (r.RequestedDate == null || r.RequestedDate >= day))
+                    .OrderByDescending(r => r.CreatedAt).Take(PerKind).ToListAsync();
+                foreach (var r in late)
+                    list.Add(new($"overdue:insp:{r.Id}:{r.RequestedDate:yyyy-MM-dd}", "overdue", $"{r.Number} is overdue", $"Needed by {r.RequestedDate:MM/dd/yyyy}{(r.PartNumber is null ? "" : $" · {r.PartNumber}")}", $"/inspections/{r.Id}", r.RequestedDate!.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)));
+                foreach (var r in assigned)
+                    list.Add(new($"assigned:insp:{r.Id}", "assigned", $"{r.Number} is assigned to you", r.PartNumber, $"/inspections/{r.Id}", r.CreatedAt));
             }
 
             if (perms.Contains(Permissions.NcrDecide) && perms.Contains(Permissions.NcrView))
