@@ -88,6 +88,7 @@ const AppSettings = lazy(() => reloadOnFail(import("./pages/admin/AppSettings"))
 const DropdownLists = lazy(() => reloadOnFail(import("./pages/admin/DropdownLists")).then((m) => ({ default: m.DropdownLists })));
 const DocumentSettings = lazy(() => reloadOnFail(import("./pages/admin/DocumentSettings")).then((m) => ({ default: m.DocumentSettings })));
 const Traveler = lazy(() => reloadOnFail(import("./pages/view/Traveler")).then((m) => ({ default: m.Traveler })));
+const Travelers = lazy(() => reloadOnFail(import("./pages/view/Traveler")).then((m) => ({ default: m.Travelers })));
 const Projects = lazy(() => reloadOnFail(import("./pages/projects/Projects")).then((m) => ({ default: m.Projects })));
 const NewProject = lazy(() => reloadOnFail(import("./pages/projects/ProjectRecord")).then((m) => ({ default: m.NewProject })));
 const ProjectRecord = lazy(() => reloadOnFail(import("./pages/projects/ProjectRecord")).then((m) => ({ default: m.ProjectRecord })));
@@ -124,6 +125,7 @@ export function App() {
         {can("wo.view") && <Route path="/view/wo/:id/wi" element={<FullWi />} />}
         {can("wo.view") && <Route path="/view/wo/:id/form" element={<FullFormStart />} />}
         {can("wo.view") && <Route path="/view/wo/:id/traveler" element={<Traveler />} />}
+        {can("wo.view") && <Route path="/view/wo/travelers" element={<Travelers />} />}
         {can("wo.view") && <Route path="/view/wo-file/:fid" element={<FullWoFile />} />}
         {can("forms.view") && <Route path="/view/form/:id" element={<FullBlank />} />}
         {can("forms.view") && <Route path="/view/filled/:id" element={<FullFilled />} />}

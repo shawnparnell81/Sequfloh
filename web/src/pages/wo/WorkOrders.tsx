@@ -6,6 +6,7 @@ import { hours, initials, totalSeconds, type WoCard, type WoType } from "../../l
 import { Hero } from "../../components/Hero";
 import { NewInspectionButton } from "../../lib/floor";
 import { fmtDate } from "../admin/AdminFrame";
+import { bulkSummary, runBulk } from "../../lib/bulk";
 
 const STATUSES = [["open", "Open"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
@@ -18,16 +19,35 @@ export function WorkOrders() {
   const [typeId, setTypeId] = useState("");
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [people, setPeople] = useState<{ id: string; displayName: string }[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState("");
+  const [reload, setReload] = useState(0);
 
   useEffect(() => { api<WoType[]>("/api/wo-types").then(setTypes).catch(() => undefined); }, []);
+  const canEdit = can("wo.edit");
+  useEffect(() => { if (canEdit) api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => undefined); }, [canEdit]);
+  useEffect(() => { setPicked((prev) => new Set([...prev].filter((id) => rows?.some((r) => r.id === id)))); }, [rows]);
   useEffect(() => {
     const t = setTimeout(() => {
       const p = new URLSearchParams({ status, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) });
       api<WoCard[]>(`/api/wo?${p}`).then(setRows).catch((e) => setError(e.message));
     }, 180);
     return () => clearTimeout(t);
-  }, [status, typeId, q]);
+  }, [status, typeId, q, reload]);
   const exportUrl = (format: string) => `/api/wo/export?${new URLSearchParams({ format, status, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) })}`;
+
+  const chosen = rows?.filter((r) => picked.has(r.id)) ?? [];
+  const toggle = (id: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const allOn = !!rows?.length && chosen.length === rows.length;
+  const bulk = async (verb: string, list: WoCard[], act: (o: WoCard) => Promise<unknown>) => {
+    setBulkBusy(true); setBulkMsg("");
+    const r = await runBulk(list, (o) => o.number, act);
+    setBulkMsg(bulkSummary(verb, list.length, r)); setBulkBusy(false); setReload((n) => n + 1);
+  };
+  const askReason = (what: string) => window.prompt(`${what} ${chosen.length === 1 ? "1 order" : `${chosen.length} orders`}. Reason (required):`)?.trim();
+  const closable = chosen.filter((o) => o.kind !== "fai");
 
   return (
     <>
@@ -44,15 +64,34 @@ export function WorkOrders() {
           <a className="btn ghost" href={exportUrl("xlsx")}>Export Excel</a>
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
         </div>
+        {bulkMsg && <div className="note-box no-print">{bulkMsg}</div>}
+        {chosen.length > 0 && (
+          <div className="bulk-bar no-print">
+            <b>{chosen.length} selected</b>
+            {can("wo.edit") && people.length > 0 && (
+              <select aria-label="Assign to" value="" disabled={bulkBusy} onChange={(e) => { const u = people.find((p) => p.id === e.target.value); if (u) bulk(`Assigned ${u.displayName} to`, chosen, (o) => api(`/api/wo/${o.id}/crew`, { method: "POST", body: { userId: u.id } })); }}>
+                <option value="">Assign to…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
+              </select>
+            )}
+            {(can("wo.work") || can("wo.edit")) && <button className="btn ghost" disabled={bulkBusy} onClick={() => { const reason = askReason("Put on hold"); if (reason) bulk("Put on hold", chosen, (o) => api(`/api/wo/${o.id}/hold`, { method: "POST", body: { reason } })); }}>Put on hold</button>}
+            {can("wo.close") && <button className="btn ghost" disabled={bulkBusy || closable.length === 0} title={closable.length < chosen.length ? "FAI orders close one at a time with their result" : undefined}
+              onClick={() => { if (window.confirm(`Close ${closable.length} ${closable.length === 1 ? "order" : "orders"}?${closable.length < chosen.length ? " FAI orders are skipped; close those with their result." : ""}`)) bulk("Closed", closable, (o) => api(`/api/wo/${o.id}/close`, { method: "POST", body: { reason: null } })); }}>Close</button>}
+            {can("wo.cancel") && <button className="btn ghost danger-text" disabled={bulkBusy} onClick={() => { const reason = askReason("Cancel"); if (reason) bulk("Cancelled", chosen, (o) => api(`/api/wo/${o.id}/cancel`, { method: "POST", body: { reason } })); }}>Cancel</button>}
+            <button className="btn ghost" disabled={bulkBusy} onClick={() => window.open(`/view/wo/travelers?ids=${chosen.map((o) => o.id).join(",")}`, "travelers")}>Print travelers</button>
+            <button className="btn ghost" disabled={bulkBusy} onClick={() => setPicked(new Set())}>Clear</button>
+            {bulkBusy && <span className="muted">Working…</span>}
+          </div>
+        )}
         {rows && rows.length === 0 && <div className="empty-board">No work orders match.</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Priority</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
+            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Priority</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
             <tbody>{rows.map((o) => (
-              <tr key={o.id} onClick={() => navigate(`/work-orders/${o.id}`)}>
+              <tr key={o.id} className={picked.has(o.id) ? "picked" : undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
+                <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
                 <td className="strong mono">{o.number}</td>
                 <td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>
-                <td>{o.title}</td>
+                <td className="wo-desc">{o.title}</td>
                 <td className="mono">{o.partNumber ?? "—"}</td>
                 <td>{o.lineName ?? "—"}</td>
                 <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>
