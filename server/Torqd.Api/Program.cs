@@ -10,6 +10,7 @@ using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
 using Torqd.Api.Files;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Torqd.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -45,12 +46,20 @@ var maxUpload = builder.Configuration.GetValue("Files:MaxUploadMb", 2048L) * 102
 builder.Services.Configure<FormOptions>(o => { o.MultipartBodyLengthLimit = maxUpload; o.ValueCountLimit = 20000; });
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload);
 
+// Render (and Cloudflare in front of it) pass requests on over plain HTTP; trust their forwarded scheme and client address.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
+
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
     o.Cookie.Name = "torqd.auth";
     o.Cookie.HttpOnly = true;
     o.Cookie.SameSite = SameSiteMode.Lax;
-    o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    o.Cookie.SecurePolicy = builder.Environment.IsProduction() ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     o.SlidingExpiration = true;
     o.ExpireTimeSpan = TimeSpan.FromHours(12);
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
@@ -61,11 +70,22 @@ builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
-        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        ClientIp(ctx),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("Auth:LoginAttemptsPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
 });
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
+if (!app.Environment.IsDevelopment()) app.UseHsts();
+app.Use(async (ctx, next) =>
+{
+    var h = ctx.Response.Headers;
+    h.XContentTypeOptions = "nosniff";
+    h.XFrameOptions = "SAMEORIGIN";
+    h["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
 
 if (app.Configuration.GetValue("Database:MigrateOnStart", true))
 {
@@ -190,4 +210,25 @@ if (args.Contains("--import-filled"))
 
 app.Run();
 
-public partial class Program;
+// Each visitor gets their own sign-in limit. Cloudflare sets CF-Connecting-IP to the visitor's address, but the header is only
+// believed when the request really came from Cloudflare; anyone calling the Render address directly could set it to anything.
+static string ClientIp(HttpContext ctx)
+{
+    var remote = ctx.Connection.RemoteIpAddress;
+    if (remote is null) return "unknown";
+    if (remote.IsIPv4MappedToIPv6) remote = remote.MapToIPv4();
+    if (CloudflareNetworks.Any(n => n.Contains(remote)) && ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault() is { Length: > 0 } ip) return ip;
+    return remote.ToString();
+}
+
+public partial class Program
+{
+    // https://www.cloudflare.com/ips/
+    static readonly System.Net.IPNetwork[] CloudflareNetworks = new[]
+    {
+        "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+        "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+        "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+        "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+    }.Select(System.Net.IPNetwork.Parse).ToArray();
+}
