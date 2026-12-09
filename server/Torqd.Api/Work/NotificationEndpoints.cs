@@ -66,21 +66,21 @@ public static class NotificationEndpoints
                 }
             }
 
-            if (perms.Contains(Permissions.NcrDecide))
+            if (perms.Contains(Permissions.NcrDecide) && perms.Contains(Permissions.NcrView))
             {
                 var ncrs = await db.NcrRecords.AsNoTracking().Where(x => x.Repairable == null || x.Repairable == "Not sure")
                     .OrderBy(x => x.CreatedAt).Take(PerKind).Select(x => new { x.Id, x.Number, x.PartNumber, x.CreatedAt }).ToListAsync();
                 list.AddRange(ncrs.Select(x => new Notice($"decision:ncr:{x.Id}", "decision", $"{x.Number} needs a repair decision", x.PartNumber, $"/m/ncr/{x.Id}", x.CreatedAt)));
             }
 
-            if (perms.Contains(Permissions.FaiReview))
+            if (perms.Contains(Permissions.FaiReview) && perms.Contains(Permissions.WoView))
             {
                 var fai = await db.WorkOrders.AsNoTracking().Where(x => x.Status == WoStatus.FaiReview)
                     .OrderBy(x => x.FaiResultAt).Take(PerKind).Select(x => new { x.Id, x.Number, x.Title, x.FaiResultAt }).ToListAsync();
                 list.AddRange(fai.Select(x => new Notice($"decision:fai:{x.Id}", "decision", $"{x.Number} failed FAI and needs a decision", x.Title, $"/work-orders/{x.Id}", x.FaiResultAt)));
             }
 
-            if (perms.Contains(Permissions.FormsSignOff))
+            if (perms.Contains(Permissions.FormsSignOff) && perms.Contains(Permissions.FormsView))
             {
                 var forms = await db.FilledForms.AsNoTracking().Where(f => f.Status == FilledStatus.Submitted)
                     .OrderBy(f => f.SubmittedAt).Take(PerKind)
