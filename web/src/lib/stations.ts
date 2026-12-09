@@ -19,6 +19,14 @@ export const stations: Station[] = [
   { path: "/messages", label: "Messages", title: "Messages", blurb: "Direct messages and groups, with emoji and files." },
 ];
 
+// The older Inspection Requests list stays at /inspections so existing links still open.
+// It is not a menu item. Inspection at /m/inspection is the one in the menu.
+const hiddenMenuPaths = new Set(["/inspections"]);
+
+export function menuStations(): Station[] {
+  return stations.filter((s) => !hiddenMenuPaths.has(s.path));
+}
+
 export const adminPages = [
   { path: "/admin/users", label: "Users", perms: ["users.view", "users.manage"] },
   { path: "/admin/roles", label: "Roles", perms: ["roles.manage"] },
