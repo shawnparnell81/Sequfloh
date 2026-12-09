@@ -85,6 +85,19 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         var board = await Json(await c.GetAsync("/api/wo/board"));
         Assert.Contains(board.GetProperty("orders").EnumerateArray(), o => o.GetProperty("dueDate").ValueKind == JsonValueKind.String && o.GetProperty("dueDate").GetString() == "2026-12-08");
         Assert.Contains("12/08/2026", await c.GetStringAsync("/api/wo/export?format=csv"));
+        var later = await Create(c, new { typeId = t, title = "Test due later", signOffRequired = false, dueDate = "2026-12-20" });
+
+        var overdue = (await Json(await c.GetAsync("/api/wo?status=overdue&today=2026-12-09"))).EnumerateArray().Select(o => o.GetProperty("title").GetString()).ToList();
+        Assert.Equal(["Test due"], overdue);
+        Assert.Empty((await Json(await c.GetAsync("/api/wo?status=overdue&today=2026-12-08"))).EnumerateArray());
+        var csv = await c.GetStringAsync("/api/wo/export?format=csv&status=overdue&today=2026-12-09");
+        Assert.Contains("Test due,", csv);
+        Assert.DoesNotContain("Test due later", csv);
+        Assert.DoesNotContain("Test no due date", csv);
+        var byDue = (await Json(await c.GetAsync("/api/wo?status=open&sort=due"))).EnumerateArray().Select(o => o.GetProperty("title").GetString()).ToList();
+        Assert.Equal(["Test due", "Test due later", "Test no due date"], byDue);
+        using (var wb = new ClosedXML.Excel.XLWorkbook(new MemoryStream(await c.GetByteArrayAsync("/api/wo/export?format=xlsx&sort=due"))))
+            Assert.Equal(new DateTime(2026, 12, 8), wb.Worksheet(1).Cell(2, 9).GetDateTime());
 
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test due", signOffRequired = false, dueDate = (string?)null })).StatusCode);
         Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("dueDate").ValueKind);

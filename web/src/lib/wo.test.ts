@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTypesNamed, byDue, clock, isOverdue, todayYmd, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
+import { activeTypesNamed, clock, isOverdue, todayYmd, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
 
 describe("code128", () => {
   it("has a complete, well-formed pattern table", () => {
@@ -80,9 +80,5 @@ describe("due dates", () => {
     expect(isOverdue({ status: "Closed", dueDate: "2026-12-01" }, today)).toBe(false);
     expect(isOverdue({ status: "Done", dueDate: "2026-12-01" }, today)).toBe(false);
     expect(isOverdue({ status: "New", dueDate: null }, today)).toBe(false);
-  });
-  it("sorts the earliest due first and undated last", () => {
-    const rows = [{ dueDate: null }, { dueDate: "2026-12-10" }, { dueDate: "2026-12-01" }];
-    expect(rows.sort(byDue).map((r) => r.dueDate)).toEqual(["2026-12-01", "2026-12-10", null]);
   });
 });

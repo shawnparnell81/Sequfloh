@@ -42,11 +42,10 @@ public static class WorkOrderEndpoints
         var g = app.MapGroup("/api/wo");
 
         // ---------- Lists ----------
-        g.MapGet("", async (string? status, Guid? typeId, Guid? lineId, string? q, bool? mine, string? kind, TorqdDb db, CurrentUser current) =>
+        g.MapGet("", async (string? status, Guid? typeId, Guid? lineId, string? q, bool? mine, string? kind, string? today, string? sort, TorqdDb db, CurrentUser current) =>
         {
             var w = db.WorkOrders.AsNoTracking().AsQueryable();
-            if (status == "open") w = w.Where(x => WoStatus.Open.Contains(x.Status));
-            else if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
+            w = ByStatus(w, status, today);
             if (typeId is { } t) w = w.Where(x => x.TypeId == t);
             if (!string.IsNullOrWhiteSpace(kind))
             {
@@ -61,7 +60,7 @@ public static class WorkOrderEndpoints
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
                 w = w.Where(x => EF.Functions.ILike(x.Number, like, "\\") || EF.Functions.ILike(x.Title, like, "\\") || EF.Functions.ILike(x.PartNumber ?? "", like, "\\") || EF.Functions.ILike(x.Customer ?? "", like, "\\"));
             }
-            var list = await w.OrderByDescending(x => x.CreatedAt).Take(2000).ToListAsync();
+            var list = await Sorted(w, sort, status).Take(2000).ToListAsync();
             return Results.Ok(await Cards(db, list));
         }).RequireAny(Permissions.WoView);
 
@@ -170,18 +169,17 @@ public static class WorkOrderEndpoints
             return Results.Ok(byPart.GetValueOrDefault(partId) ?? []);
         }).RequireAny(Permissions.WoView);
 
-        g.MapGet("/export", async (string? format, string? status, Guid? typeId, string? q, TorqdDb db) =>
+        g.MapGet("/export", async (string? format, string? status, Guid? typeId, string? q, string? today, string? sort, TorqdDb db) =>
         {
             var w = db.WorkOrders.AsNoTracking().AsQueryable();
-            if (status == "open") w = w.Where(x => WoStatus.Open.Contains(x.Status));
-            else if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
+            w = ByStatus(w, status, today);
             if (typeId is { } t) w = w.Where(x => x.TypeId == t);
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
                 w = w.Where(x => EF.Functions.ILike(x.Number, like, "\\") || EF.Functions.ILike(x.Title, like, "\\") || EF.Functions.ILike(x.PartNumber ?? "", like, "\\") || EF.Functions.ILike(x.Customer ?? "", like, "\\"));
             }
-            var list = await w.OrderByDescending(x => x.CreatedAt).Take(20000).ToListAsync();
+            var list = await Sorted(w, sort, status).Take(20000).ToListAsync();
             var types = await db.WorkOrderTypes.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
             var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
             var ids = list.Select(x => x.Id).ToList();
@@ -192,7 +190,7 @@ public static class WorkOrderEndpoints
             string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Due date", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by"];
             var data = list.Select(x => new object?[]
             {
-                x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity, x.DueDate?.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity, x.DueDate,
                 x.SignedOffAt is not null ? (x.SignOffRequired ? $"Signed by {x.SignedOffByName}" : $"Completed by {x.SignedOffByName}") : x.SignOffRequired ? "Needed" : "",
                 string.Join("; ", crew[x.Id].Select(c => c.UserName)), Math.Round((mins.TryGetValue(x.Id, out var m) ? m : 0) / 60, 2),
                 x.CreatedAt, x.CreatedByName, x.ClosedAt, x.ClosedByName,
@@ -204,7 +202,7 @@ public static class WorkOrderEndpoints
                 for (var c = 0; c < head.Length; c++) ws.Cell(1, c + 1).Value = head[c];
                 for (var r = 0; r < data.Count; r++)
                     for (var c = 0; c < head.Length; c++)
-                        ws.Cell(r + 2, c + 1).Value = data[r][c] switch { null => ClosedXML.Excel.Blank.Value, DateTime d => d, double d => d, int i => i, var o => o.ToString() };
+                        ws.Cell(r + 2, c + 1).Value = data[r][c] switch { null => ClosedXML.Excel.Blank.Value, DateTime d => d, DateOnly d => d.ToDateTime(TimeOnly.MinValue), double d => d, int i => i, var o => o.ToString() };
                 ws.Row(1).Style.Font.Bold = true;
                 Services.DateFormats.Apply(ws);
                 ws.Columns().AdjustToContents(1, Math.Min(data.Count + 1, 200));
@@ -212,7 +210,7 @@ public static class WorkOrderEndpoints
                 return Results.File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "work-orders.xlsx");
             }
             var sb = new System.Text.StringBuilder(string.Join(",", head)).Append("\r\n");
-            foreach (var r in data) sb.Append(string.Join(",", r.Select(v => CsvCell(v switch { null => "", DateTime d => Services.DateFormats.DateTime(d), double d => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), var o => o.ToString() ?? "" })))).Append("\r\n");
+            foreach (var r in data) sb.Append(string.Join(",", r.Select(v => CsvCell(v switch { null => "", DateTime d => Services.DateFormats.DateTime(d), DateOnly d => d.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture), double d => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), var o => o.ToString() ?? "" })))).Append("\r\n");
             return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "work-orders.csv");
         }).RequireAny(Permissions.WoView);
 
@@ -855,6 +853,24 @@ public static class WorkOrderEndpoints
         }
         return null;
     }
+
+    /// <summary>"open", "overdue" (open and due before <paramref name="today"/>, the browser's calendar day), or one exact status.</summary>
+    private static IQueryable<WorkOrder> ByStatus(IQueryable<WorkOrder> w, string? status, string? today)
+    {
+        if (status == "open") return w.Where(x => WoStatus.Open.Contains(x.Status));
+        if (status == "overdue")
+        {
+            var day = DateOnly.TryParseExact(today, "yyyy-MM-dd", out var d) ? d : DateOnly.FromDateTime(DateTime.UtcNow);
+            return w.Where(x => WoStatus.Open.Contains(x.Status) && x.DueDate != null && x.DueDate < day);
+        }
+        return string.IsNullOrWhiteSpace(status) ? w : w.Where(x => x.Status == status);
+    }
+
+    /// <summary>Newest first, or earliest due first (undated last) when sorting by due date or showing overdue.</summary>
+    private static IQueryable<WorkOrder> Sorted(IQueryable<WorkOrder> w, string? sort, string? status) =>
+        sort == "due" || status == "overdue"
+            ? w.OrderBy(x => x.DueDate == null).ThenBy(x => x.DueDate).ThenByDescending(x => x.CreatedAt)
+            : w.OrderByDescending(x => x.CreatedAt);
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 

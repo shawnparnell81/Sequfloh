@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { byDue, hours, initials, isOverdue, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
+import { hours, initials, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
 import { DueTag } from "../../components/DueTag";
 import { Hero } from "../../components/Hero";
 import { NewInspectionButton } from "../../lib/floor";
@@ -24,18 +24,13 @@ export function WorkOrders() {
   useEffect(() => { api<WoType[]>("/api/wo-types").then(setTypes).catch(() => undefined); }, []);
   useEffect(() => {
     const t = setTimeout(() => {
-      const p = new URLSearchParams({ status: status === "overdue" ? "open" : status, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) });
+      const p = new URLSearchParams({ status, today: todayYmd(), sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) });
       api<WoCard[]>(`/api/wo?${p}`).then(setRows).catch((e) => setError(e.message));
     }, 180);
     return () => clearTimeout(t);
-  }, [status, typeId, q]);
+  }, [status, typeId, q, sort]);
   const today = todayYmd();
-  const shown = useMemo(() => {
-    if (!rows) return null;
-    const list = status === "overdue" ? rows.filter((o) => isOverdue(o, today)) : rows;
-    return sort === "due" || status === "overdue" ? [...list].sort(byDue) : list;
-  }, [rows, status, sort, today]);
-  const exportUrl = (format: string) => `/api/wo/export?${new URLSearchParams({ format, status: status === "overdue" ? "open" : status, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) })}`;
+  const exportUrl = (format: string) => `/api/wo/export?${new URLSearchParams({ format, status, today, sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) })}`;
 
   return (
     <>
@@ -47,17 +42,17 @@ export function WorkOrders() {
           <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
           <select value={typeId} onChange={(e) => setTypeId(e.target.value)} aria-label="Type"><option value="">Every type</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isActive ? "" : " (off)"}</option>)}</select>
           <select value={sort} onChange={(e) => setSort(e.target.value as "newest" | "due")} aria-label="Sort"><option value="newest">Newest first</option><option value="due">Due date</option></select>
-          <span className="count">{shown?.length ?? 0} orders</span>
+          <span className="count">{rows?.length ?? 0} orders</span>
           <span className="spacer" />
           <a className="btn ghost" href={exportUrl("csv")}>Export CSV</a>
           <a className="btn ghost" href={exportUrl("xlsx")}>Export Excel</a>
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
         </div>
-        {shown && shown.length === 0 && <div className="empty-board">No work orders match.</div>}
-        {shown && shown.length > 0 && (
+        {rows && rows.length === 0 && <div className="empty-board">No work orders match.</div>}
+        {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
             <thead><tr><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Priority</th><th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
-            <tbody>{shown.map((o) => (
+            <tbody>{rows.map((o) => (
               <tr key={o.id} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="strong mono">{o.number}</td>
                 <td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>

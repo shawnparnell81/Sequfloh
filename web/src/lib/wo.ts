@@ -182,12 +182,6 @@ export function isOverdue(item: { status: string; dueDate: string | null }, toda
   return !!item.dueDate && OPEN_STATUSES.includes(item.status) && item.dueDate.slice(0, 10) < today;
 }
 
-/** Undated items last, then the earliest due date first. */
-export function byDue<T extends { dueDate: string | null }>(a: T, b: T): number {
-  if (!a.dueDate || !b.dueDate) return a.dueDate ? -1 : b.dueDate ? 1 : 0;
-  return a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : 0;
-}
-
 export const HAS_TIME = "This order has time logged, so it can't be deleted. Cancel it instead; the time stays counted.";
 
 /** A picker hit with the number it was found by as its part number, as QualGuard IQ's picker does; the Part Master number is kept in masterPartNumber. */
