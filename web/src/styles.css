@@ -58,6 +58,20 @@ a { color: inherit; }
 .me-name small { display: block; font-family: var(--mono); font-weight: 400; color: var(--ink-2); font-size: 11.5px; }
 .me-menu button { width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; font-weight: 600; }
 .me-menu button:hover { background: var(--sky); }
+.bell-wrap { position: relative; }
+.bell { position: relative; width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; }
+.bell:hover { background: rgba(255,255,255,.12); }
+.bell-badge { position: absolute; top: -3px; right: -5px; min-width: 18px; height: 18px; padding: 0 5px; display: grid; place-items: center; background: var(--orange); color: #fff; font: 800 11px/1 var(--mono); border-radius: 9px; }
+.bell-panel { position: absolute; right: 0; top: 42px; width: 360px; max-width: calc(100vw - 24px); max-height: 70vh; overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); z-index: 40; }
+.bell-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); }
+.bell-head .linkish { background: none; border: 0; color: var(--brand); font-weight: 600; cursor: pointer; }
+.bell-empty { padding: 18px 12px; color: var(--ink-3); }
+.bell-item { display: grid; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; color: inherit; }
+.bell-item:hover { background: var(--sky); }
+.bell-item.new .bell-title { font-weight: 700; }
+.bell-item small { color: var(--ink-3); }
+.bell-kind { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); }
+.bell-kind.k-overdue { color: #9f1d17; } .bell-kind.k-decision { color: #8a4b00; } .bell-kind.k-signoff, .bell-kind.k-approval { color: var(--brand); }
 .rail-order { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .rail-order li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px 4px 12px; background: var(--surface); }
 .rail-order .name { font-weight: 600; }
