@@ -210,9 +210,25 @@ if (args.Contains("--import-filled"))
 
 app.Run();
 
-// Each visitor gets their own sign-in limit. Every request reaches Render through Cloudflare, which sets CF-Connecting-IP
-// to the visitor's address and overwrites any value the visitor sends.
-static string ClientIp(HttpContext ctx) =>
-    ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault() is { Length: > 0 } ip ? ip : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+// Each visitor gets their own sign-in limit. Cloudflare sets CF-Connecting-IP to the visitor's address, but the header is only
+// believed when the request really came from Cloudflare; anyone calling the Render address directly could set it to anything.
+static string ClientIp(HttpContext ctx)
+{
+    var remote = ctx.Connection.RemoteIpAddress;
+    if (remote is null) return "unknown";
+    if (remote.IsIPv4MappedToIPv6) remote = remote.MapToIPv4();
+    if (CloudflareNetworks.Any(n => n.Contains(remote)) && ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault() is { Length: > 0 } ip) return ip;
+    return remote.ToString();
+}
 
-public partial class Program;
+public partial class Program
+{
+    // https://www.cloudflare.com/ips/
+    static readonly System.Net.IPNetwork[] CloudflareNetworks = new[]
+    {
+        "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18", "108.162.192.0/18",
+        "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+        "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+        "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32", "2a06:98c0::/29", "2c0f:f248::/32",
+    }.Select(System.Net.IPNetwork.Parse).ToArray();
+}
