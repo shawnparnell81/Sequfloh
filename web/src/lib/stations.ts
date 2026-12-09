@@ -23,8 +23,75 @@ export const stations: Station[] = [
 // It is not a menu item. Inspection at /m/inspection is the one in the menu.
 const hiddenMenuPaths = new Set(["/inspections"]);
 
+/** Top bar items. Shop Floor (labeled Floor) is first. The older Inspections item stays hidden. */
 export function menuStations(): Station[] {
-  return stations.filter((s) => !hiddenMenuPaths.has(s.path));
+  const visible = stations.filter((s) => !hiddenMenuPaths.has(s.path));
+  const floor = visible.filter((s) => s.path === "/");
+  const rest = visible.filter((s) => s.path !== "/");
+  return [...floor, ...rest];
+}
+
+export type RailEntry = { path: string; label: string; needs?: string };
+
+/** Usual top bar, Shop Floor first. Admin stays last when this person can open it. */
+export function defaultRail(includeAdmin: boolean): RailEntry[] {
+  const items: RailEntry[] = menuStations().map((s) => ({ path: s.path, label: s.label, needs: s.needs }));
+  if (includeAdmin) items.push({ path: "/admin", label: "Admin" });
+  return items;
+}
+
+/** Saved paths first, then any item the save does not mention, in the usual order. A hidden menu path is never shown. */
+export function applyRailOrder<T extends { path: string }>(items: T[], saved: string[] | null): T[] {
+  const allowed = items.filter((item) => !hiddenMenuPaths.has(item.path));
+  if (!saved?.length) return allowed;
+  const byPath = new Map(allowed.map((item) => [item.path, item]));
+  const used = new Set<string>();
+  const out: T[] = [];
+  for (const path of saved) {
+    if (hiddenMenuPaths.has(path) || used.has(path)) continue;
+    const item = byPath.get(path);
+    if (!item) continue;
+    used.add(path);
+    out.push(item);
+  }
+  for (const item of allowed) if (!used.has(item.path)) out.push(item);
+  return out;
+}
+
+/** Moves one path up (-1) or down (1). The ends stay put. */
+export function moveRail(paths: string[], path: string, dir: -1 | 1): string[] {
+  const i = paths.indexOf(path);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= paths.length) return paths;
+  const next = paths.slice();
+  const [item] = next.splice(i, 1);
+  next.splice(j, 0, item);
+  return next;
+}
+
+export function samePaths(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((p, i) => p === b[i]);
+}
+
+/** One key per person, same idea as the open tabs kept in this browser. */
+export function menuOrderStorageKey(userId: string): string {
+  return `torqd.menuOrder.${userId}`;
+}
+
+export function parseMenuOrder(raw: string | null): string[] | null {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw) as { paths?: unknown };
+    if (!Array.isArray(v.paths)) return null;
+    const paths = v.paths.filter((p): p is string => typeof p === "string" && p.startsWith("/") && !hiddenMenuPaths.has(p));
+    return paths.length ? paths : null;
+  } catch {
+    return null;
+  }
+}
+
+export function serializeMenuOrder(paths: string[]): string {
+  return JSON.stringify({ paths: paths.filter((p) => !hiddenMenuPaths.has(p)) });
 }
 
 export const adminPages = [

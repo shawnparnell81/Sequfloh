@@ -4,13 +4,34 @@ import { api } from "../lib/api";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
-import { adminPages, menuStations } from "../lib/stations";
+import { adminPages, applyRailOrder, defaultRail, menuOrderStorageKey, moveRail, parseMenuOrder, samePaths, serializeMenuOrder, type RailEntry } from "../lib/stations";
 import { SearchBar } from "./SearchBar";
 import { AskButton } from "./AskButton";
 import { UpdateBanner } from "./UpdateBanner";
 import { BackButton } from "./BackButton";
+import { ArrangeTopBar } from "./ArrangeTopBar";
 import { useAppSettings } from "../lib/appSettings";
 import { logoUrl, useCompany } from "../lib/company";
+
+const phonePins = ["/", "/work-orders", "/files", "/messages"];
+
+function readStoredOrder(userId: string): string[] | null {
+  try {
+    return parseMenuOrder(localStorage.getItem(menuOrderStorageKey(userId)));
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredOrder(userId: string, paths: string[] | null) {
+  try {
+    const key = menuOrderStorageKey(userId);
+    if (!paths) localStorage.removeItem(key);
+    else localStorage.setItem(key, serializeMenuOrder(paths));
+  } catch {
+    // The bar still updates for this visit when the browser will not store it.
+  }
+}
 
 function isOn(path: string, current: string) {
   return path === "/" ? current === "/" : current.startsWith(path);
@@ -38,7 +59,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
   const [more, setMore] = useState(false);
+  const [arrange, setArrange] = useState(false);
   const me = state.status === "signedIn" ? state.me : null;
+  const userId = me?.id ?? "";
+  const [orderFor, setOrderFor] = useState(userId);
+  const [saved, setSaved] = useState<string[] | null>(() => (userId ? readStoredOrder(userId) : null));
+  if (orderFor !== userId) {
+    setOrderFor(userId);
+    setSaved(userId ? readStoredOrder(userId) : null);
+  }
   const showAdmin = adminPages.some((a) => a.perms.some(can));
   const unread = useUnread(can("messages.use"));
   const badge = (path: string) => path === "/messages" && unread > 0 ? <span className="rail-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span> : null;
@@ -46,15 +75,28 @@ export function Shell({ children }: { children: ReactNode }) {
   useAppSettings();
   const logo = logoUrl(company);
   const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
-  const nav = menuStations();
+  const usual = defaultRail(showAdmin).filter((s) => !s.needs || can(s.needs));
+  const nav = applyRailOrder(usual, saved);
+
+  const storeOrder = (paths: string[]) => {
+    if (!userId) return;
+    if (samePaths(paths, usual.map((s) => s.path))) {
+      writeStoredOrder(userId, null);
+      setSaved(null);
+    } else {
+      writeStoredOrder(userId, paths);
+      setSaved(paths);
+    }
+  };
+  const moveItem = (path: string, dir: -1 | 1) => storeOrder(moveRail(nav.map((s) => s.path), path, dir));
+  const link = (s: RailEntry) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>;
 
   return (
     <div className="app">
       <div className="rail no-print">
         <Link to="/" className="logo" aria-label="TORQ'D home">{logo ? <img className="company-logo" src={logo} alt={company.name ?? "Company logo"} /> : <><span className="stamp">T</span><span className="word">TORQ'D</span></>}</Link>
         <nav className="stations" aria-label="Stations">
-          {nav.filter((s) => !s.needs || can(s.needs)).map((s) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>)}
-          {showAdmin && <Link to="/admin" className={location.pathname.startsWith("/admin") ? "on" : ""}>Admin</Link>}
+          {nav.map(link)}
         </nav>
         <SearchBar />
         <div className="me-wrap">
@@ -62,7 +104,8 @@ export function Shell({ children }: { children: ReactNode }) {
           {menu && (
             <div className="me-menu" onMouseLeave={() => setMenu(false)}>
               <div className="me-name">{me?.displayName}<small>{me?.email}</small></div>
-              <button onClick={async () => { await signOut(); navigate("/"); }}>Sign out</button>
+              <button type="button" onClick={() => { setMenu(false); setArrange(true); }}>Arrange the top bar</button>
+              <button type="button" onClick={async () => { await signOut(); navigate("/"); }}>Sign out</button>
             </div>
           )}
         </div>
@@ -80,17 +123,23 @@ export function Shell({ children }: { children: ReactNode }) {
       <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
 
       <nav className="dock no-print" aria-label="Stations">
-        {nav.filter((s) => ["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => (
-          <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>
-        ))}
+        {nav.filter((s) => phonePins.includes(s.path)).map(link)}
         <button onClick={() => setMore((m) => !m)} className={more ? "on" : ""}>More</button>
         {more && (
           <div className="dock-more" onClick={() => setMore(false)}>
-            {nav.filter((s) => !["/", "/work-orders", "/files", "/messages"].includes(s.path) && (!s.needs || can(s.needs))).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
-            {showAdmin && <Link to="/admin">Admin</Link>}
+            {nav.filter((s) => !phonePins.includes(s.path)).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
           </div>
         )}
       </nav>
+      {arrange && (
+        <ArrangeTopBar
+          items={nav}
+          onMove={moveItem}
+          onReset={() => storeOrder(usual.map((s) => s.path))}
+          canReset={!samePaths(nav.map((s) => s.path), usual.map((s) => s.path))}
+          onClose={() => setArrange(false)}
+        />
+      )}
       <AskButton />
     </div>
   );
