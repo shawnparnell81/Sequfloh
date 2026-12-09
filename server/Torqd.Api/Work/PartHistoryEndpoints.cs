@@ -31,7 +31,7 @@ public static class PartHistoryEndpoints
                 var q = db.InspectionRequests.AsNoTracking().Where(x => x.PartId == id);
                 inspectionTotal = await q.CountAsync();
                 inspections = await q.OrderByDescending(x => x.CreatedAt).Take(Recent)
-                    .Select(x => new { x.Id, x.Number, x.Status, x.InspectionType, x.InspectionResult, x.DefectsFound, x.Reason, x.CreatedAt }).ToListAsync();
+                    .Select(x => new { x.Id, x.Number, x.Status, x.InspectionType, x.InspectionResult, defectsFound = InspectionEndpoints.IsAql(x.InspectionType) ? x.DefectsFound : null, x.Reason, x.CreatedAt }).ToListAsync();
             }
             if (perms.Contains(Permissions.WoView))
             {
