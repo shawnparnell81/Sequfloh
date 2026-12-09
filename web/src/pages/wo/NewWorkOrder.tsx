@@ -9,8 +9,15 @@ import { FormSelect, PartPicker, WiSelect, WoDrawingPicks } from "./Pickers";
 import { PartsListEditor, cleanLines } from "./PartsList";
 import { usePriorities } from "../../lib/floor";
 
+type TemplateRow = { id: string; name: string; typeId: string; typeName: string; title: string; partNumber: string | null; createdById: string | null };
+type TemplateDetail = {
+  id: string; typeId: string; title: string; part: PartPick | null; customer: string | null; quantity: number | null; notes: string | null; priority: string;
+  signOffRequired: boolean; include8D: boolean; workInstructionId: string | null; validationFormId: string | null; parts: WoPartLine[];
+};
+
 export function NewWorkOrder() {
-  const { can } = useAuth();
+  const { can, state } = useAuth();
+  const myId = state.status === "signedIn" ? state.me.id : null;
   const navigate = useNavigate();
   useTabTitle("New work order");
   const [types, setTypes] = useState<WoType[] | null>(null);
@@ -45,6 +52,47 @@ export function NewWorkOrder() {
   }).catch((e) => setError(e.message)); }, [kind]);
   const type = types?.find((t) => t.id === typeId);
 
+  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const [templateId, setTemplateId] = useState("");
+  const [savedNote, setSavedNote] = useState("");
+  const loadTemplates = () => api<TemplateRow[]>("/api/wo-templates").then(setTemplates).catch(() => setTemplates([]));
+  useEffect(() => { loadTemplates(); }, []);
+  const usable = templates.filter((t) => types?.some((ty) => ty.id === t.typeId));
+  const picked = usable.find((t) => t.id === templateId);
+
+  const applyTemplate = async (id: string) => {
+    setTemplateId(id); setSavedNote("");
+    if (!id) return;
+    try {
+      const t = await api<TemplateDetail>(`/api/wo-templates/${id}`);
+      setTypeId(t.typeId); setTitle(t.title); setPart(t.part); setCustomer(t.customer ?? ""); setQuantity(t.quantity?.toString() ?? "");
+      setNotes(t.notes ?? ""); setPriority(t.priority || "Normal"); setSignOff(t.signOffRequired); setInclude8D(t.include8D);
+      setWi(t.workInstructionId ?? ""); setForm(t.validationFormId ?? ""); setLines(t.parts ?? []);
+    } catch (e) { setError((e as Error).message); }
+  };
+
+  const saveTemplate = async () => {
+    const name = window.prompt("Name this template", title.trim())?.trim();
+    if (!name) return;
+    setError(""); setSavedNote("");
+    try {
+      const r = await api<{ id: string; name: string }>("/api/wo-templates", {
+        method: "POST", body: {
+          name, typeId, title, partId: part?.id ?? null, partNumber: part?.partNumber ?? null, customer: customer.trim() || null, quantity: quantity ? Number(quantity) : null,
+          notes: notes.trim() || null, priority, signOffRequired: signOff, include8D: type?.kind !== "fai" && include8D,
+          workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
+          parts: type?.kind === "repair" ? cleanLines(lines) : null,
+        },
+      });
+      await loadTemplates(); setTemplateId(r.id); setSavedNote(`Saved template "${r.name}".`);
+    } catch (e) { setError((e as Error).message); }
+  };
+
+  const deleteTemplate = async () => {
+    if (!picked || !window.confirm(`Delete the template "${picked.name}"? Orders made from it are not changed.`)) return;
+    try { await api(`/api/wo-templates/${picked.id}`, { method: "DELETE" }); setTemplateId(""); await loadTemplates(); } catch (e) { setError((e as Error).message); }
+  };
+
   const create = async (startNow: boolean) => {
     setBusy(true); setError("");
     try {
@@ -66,6 +114,18 @@ export function NewWorkOrder() {
       <Hero compact title="New Order" kicker="Lands on the Shop Floor the moment you create it" />
       <section className="content narrow-form">
         {error && <div className="error">{error}</div>}
+        {savedNote && <div className="note-box">{savedNote}</div>}
+        {usable.length > 0 && (
+          <div className="template-row">
+            <label>Start from a template <small>fills the form; change anything before creating</small>
+              <select value={templateId} onChange={(e) => applyTemplate(e.target.value)}>
+                <option value="">Blank order</option>
+                {usable.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.typeName}</option>)}
+              </select>
+            </label>
+            {picked && (picked.createdById === myId || can("wo.types")) && <button type="button" className="btn ghost" onClick={deleteTemplate}>Delete template</button>}
+          </div>
+        )}
         <div className="section-label">1 · Type</div>
         {types && types.length === 0 && <div className="note-box">{kind ? `No ${kind === "fai" ? "FAI" : kind} work order type is turned on. ` : "No work order types are turned on. "}{can("wo.types") ? "Add them in Admin → Work order types." : "Ask an Admin to add them."}</div>}
         <div className="type-tiles">
@@ -138,6 +198,7 @@ export function NewWorkOrder() {
             <div className="form-actions">
               <button className="btn primary" disabled={busy || !title.trim()} onClick={() => create(false)}>{busy ? "Creating…" : "Create work order"}</button>
               {<button className="btn dark" disabled={busy || !title.trim()} onClick={() => create(true)}>Create and claim it</button>}
+              <button className="btn ghost" disabled={busy} onClick={saveTemplate} title="Save these settings to start the next order from">Save as template</button>
               <button className="btn ghost" onClick={() => navigate(-1)}>Cancel</button>
             </div>
           </>

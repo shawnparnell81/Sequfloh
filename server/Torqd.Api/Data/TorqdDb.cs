@@ -24,6 +24,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
     public DbSet<WorkOrderIssuedNumber> WorkOrderIssuedNumbers => Set<WorkOrderIssuedNumber>();
     public DbSet<WorkOrderCrew> WorkOrderCrew => Set<WorkOrderCrew>();
+    public DbSet<WorkOrderTemplate> WorkOrderTemplates => Set<WorkOrderTemplate>();
     public DbSet<WorkOrderPart> WorkOrderParts => Set<WorkOrderPart>();
     public DbSet<WorkOrderTestFile> WorkOrderTestFiles => Set<WorkOrderTestFile>();
     public DbSet<WorkOrderDrawingLink> WorkOrderDrawingLinks => Set<WorkOrderDrawingLink>();
@@ -307,6 +308,21 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.UserName).HasMaxLength(200);
             e.Property(x => x.How).HasMaxLength(20);
             e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<WorkOrderTemplate>(e =>
+        {
+            e.ToTable("work_order_templates");
+            e.Property(x => x.Name).HasMaxLength(120);
+            e.Property(x => x.NameKey).HasMaxLength(120);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.PartNumber).HasMaxLength(100);
+            e.Property(x => x.Customer).HasMaxLength(200);
+            e.Property(x => x.Priority).HasMaxLength(40);
+            e.Property(x => x.CreatedByName).HasMaxLength(200);
+            e.HasIndex(x => x.NameKey).IsUnique();
+            e.HasOne<WorkOrderType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<WorkInstruction>().WithMany().HasForeignKey(x => x.WorkInstructionId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<WorkOrderPart>(e =>
         {
