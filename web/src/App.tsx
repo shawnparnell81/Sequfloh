@@ -115,8 +115,8 @@ export function App() {
           {can("inspections.view") && <Route path="/m/inspection" element={<InspectionHome />} />}
           {can("wo.view") && <Route path="/m/repair" element={<RepairHome />} />}
           {can("wo.view") && <Route path="/m/repair/:partId" element={<RepairProfilePage />} />}
-          {can("ncr.view") && <Route path="/m/ncr" element={<NcrHome />} />}
-          {can("ncr.view") && <Route path="/m/ncr/:id" element={<NcrRecord />} />}
+          <Route path="/m/ncr" element={can("ncr.view") ? <NcrHome /> : <NoAccess name="NCR" />} />
+          <Route path="/m/ncr/:id" element={can("ncr.view") ? <NcrRecord /> : <NoAccess name="NCR" />} />
           {can("wo.view") && <Route path="/m/fai" element={<FaiHome />} />}
           <Route path="/m/development" element={<DevelopmentHome />} />
           <Route path="/m/development/:id" element={<DevelopmentRecord />} />
@@ -187,4 +187,8 @@ export function App() {
       </Shell>
     </TabsProvider>
   );
+}
+
+function NoAccess({ name }: { name: string }) {
+  return <section className="content"><div className="empty-board">You don't have access to {name}. An Admin can grant it.</div></section>;
 }

@@ -1,8 +1,34 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Torqd.Api.Endpoints;
 
 public record SetupRequest(string DisplayName, string Email, string Password, string RoleName);
 public record LoginRequest(string Email, string Password);
-public record UserSaveRequest(string DisplayName, string Email, bool IsActive, List<Guid>? RoleIds, string? Password, bool? MustChangePassword = null, Guid? SiteId = null);
+
+/// <summary>A site id that was present on the request, including an explicit null (no site). Missing means leave the current site alone.</summary>
+public readonly struct OptionalSite
+{
+    public bool IsSet { get; init; }
+    public Guid? Value { get; init; }
+}
+
+public sealed class OptionalSiteConverter : JsonConverter<OptionalSite>
+{
+    public override OptionalSite Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Null) return new OptionalSite { IsSet = true, Value = null };
+        return new OptionalSite { IsSet = true, Value = reader.GetGuid() };
+    }
+
+    public override void Write(Utf8JsonWriter writer, OptionalSite value, JsonSerializerOptions options)
+    {
+        if (value.Value is Guid id) writer.WriteStringValue(id);
+        else writer.WriteNullValue();
+    }
+}
+
+public record UserSaveRequest(string DisplayName, string Email, bool IsActive, List<Guid>? RoleIds, string? Password, bool? MustChangePassword = null, [property: JsonConverter(typeof(OptionalSiteConverter))] OptionalSite SiteId = default);
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public record RoleSaveRequest(string Name, string? Description, List<string>? Permissions, List<Guid>? TimeManagedRoleIds = null);
 public record RoleCopyRequest(string Name, string? Description);

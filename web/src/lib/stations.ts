@@ -1,10 +1,10 @@
-export type Station = { path: string; label: string; title: string; phase?: number; blurb: string };
+export type Station = { path: string; label: string; title: string; phase?: number; blurb: string; needs?: string };
 
 // The station rail. Stations that are not built yet say which phase builds them and show no data.
 export const stations: Station[] = [
   { path: "/m/inspection", label: "Inspection", title: "Inspection", blurb: "Inspection requests, AQL sampling and inspection reports." },
   { path: "/m/repair", label: "Repair", title: "Repair", blurb: "Open repair work and an optional repair profile per part." },
-  { path: "/m/ncr", label: "NCR", title: "NCR", blurb: "Non-conformance records and what is waiting for a decision." },
+  { path: "/m/ncr", label: "NCR", title: "NCR", blurb: "Non-conformance records and what is waiting for a decision.", needs: "ncr.view" },
   { path: "/m/fai", label: "FAI", title: "FAI", blurb: "FAI work orders. Failed results still go to engineering review." },
   { path: "/m/development", label: "Development", title: "Development", blurb: "One packet per new part number, until it is released." },
   { path: "/", label: "Floor", title: "Shop Floor", blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },

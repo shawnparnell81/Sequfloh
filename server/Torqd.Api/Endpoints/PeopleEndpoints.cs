@@ -40,8 +40,8 @@ public static class PeopleEndpoints
             var roleIds = await ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
 
-            if (await Work.SiteEndpoints.CheckAsync(db, req.SiteId) is { } siteErr) return Validate.Problem(siteErr);
-            var user = new User { DisplayName = req.DisplayName.Trim(), Email = email, IsActive = req.IsActive, MustChangePassword = PasswordChange.FlagFor(email, req.MustChangePassword ?? true), SiteId = req.SiteId };
+            if (req.SiteId.IsSet && await Work.SiteEndpoints.CheckAsync(db, req.SiteId.Value) is { } siteErr) return Validate.Problem(siteErr);
+            var user = new User { DisplayName = req.DisplayName.Trim(), Email = email, IsActive = req.IsActive, MustChangePassword = PasswordChange.FlagFor(email, req.MustChangePassword ?? true), SiteId = req.SiteId.IsSet ? req.SiteId.Value : null };
             user.PasswordHash = hasher.HashPassword(user, req.Password!);
             user.Roles = roleIds.Select(r => new UserRole { UserId = user.Id, RoleId = r }).ToList();
             db.Users.Add(user);
@@ -62,11 +62,11 @@ public static class PeopleEndpoints
             var roleIds = await ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
 
-            if (await Work.SiteEndpoints.CheckAsync(db, req.SiteId) is { } siteErr) return Validate.Problem(siteErr);
+            if (req.SiteId.IsSet && await Work.SiteEndpoints.CheckAsync(db, req.SiteId.Value) is { } siteErr) return Validate.Problem(siteErr);
             user.DisplayName = req.DisplayName.Trim();
             user.Email = email;
             user.IsActive = req.IsActive;
-            user.SiteId = req.SiteId;
+            if (req.SiteId.IsSet) user.SiteId = req.SiteId.Value;
             user.UpdatedAt = DateTime.UtcNow;
             if (!string.IsNullOrEmpty(req.Password)) user.PasswordHash = hasher.HashPassword(user, req.Password);
             if (req.MustChangePassword is bool flagged) user.MustChangePassword = PasswordChange.FlagFor(email, flagged);

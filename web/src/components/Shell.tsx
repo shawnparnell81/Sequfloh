@@ -52,7 +52,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="rail no-print">
         <Link to="/" className="logo" aria-label="TORQ'D home">{logo ? <img className="company-logo" src={logo} alt={company.name ?? "Company logo"} /> : <><span className="stamp">T</span><span className="word">TORQ'D</span></>}</Link>
         <nav className="stations" aria-label="Stations">
-          {stations.map((s) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>)}
+          {stations.filter((s) => !s.needs || can(s.needs)).map((s) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>)}
           {showAdmin && <Link to="/admin" className={location.pathname.startsWith("/admin") ? "on" : ""}>Admin</Link>}
         </nav>
         <SearchBar />
@@ -85,7 +85,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <button onClick={() => setMore((m) => !m)} className={more ? "on" : ""}>More</button>
         {more && (
           <div className="dock-more" onClick={() => setMore(false)}>
-            {stations.filter((s) => !["/", "/work-orders", "/files", "/messages"].includes(s.path)).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
+            {stations.filter((s) => !["/", "/work-orders", "/files", "/messages"].includes(s.path) && (!s.needs || can(s.needs))).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
             {showAdmin && <Link to="/admin">Admin</Link>}
           </div>
         )}

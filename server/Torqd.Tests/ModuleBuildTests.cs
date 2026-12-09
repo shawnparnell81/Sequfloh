@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Torqd.Api.Data;
 using Torqd.Api.Endpoints;
@@ -45,6 +48,12 @@ public class ModuleBuildTests(TestApp app) : IAsyncLifetime
         var other = app.Client();
         Assert.Equal(HttpStatusCode.OK, (await other.PostAsJsonAsync("/api/auth/login", new { email = "site.user@example.test", password = "test-password-2" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await other.GetAsync("/api/wo")).StatusCode);
+
+        var userId = user.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/users/{userId}", new { displayName = "Test Site User", email = "site.user@example.test", isActive = true, roleIds = new[] { role } })).StatusCode);
+        Assert.Equal(id, (await Json(await admin.GetAsync($"/api/users/{userId}"))).GetProperty("siteId").GetGuid());
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"/api/users/{userId}", new { displayName = "Test Site User", email = "site.user@example.test", isActive = true, roleIds = new[] { role }, siteId = (Guid?)null })).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Json(await admin.GetAsync($"/api/users/{userId}"))).GetProperty("siteId").ValueKind);
 
         var type = (await Json(await admin.PostAsJsonAsync("/api/wo-types", new { name = "Test Standard", prefix = "TS", kind = "standard", color = "orange", isActive = true, nextNumber = 1 }))).GetProperty("id").GetGuid();
         var wo = await Json(await admin.GetAsync($"/api/wo/{(await Json(await admin.PostAsJsonAsync("/api/wo", new { typeId = type, title = "Test order", signOffRequired = false }))).GetProperty("id").GetGuid()}"));
@@ -183,5 +192,24 @@ public class ModuleBuildTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Pending review", d.GetProperty("faiDisposition").GetString());
         var perms = await Json(await admin.GetAsync("/api/permissions"));
         Assert.Contains(perms.EnumerateArray(), p => p.GetProperty("key").GetString() == "ncr.decide");
+    }
+
+    [Fact]
+    public async Task The_Administrator_role_gains_NCR_and_no_other_role_does()
+    {
+        var c = await app.SetupAdminAsync();
+        var admin = (await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Administrator", permissions = new[] { "wo.view" } }))).GetProperty("id").GetGuid();
+        var other = (await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test Techs", permissions = new[] { "wo.view", "roles.manage" } }))).GetProperty("id").GetGuid();
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<TorqdDb>();
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261209000450_ModuleBuild");
+        await migrator.MigrateAsync();
+        var ncr = new[] { "ncr.view", "ncr.create", "ncr.edit", "ncr.decide", "ncr.delete" };
+        foreach (var p in ncr)
+        {
+            Assert.True(await db.RolePermissions.AnyAsync(x => x.RoleId == admin && x.Permission == p));
+            Assert.False(await db.RolePermissions.AnyAsync(x => x.RoleId == other && x.Permission == p));
+        }
     }
 }
