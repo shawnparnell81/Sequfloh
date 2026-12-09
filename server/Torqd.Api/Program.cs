@@ -10,6 +10,7 @@ using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
 using Torqd.Api.Files;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.HttpOverrides;
 using Torqd.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -45,12 +46,20 @@ var maxUpload = builder.Configuration.GetValue("Files:MaxUploadMb", 2048L) * 102
 builder.Services.Configure<FormOptions>(o => { o.MultipartBodyLengthLimit = maxUpload; o.ValueCountLimit = 20000; });
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload);
 
+// Render (and Cloudflare in front of it) pass requests on over plain HTTP; trust their forwarded scheme and client address.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
+
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
     o.Cookie.Name = "torqd.auth";
     o.Cookie.HttpOnly = true;
     o.Cookie.SameSite = SameSiteMode.Lax;
-    o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    o.Cookie.SecurePolicy = builder.Environment.IsProduction() ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
     o.SlidingExpiration = true;
     o.ExpireTimeSpan = TimeSpan.FromHours(12);
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
@@ -61,11 +70,22 @@ builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = 429;
     o.AddPolicy("login", ctx => RateLimitPartition.GetFixedWindowLimiter(
-        ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        ClientIp(ctx),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = builder.Configuration.GetValue("Auth:LoginAttemptsPerMinute", 10), Window = TimeSpan.FromMinutes(1) }));
 });
 
 var app = builder.Build();
+
+app.UseForwardedHeaders();
+if (!app.Environment.IsDevelopment()) app.UseHsts();
+app.Use(async (ctx, next) =>
+{
+    var h = ctx.Response.Headers;
+    h.XContentTypeOptions = "nosniff";
+    h.XFrameOptions = "SAMEORIGIN";
+    h["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
 
 if (app.Configuration.GetValue("Database:MigrateOnStart", true))
 {
@@ -189,5 +209,10 @@ if (args.Contains("--import-filled"))
 }
 
 app.Run();
+
+// Each visitor gets their own sign-in limit. Every request reaches Render through Cloudflare, which sets CF-Connecting-IP
+// to the visitor's address and overwrites any value the visitor sends.
+static string ClientIp(HttpContext ctx) =>
+    ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault() is { Length: > 0 } ip ? ip : ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
 public partial class Program;

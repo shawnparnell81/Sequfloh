@@ -63,6 +63,15 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Every_reply_carries_the_browser_security_headers()
+    {
+        var r = await app.Client().GetAsync("/api/setup");
+        Assert.Equal("nosniff", r.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Equal("SAMEORIGIN", r.Headers.GetValues("X-Frame-Options").Single());
+        Assert.Equal("strict-origin-when-cross-origin", r.Headers.GetValues("Referrer-Policy").Single());
+    }
+
+    [Fact]
     public async Task Writes_without_the_request_header_are_refused()
     {
         var c = app.CreateClient();
