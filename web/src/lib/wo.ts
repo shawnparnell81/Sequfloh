@@ -82,6 +82,22 @@ export type Correction = {
 export const TYPE_COLORS = ["orange", "yellow", "green", "blue", "red", "violet", "ink"] as const;
 export const KIND_LABEL: Record<string, string> = { standard: "Standard", repair: "Repair (parts list and work instruction)", fai: "FAI (drawing and validation form)" };
 
+/**
+ * Active types offered on New Order. A module opens the form with its kind (`fai`, `repair`) and only that kind is offered.
+ * With no kind (Work Orders, Shop Floor, Projects) every active type is offered.
+ */
+export function typesForNewOrder<T extends { isActive: boolean; kind: string }>(types: readonly T[], kind: string | null | undefined): T[] {
+  const k = (kind ?? "").trim().toLowerCase();
+  return types.filter((t) => t.isActive && (k === "" || t.kind === k));
+}
+
+/** Types whose name is this module's work order type. Standard kinds share one kind, so the module name is the type name. */
+export function typeIdsNamed<T extends { id: string; name: string }>(types: readonly T[], name: string): string[] {
+  const n = name.trim().toLowerCase();
+  if (!n) return [];
+  return types.filter((t) => t.name.trim().toLowerCase() === n).map((t) => t.id);
+}
+
 /** Seconds as h:mm:ss for a running clock. */
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));

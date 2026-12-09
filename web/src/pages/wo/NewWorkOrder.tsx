@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import type { DrawingPick, PartPick, WoPartLine, WoType } from "../../lib/wo";
+import { typesForNewOrder, type DrawingPick, type PartPick, type WoPartLine, type WoType } from "../../lib/wo";
 import { Hero } from "../../components/Hero";
 import { FormSelect, PartPicker, WiSelect, WoDrawingPicks } from "./Pickers";
 import { PartsListEditor, cleanLines } from "./PartsList";
@@ -37,12 +37,12 @@ export function NewWorkOrder() {
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [projectId, setProjectId] = useState(params.get("projectId") ?? "");
   useEffect(() => { api<{ id: string; name: string }[]>("/api/projects/pick?open=true").then(setProjects).catch(() => setProjects([])); }, []);
+  const kind = params.get("kind");
   useEffect(() => { api<WoType[]>("/api/wo-types").then((t) => {
-    const on = t.filter((x) => x.isActive);
+    const on = typesForNewOrder(t, kind);
     setTypes(on);
-    const kind = params.get("kind");
-    if (kind) { const match = on.find((x) => x.kind === kind); if (match) setTypeId(match.id); }
-  }).catch((e) => setError(e.message)); }, [params]);
+    if (kind) { const match = on[0]; if (match) setTypeId(match.id); }
+  }).catch((e) => setError(e.message)); }, [kind]);
   const type = types?.find((t) => t.id === typeId);
 
   const create = async (startNow: boolean) => {
@@ -67,7 +67,7 @@ export function NewWorkOrder() {
       <section className="content narrow-form">
         {error && <div className="error">{error}</div>}
         <div className="section-label">1 · Type</div>
-        {types && types.length === 0 && <div className="note-box">No work order types are turned on. {can("wo.types") ? "Add them in Admin → Work order types." : "Ask an Admin to add them."}</div>}
+        {types && types.length === 0 && <div className="note-box">{kind ? `No ${kind === "fai" ? "FAI" : kind} work order type is turned on. ` : "No work order types are turned on. "}{can("wo.types") ? "Add them in Admin → Work order types." : "Ask an Admin to add them."}</div>}
         <div className="type-tiles">
           {types?.map((t) => (
             <button key={t.id} type="button" className={`type-tile c-${t.color}${typeId === t.id ? " on" : ""}`} onClick={() => setTypeId(t.id)}>

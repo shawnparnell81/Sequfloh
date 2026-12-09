@@ -5,7 +5,7 @@ import { useAuth } from "../../lib/auth";
 import { useDropdown } from "../../lib/dropdowns";
 import { useTabTitle } from "../../lib/tabsContext";
 import { PartPicker } from "../wo/Pickers";
-import type { PartPick, WoType } from "../../lib/wo";
+import { typeIdsNamed, type PartPick, type WoType } from "../../lib/wo";
 import { Modal } from "../../components/Modal";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { fmtDate } from "../admin/AdminFrame";
@@ -265,7 +265,13 @@ export function DevelopmentRecord() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     api<{ id: string; reference: string | null; templateTitle: string; templateKind: string }[]>("/api/forms/filled?kind=development").then((r) => setForms(r.slice(0, 200))).catch(() => undefined);
-    api<{ id: string; number: string; title: string }[]>("/api/wo?kind=standard").then((r) => setOrders(r.slice(0, 200))).catch(() => undefined);
+    api<WoType[]>("/api/wo-types").then((types) => {
+      const ids = typeIdsNamed(types, "Development");
+      if (ids.length === 0) { setOrders([]); return; }
+      Promise.all(ids.map((id) => api<{ id: string; number: string; title: string }[]>(`/api/wo?typeId=${id}`)))
+        .then((lists) => setOrders(lists.flat().slice(0, 200)))
+        .catch(() => undefined);
+    }).catch(() => undefined);
   }, []);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
   if (!p) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening packet…</div>}</section>;
