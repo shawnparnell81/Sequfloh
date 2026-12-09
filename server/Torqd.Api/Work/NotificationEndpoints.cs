@@ -71,7 +71,7 @@ public static class NotificationEndpoints
             {
                 var fai = await db.WorkOrders.AsNoTracking().Where(x => x.Status == WoStatus.FaiReview)
                     .OrderBy(x => x.FaiResultAt).Take(PerKind).Select(x => new { x.Id, x.Number, x.Title, x.FaiResultAt }).ToListAsync();
-                list.AddRange(fai.Select(x => new Notice($"decision:fai:{x.Id}", "decision", $"{x.Number} failed FAI and needs a decision", x.Title, $"/work-orders/{x.Id}", x.FaiResultAt)));
+                list.AddRange(fai.Select(x => new Notice($"decision:fai:{x.Id}:{x.FaiResultAt:yyyyMMddHHmmss}", "decision", $"{x.Number} failed FAI and needs a decision", x.Title, $"/work-orders/{x.Id}", x.FaiResultAt)));
             }
 
             if (perms.Contains(Permissions.FormsSignOff) && perms.Contains(Permissions.FormsView))
