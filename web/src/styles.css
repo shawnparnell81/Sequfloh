@@ -643,6 +643,14 @@ button.doc-tile:hover { box-shadow: var(--shadow-md); }
 .type-tile.on { background: var(--tc); color: var(--tc-ink); box-shadow: var(--shadow-md); transform: translate(-3px, -3px); }
 .type-tile.on small, .type-tile.on em { color: inherit; opacity: .85; }
 .span2 { grid-column: 1 / -1; }
+.part-history { display: grid; gap: 10px; margin: 0 20px 18px; }
+.part-history.empty { margin: 0 20px 18px; }
+.part-history.compact { margin: 0; padding: 10px 12px; border: 1px solid #f0d9a8; background: #fff8e8; border-radius: var(--radius); }
+.part-history .ph-head { font-weight: 700; color: #8a4b00; }
+.part-history ul { margin: 4px 0 0; padding-left: 18px; }
+.part-history li { margin: 2px 0; }
+.part-history small { color: var(--ink-3); }
+.ph-res { font-weight: 600; } .ph-res.bad { color: #9f1d17; } .ph-res.good { color: var(--green); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .flabel { font-weight: 700; font-size: 12.5px; } .flabel small { font-weight: 500; color: var(--ink-2); }
 .sublabel { font-weight: 700; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; margin: 16px 0 8px; }
