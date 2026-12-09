@@ -4,7 +4,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { InspectionForm, type InspectionDetail } from "../../lib/floor";
-import type { WoType } from "../../lib/wo";
+import { activeTypesNamed, type WoType } from "../../lib/wo";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports";
@@ -153,7 +153,7 @@ export function InspectionRecord() {
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
   if (!r) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening request…</div>}</section>;
 
-  const openConvert = () => api<WoType[]>("/api/wo-types").then((t) => { const on = t.filter((x) => x.isActive); setConvert(on); setTypeId(on.find((x) => x.kind === "standard")?.id ?? on[0]?.id ?? ""); }).catch((e) => setError(e.message));
+  const openConvert = () => api<WoType[]>("/api/wo-types").then((t) => { const on = activeTypesNamed(t, "Inspection request"); setConvert(on); setTypeId(on[0]?.id ?? ""); }).catch((e) => setError(e.message));
 
   return (
     <section className="content wo-record">
@@ -197,6 +197,7 @@ export function InspectionRecord() {
         <Modal title={`Turn ${r.number} into a work order`} onClose={() => setConvert(null)}
           actions={<button className="rb primary" disabled={!typeId} onClick={() => act(async () => { const w = await api<{ id: string }>(`/api/inspections/${r.id}/convert`, { method: "POST", body: { typeId } }); setConvert(null); navigate(`/work-orders/${w.id}`); })}>Create work order</button>}>
           <p className="muted">The part, quantity, work instruction, project, priority and 8D choice carry over.</p>
+          {convert.length === 0 && <div className="note-box">No Inspection request work order type is turned on. {can("wo.types") ? "Add it in Admin → Work order types." : "Ask an Admin to turn it on."}</div>}
           <div className="fields"><label>Work order type<select value={typeId} onChange={(e) => setTypeId(e.target.value)}>{convert.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div>
         </Modal>
       )}
