@@ -58,6 +58,15 @@ a { color: inherit; }
 .me-name small { display: block; font-family: var(--mono); font-weight: 400; color: var(--ink-2); font-size: 11.5px; }
 .me-menu button { width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; font-weight: 600; }
 .me-menu button:hover { background: var(--sky); }
+.rail-order { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rail-order li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 6px 4px 12px; background: var(--surface); }
+.rail-order .name { font-weight: 600; }
+.rail-order .moves { display: flex; gap: 4px; flex: none; }
+.rail-order .moves button { padding: 4px 10px; }
+.rail-order-actions { flex-wrap: wrap; }
+.modal.rail-arrange { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.modal.rail-arrange h2, .modal.rail-arrange .modal-actions { flex: none; }
+.modal.rail-arrange .modal-body { max-height: none; min-height: 0; overflow: auto; }
 
 /* ---------- Tabs (always on) ---------- */
 .tabbar { background: var(--paper-2); display: flex; gap: 4px; padding: 6px 24px 0; flex-wrap: wrap; position: sticky; top: 56px; z-index: 29; border-bottom: 1px solid var(--line); }
