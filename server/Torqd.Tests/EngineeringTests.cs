@@ -66,6 +66,18 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Part_list_returns_the_asked_number_of_rows_and_counts_every_part()
+    {
+        var c = await app.SetupAdminAsync();
+        var line = await Line(c, "Test Paging Line");
+        foreach (var pn in new[] { "TP-1", "TP-2", "TP-3" }) await Part(c, line, pn);
+        var list = await Json(await c.GetAsync($"/api/eng/parts?lineId={line}&take=2"));
+        Assert.Equal(2, list.GetProperty("rows").GetArrayLength());
+        Assert.Equal(3, list.GetProperty("counts").GetProperty("all").GetInt32());
+        Assert.Equal(3, (await Json(await c.GetAsync($"/api/eng/parts?lineId={line}"))).GetProperty("rows").GetArrayLength());
+    }
+
+    [Fact]
     public async Task Product_lines_are_unique_ordered_and_keep_their_parts()
     {
         var c = await app.SetupAdminAsync();

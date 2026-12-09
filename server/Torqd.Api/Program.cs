@@ -139,11 +139,18 @@ if (build != "")
 
 app.UseDefaultFiles();
 // index.html must never be cached, or a browser keeps loading the old build after a deploy.
+// Everything under /assets has its content hash in the name, so it can be kept for good.
 var noCacheIndex = new StaticFileOptions
 {
-    OnPrepareResponse = c => { if (c.File.Name == "index.html") c.Context.Response.Headers.CacheControl = "no-cache"; },
+    OnPrepareResponse = c =>
+    {
+        if (c.File.Name == "index.html") c.Context.Response.Headers.CacheControl = "no-cache";
+        else if (c.Context.Request.Path.StartsWithSegments("/assets")) c.Context.Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+    },
 };
 app.UseStaticFiles(noCacheIndex);
+// A built file that isn't here belongs to an older build; answer 404 rather than index.html (which would then be cached for a year).
+app.Use((ctx, next) => ctx.Request.Path.StartsWithSegments("/assets") ? Results.NotFound().ExecuteAsync(ctx) : next());
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
