@@ -51,7 +51,7 @@ export function WoRecord() {
     setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", workCompleted: d.workCompleted ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "", priority: d.priority, dueDate: d.dueDate ?? "", findings: d.findings ?? "", include8D: d.include8D, dateDiscovered: d.dateDiscovered ?? "", discoveredBy: d.discoveredBy ?? "", purchaseOrder: d.purchaseOrder ?? "", qtyAffected: d.qtyAffected?.toString() ?? "", warrantyClaim: d.warrantyClaim ?? "", recallNumber: d.recallNumber ?? "", repairMethod: d.repairMethod ?? "" });
     setPart(null); setPartCleared(false); setEditing(true);
   }, []);
-  useEffect(() => { if (w && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
+  useEffect(() => { if (w && w.id === id && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
 
   if (!w) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening work order…</div>}</section>;
   const open = ["New", "In work", "On hold"].includes(w.status);
