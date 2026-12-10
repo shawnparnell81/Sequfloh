@@ -329,8 +329,8 @@ type MenuItem = { label: string; run: () => void; tone?: string };
 /** The right-click menu on a Floor ticket: the same actions as its buttons, at the pointer. */
 function TicketMenu({ title, x, y, items, onClose }: { title: string; x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector("button")?.focus(); }, []);
   useEffect(() => {
-    ref.current?.querySelector("button")?.focus();
     const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("mousedown", away);
