@@ -206,6 +206,7 @@ Torqd.Api.Projects.ChargebackEndpoints.MapChargebacks(app);
 Torqd.Api.Reports.ReportEndpoints.MapReports(app);
 Torqd.Api.Reports.Quality.MonthlyQualityEndpoints.MapMonthlyQuality(app);
 Torqd.Api.Messages.MessageEndpoints.MapMessages(app);
+Torqd.Api.Endpoints.FaceEndpoints.MapFaces(app);
 Torqd.Api.Switchover.SwitchoverEndpoints.MapSwitchover(app);
 Torqd.Api.Sharing.ShareEndpoints.MapSharing(app);
 Torqd.Api.Endpoints.InviteEndpoints.MapInvites(app);

@@ -58,6 +58,18 @@ a { color: inherit; }
 .me-name small { display: block; font-family: var(--mono); font-weight: 400; color: var(--ink-2); font-size: 11.5px; }
 .me-menu button { width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; font-weight: 600; }
 .me-menu button:hover { background: var(--sky); }
+.me-status { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--rule); }
+.me-menu .me-status button { flex: 1; width: auto; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 4px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
+.me-menu .me-status button.on { background: var(--brand-tint); border-color: var(--brand); color: var(--brand); }
+.me-status .face-dot { position: static; border: 0; }
+/* Profile photo and status dot inside any avatar circle */
+.me, .avatars i, .avatar, .who > i, .crew-row > i { position: relative; }
+.face-img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.face-dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--surface); background: #9aa3ab; }
+.face-dot.floor { background: #1fae5b; }
+.face-dot.break { background: #f2a516; }
+.face-dot.off { background: #9aa3ab; }
+.avatar.sm .face-dot, .avatars i .face-dot { width: 8px; height: 8px; border-width: 1.5px; }
 .bell-wrap { position: relative; }
 .bell { position: relative; width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; }
 .bell:hover { background: rgba(255,255,255,.12); }

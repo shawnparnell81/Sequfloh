@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { hours, initials, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
+import { hours, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
+import { Face } from "../../components/Face";
 import { DueTag } from "../../components/DueTag";
 import { Hero } from "../../components/Hero";
 import { NewInspectionButton } from "../../lib/floor";
@@ -103,7 +104,7 @@ export function WorkOrders() {
                 <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>
                 <td>{o.dueDate ? <DueTag item={o} today={today} /> : "—"}</td>
                 <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
-                <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}>{initials(c.userName)}</i>)}</span></td>
+                <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}><Face id={c.userId} name={c.userName} /></i>)}</span></td>
                 <td className="num mono">{hours(totalSeconds(o, Date.now()))}</td>
                 <td>{fmtDate(o.createdAt)}</td>
                 <td>{o.closedByName ?? "—"}</td>

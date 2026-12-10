@@ -58,7 +58,7 @@ public static class AuthEndpoints
             if (u is null) return Results.Unauthorized();
             var perms = await current.PermissionsAsync();
             var time = await TimeAccess.ForAsync(db, current);
-            return Results.Ok(new { u.Id, u.DisplayName, u.Email, u.MustChangePassword, permissions = perms.OrderBy(p => p), canManageTeamTime = time.CanManageTeam });
+            return Results.Ok(new { u.Id, u.DisplayName, u.Email, u.MustChangePassword, u.PhotoAt, u.Presence, permissions = perms.OrderBy(p => p), canManageTeamTime = time.CanManageTeam });
         });
 
         app.MapPost("/api/auth/change-password", async (ChangePasswordRequest req, CurrentUser current, TorqdDb db, IPasswordHasher<User> hasher) =>
