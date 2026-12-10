@@ -2757,7 +2757,7 @@ namespace Torqd.Api.Data.Migrations
 
                     b.Property<string>("Priority")
                         .IsRequired()
-                        .HasMaxLength(40)
+                        .HasMaxLength(50)
                         .HasColumnType("character varying(40)");
 
                     b.Property<int?>("Quantity")

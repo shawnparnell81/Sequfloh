@@ -317,7 +317,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Title).HasMaxLength(300);
             e.Property(x => x.PartNumber).HasMaxLength(100);
             e.Property(x => x.Customer).HasMaxLength(200);
-            e.Property(x => x.Priority).HasMaxLength(40);
+            e.Property(x => x.Priority).HasMaxLength(50);
             e.Property(x => x.CreatedByName).HasMaxLength(200);
             e.HasIndex(x => x.NameKey).IsUnique();
             e.HasOne<WorkOrderType>().WithMany().HasForeignKey(x => x.TypeId).OnDelete(DeleteBehavior.Cascade);

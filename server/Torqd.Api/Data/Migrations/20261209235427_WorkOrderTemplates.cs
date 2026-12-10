@@ -25,7 +25,7 @@ namespace Torqd.Api.Data.Migrations
                     Customer = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
                     Quantity = table.Column<int>(type: "integer", nullable: true),
                     Notes = table.Column<string>(type: "text", nullable: true),
-                    Priority = table.Column<string>(type: "character varying(40)", maxLength: 40, nullable: false),
+                    Priority = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: false),
                     SignOffRequired = table.Column<bool>(type: "boolean", nullable: false),
                     Include8D = table.Column<bool>(type: "boolean", nullable: false),
                     WorkInstructionId = table.Column<Guid>(type: "uuid", nullable: true),
