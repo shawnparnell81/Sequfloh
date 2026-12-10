@@ -17,9 +17,9 @@ public record WoPartLine(string PartNumber, string? Description, decimal Quantit
 /// Part Master number, as in QualGuard IQ. Left out, or not one of the part's numbers, the Part Master number is used.</summary>
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
     Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null, string? PartNumber = null,
-    string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, List<Guid>? DrawingIds = null);
+    string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, List<Guid>? DrawingIds = null, DateOnly? DueDate = null);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null);
+    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, DateOnly? DueDate = null);
 public record WoNumber(string? Number);
 public record WoReason(string? Reason);
 /// <summary>Closing an order. For an FAI order, FaiResult ("Pass" or "Fail") is required; ConcessionReason only goes with a Fail.</summary>
@@ -42,11 +42,10 @@ public static class WorkOrderEndpoints
         var g = app.MapGroup("/api/wo");
 
         // ---------- Lists ----------
-        g.MapGet("", async (string? status, Guid? typeId, Guid? lineId, string? q, bool? mine, string? kind, TorqdDb db, CurrentUser current) =>
+        g.MapGet("", async (string? status, Guid? typeId, Guid? lineId, string? q, bool? mine, string? kind, string? today, string? sort, TorqdDb db, CurrentUser current) =>
         {
             var w = db.WorkOrders.AsNoTracking().AsQueryable();
-            if (status == "open") w = w.Where(x => WoStatus.Open.Contains(x.Status));
-            else if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
+            w = ByStatus(w, status, today);
             if (typeId is { } t) w = w.Where(x => x.TypeId == t);
             if (!string.IsNullOrWhiteSpace(kind))
             {
@@ -61,7 +60,7 @@ public static class WorkOrderEndpoints
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
                 w = w.Where(x => EF.Functions.ILike(x.Number, like, "\\") || EF.Functions.ILike(x.Title, like, "\\") || EF.Functions.ILike(x.PartNumber ?? "", like, "\\") || EF.Functions.ILike(x.Customer ?? "", like, "\\"));
             }
-            var list = await w.OrderByDescending(x => x.CreatedAt).Take(2000).ToListAsync();
+            var list = await Sorted(w, sort, status).Take(2000).ToListAsync();
             return Results.Ok(await Cards(db, list));
         }).RequireAny(Permissions.WoView);
 
@@ -170,18 +169,17 @@ public static class WorkOrderEndpoints
             return Results.Ok(byPart.GetValueOrDefault(partId) ?? []);
         }).RequireAny(Permissions.WoView);
 
-        g.MapGet("/export", async (string? format, string? status, Guid? typeId, string? q, TorqdDb db) =>
+        g.MapGet("/export", async (string? format, string? status, Guid? typeId, string? q, string? today, string? sort, TorqdDb db) =>
         {
             var w = db.WorkOrders.AsNoTracking().AsQueryable();
-            if (status == "open") w = w.Where(x => WoStatus.Open.Contains(x.Status));
-            else if (!string.IsNullOrWhiteSpace(status)) w = w.Where(x => x.Status == status);
+            w = ByStatus(w, status, today);
             if (typeId is { } t) w = w.Where(x => x.TypeId == t);
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var like = $"%{SystemEndpoints.EscapeLike(q.Trim())}%";
                 w = w.Where(x => EF.Functions.ILike(x.Number, like, "\\") || EF.Functions.ILike(x.Title, like, "\\") || EF.Functions.ILike(x.PartNumber ?? "", like, "\\") || EF.Functions.ILike(x.Customer ?? "", like, "\\"));
             }
-            var list = await w.OrderByDescending(x => x.CreatedAt).Take(20000).ToListAsync();
+            var list = await Sorted(w, sort, status).Take(20000).ToListAsync();
             var types = await db.WorkOrderTypes.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
             var lines = await db.ProductLines.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Name);
             var ids = list.Select(x => x.Id).ToList();
@@ -189,10 +187,10 @@ public static class WorkOrderEndpoints
             var now = DateTime.UtcNow;
             var mins = (await db.TimeEntries.AsNoTracking().Where(x => x.WorkOrderId != null && ids.Contains(x.WorkOrderId.Value)).ToListAsync())
                 .GroupBy(x => x.WorkOrderId!.Value).ToDictionary(g2 => g2.Key, g2 => g2.Sum(e => WorkClock.Minutes(e, now)));
-            string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by"];
+            string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Due date", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by"];
             var data = list.Select(x => new object?[]
             {
-                x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity,
+                x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity, x.DueDate,
                 x.SignedOffAt is not null ? (x.SignOffRequired ? $"Signed by {x.SignedOffByName}" : $"Completed by {x.SignedOffByName}") : x.SignOffRequired ? "Needed" : "",
                 string.Join("; ", crew[x.Id].Select(c => c.UserName)), Math.Round((mins.TryGetValue(x.Id, out var m) ? m : 0) / 60, 2),
                 x.CreatedAt, x.CreatedByName, x.ClosedAt, x.ClosedByName,
@@ -204,7 +202,7 @@ public static class WorkOrderEndpoints
                 for (var c = 0; c < head.Length; c++) ws.Cell(1, c + 1).Value = head[c];
                 for (var r = 0; r < data.Count; r++)
                     for (var c = 0; c < head.Length; c++)
-                        ws.Cell(r + 2, c + 1).Value = data[r][c] switch { null => ClosedXML.Excel.Blank.Value, DateTime d => d, double d => d, int i => i, var o => o.ToString() };
+                        ws.Cell(r + 2, c + 1).Value = data[r][c] switch { null => ClosedXML.Excel.Blank.Value, DateTime d => d, DateOnly d => d.ToDateTime(TimeOnly.MinValue), double d => d, int i => i, var o => o.ToString() };
                 ws.Row(1).Style.Font.Bold = true;
                 Services.DateFormats.Apply(ws);
                 ws.Columns().AdjustToContents(1, Math.Min(data.Count + 1, 200));
@@ -212,7 +210,7 @@ public static class WorkOrderEndpoints
                 return Results.File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "work-orders.xlsx");
             }
             var sb = new System.Text.StringBuilder(string.Join(",", head)).Append("\r\n");
-            foreach (var r in data) sb.Append(string.Join(",", r.Select(v => CsvCell(v switch { null => "", DateTime d => Services.DateFormats.DateTime(d), double d => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), var o => o.ToString() ?? "" })))).Append("\r\n");
+            foreach (var r in data) sb.Append(string.Join(",", r.Select(v => CsvCell(v switch { null => "", DateTime d => Services.DateFormats.DateTime(d), DateOnly d => d.ToString("MM/dd/yyyy", System.Globalization.CultureInfo.InvariantCulture), double d => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture), var o => o.ToString() ?? "" })))).Append("\r\n");
             return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", "work-orders.csv");
         }).RequireAny(Permissions.WoView);
 
@@ -237,7 +235,7 @@ public static class WorkOrderEndpoints
             }
             var me = (await current.GetAsync())!;
             var w = new WorkOrder { TypeId = type.Id, ProjectId = req.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.WorkCompleted, req.Include8D, req.Found), true) is { } aerr)
+            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.WorkCompleted, req.Include8D, req.Found, req.DueDate), true) is { } aerr)
                 return Validate.Problem(aerr);
             var drawingIds = (req.DrawingIds ?? []).Distinct().ToList();
             if (drawingIds.Count > 0 && await db.Drawings.CountAsync(d => drawingIds.Contains(d.Id)) != drawingIds.Count)
@@ -841,6 +839,7 @@ public static class WorkOrderEndpoints
         w.Customer = Clean(r.Customer) ?? (partChanged && w.PartId is { } p2 ? await db.Parts.Where(x => x.Id == p2).Select(x => x.Customer).FirstOrDefaultAsync() : null);
         w.Quantity = r.Quantity; w.Notes = Clean(r.Notes); w.SignOffRequired = r.SignOffRequired;
         w.Priority = string.IsNullOrWhiteSpace(r.Priority) ? "Normal" : r.Priority.Trim();
+        w.DueDate = r.DueDate;
         w.Findings = Clean(r.Findings);
         w.WorkCompleted = Clean(r.WorkCompleted);
         w.Include8D = type.Kind != WoKind.Fai && r.Include8D;
@@ -855,17 +854,35 @@ public static class WorkOrderEndpoints
         return null;
     }
 
+    /// <summary>"open", "overdue" (open and due before <paramref name="today"/>, the browser's calendar day), or one exact status.</summary>
+    private static IQueryable<WorkOrder> ByStatus(IQueryable<WorkOrder> w, string? status, string? today)
+    {
+        if (status == "open") return w.Where(x => WoStatus.Open.Contains(x.Status));
+        if (status == "overdue")
+        {
+            var day = DateOnly.TryParseExact(today, "yyyy-MM-dd", out var d) ? d : DateOnly.FromDateTime(DateTime.UtcNow);
+            return w.Where(x => WoStatus.Open.Contains(x.Status) && x.DueDate != null && x.DueDate < day);
+        }
+        return string.IsNullOrWhiteSpace(status) ? w : w.Where(x => x.Status == status);
+    }
+
+    /// <summary>Newest first, or earliest due first (undated last) when sorting by due date or showing overdue.</summary>
+    private static IQueryable<WorkOrder> Sorted(IQueryable<WorkOrder> w, string? sort, string? status) =>
+        sort == "due" || status == "overdue"
+            ? w.OrderBy(x => x.DueDate == null).ThenBy(x => x.DueDate).ThenByDescending(x => x.CreatedAt)
+            : w.OrderByDescending(x => x.CreatedAt);
+
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     /// <summary>Makes an order the same way the New work order page does (used when an inspection request becomes a work order).</summary>
     public static async Task<(WorkOrder? Order, string? Error)> CreateAsync(TorqdDb db, User me, Guid typeId, string title, Guid? partId, int? quantity, string? notes,
-        Guid? workInstructionId, Guid? projectId, string? priority, bool include8D, string? partNumber)
+        Guid? workInstructionId, Guid? projectId, string? priority, bool include8D, string? partNumber, DateOnly? dueDate = null)
     {
         var type = await db.WorkOrderTypes.FirstOrDefaultAsync(t => t.Id == typeId);
         if (type is null || !type.IsActive) return (null, "Pick a work order type that is turned on.");
         if (projectId is { } pid && !await db.Projects.AnyAsync(p => p.Id == pid && p.Status == ProjectStatus.Open)) projectId = null;
         var w = new WorkOrder { TypeId = type.Id, ProjectId = projectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-        if (await ApplyAsync(db, w, type, new WoSave(title, partId, null, quantity, notes, false, workInstructionId, null, partNumber, priority, null, null, include8D), true) is { } err) return (null, err);
+        if (await ApplyAsync(db, w, type, new WoSave(title, partId, null, quantity, notes, false, workInstructionId, null, partNumber, priority, null, null, include8D, DueDate: dueDate), true) is { } err) return (null, err);
         await using var tx = await db.Database.BeginTransactionAsync();
         await NumberAsync(db, w, type);
         db.WorkOrders.Add(w);
@@ -1021,7 +1038,7 @@ public static class WorkOrderEndpoints
             var entries = time[w.Id].ToList();
             return (object)new
             {
-                w.Id, w.Number, w.Title, w.Status, w.Priority, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
+                w.Id, w.Number, w.Title, w.Status, w.Priority, w.DueDate, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
                 w.PartNumber, w.Customer, w.ProductLineId, lineName = w.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null,
                 w.SignOffRequired, signedOff = w.SignedOffAt != null, w.HoldReason, w.CreatedAt, w.CreatedByName, w.ClosedAt, w.ClosedByName, w.CancelledAt,
                 crew = crew[w.Id].Select(c => new { c.UserId, c.UserName }),
@@ -1075,7 +1092,7 @@ public static class WorkOrderEndpoints
         return new
         {
             card, typeName = type.Name, kind = type.Kind, typeColor = type.Color,
-            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.Findings, w.WorkCompleted, w.Include8D, w.DateDiscovered, w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
+            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.DueDate, w.Findings, w.WorkCompleted, w.Include8D, w.DateDiscovered, w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
             drawing, drawings, partDrawings,
             workInstruction = wi, validationForm = blank, filledForm = filled,
             w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,

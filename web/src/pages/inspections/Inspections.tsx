@@ -4,9 +4,11 @@ import { api } from "../../lib/api";
 import { NewInspectionButton } from "../../lib/floor";
 import { Hero } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
+import { DueTag } from "../../components/DueTag";
+import { todayYmd } from "../../lib/wo";
 
 type Row = { id: string; number: string; partNumber: string | null; partDescription: string | null; quantity: number | null; reason: string | null; priority: string; status: string;
-  requestedByName: string; assignedUserName: string | null; workOrderNumber: string | null; createdAt: string };
+  requestedByName: string; assignedUserName: string | null; workOrderNumber: string | null; createdAt: string; requestedDate: string | null };
 const STATUSES = [["open", "Open"], ["Done", "Done"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
 export function Inspections() {
@@ -15,6 +17,7 @@ export function Inspections() {
   const [status, setStatus] = useState("open");
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
+  const today = todayYmd();
   useEffect(() => {
     const t = setTimeout(() => {
       const p = new URLSearchParams({ ...(status && { status }), ...(q.trim() && { q: q.trim() }) });
@@ -35,7 +38,7 @@ export function Inspections() {
         {rows && rows.length === 0 && <div className="empty-board">No inspection requests match.</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th>Number</th><th>Part</th><th className="num">Qty</th><th>Reason</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Work order</th><th>Requested</th></tr></thead>
+            <thead><tr><th>Number</th><th>Part</th><th className="num">Qty</th><th>Reason</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Work order</th><th>Needed by</th><th>Requested</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id} onClick={() => navigate(`/inspections/${r.id}`)}>
                 <td className="strong mono">{r.number}</td>
@@ -46,6 +49,7 @@ export function Inspections() {
                 <td><span className={`wstat s-${r.status.replace(" ", "-").toLowerCase()}`}>{r.status}</span></td>
                 <td>{r.assignedUserName ?? "—"}</td>
                 <td className="mono">{r.workOrderNumber ?? "—"}</td>
+                <td>{r.requestedDate ? <DueTag item={{ status: r.status, dueDate: r.requestedDate }} today={today} /> : "—"}</td>
                 <td>{fmtDate(r.createdAt)} · {r.requestedByName}</td>
               </tr>))}</tbody>
           </table>

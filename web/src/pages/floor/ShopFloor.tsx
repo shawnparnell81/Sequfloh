@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { clock, HAS_TIME, hours, initials, totalSeconds, type Board, type FaiReviewItem, type WoCard, type WoType } from "../../lib/wo";
+import { clock, HAS_TIME, hours, initials, isOverdue, todayYmd, totalSeconds, type Board, type FaiReviewItem, type WoCard, type WoType } from "../../lib/wo";
 import { fmtDate } from "../admin/AdminFrame";
 import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
+import { DueTag } from "../../components/DueTag";
 
 const POLL_MS = 10_000;
 
@@ -68,12 +69,15 @@ export function ShopFloor() {
   };
 
   const at = now + skew.current;
+  const dueToday = todayYmd(new Date(now));
+  const overdue = useMemo(() => (board?.orders ?? []).filter((o) => isOverdue(o, dueToday)).length, [board, dueToday]);
   const orders = useMemo(() => {
     const list = board?.orders ?? [];
     if (filter === "all") return list;
+    if (filter === "overdue") return list.filter((o) => isOverdue(o, dueToday));
     if (filter === "mine") return list.filter((o) => o.crew.some((c) => c.userId === me?.id));
     return list.filter((o) => o.typeId === filter);
-  }, [board, filter, me?.id]);
+  }, [board, filter, me?.id, dueToday]);
 
   const lanes: { key: string; label: string; sub: string; items: WoCard[] }[] = [
     { key: "new", label: "New", sub: "auto-listed", items: orders.filter((o) => o.status === "New") },
@@ -100,6 +104,7 @@ export function ShopFloor() {
             <Counter n={board?.counts.inWork} label="In work now" tone="orange" />
             <Counter n={board?.counts.unclaimed} label="Unclaimed" tone="yellow" />
             <Counter n={board?.counts.closedToday} label="Closed today" tone="green" />
+            {overdue > 0 && <button type="button" className="counter-btn" onClick={() => setFilter("overdue")} title="Show only overdue orders"><Counter n={overdue} label="Overdue" tone="red" /></button>}
             {canProjects && <Counter n={projects?.length} label="Open projects" tone="blue" />}
           </div>
         </div>
@@ -112,13 +117,14 @@ export function ShopFloor() {
             <button className={filter === "all" ? "on" : ""} onClick={() => setFilter("all")}>All</button>
             {activeTypes.map((t) => <button key={t.id} className={`${filter === t.id ? "on" : ""} c-${t.color}`} onClick={() => setFilter(t.id)}>{t.name}</button>)}
             <button className={filter === "mine" ? "on" : ""} onClick={() => setFilter("mine")}>Mine</button>
+            <button className={filter === "overdue" ? "on" : ""} onClick={() => setFilter("overdue")}>Overdue{overdue > 0 ? ` (${overdue})` : ""}</button>
             <button className="ghost" onClick={() => window.print()}>Print board</button>
           </div>
           {!board && <div className="busy">Loading the floor…</div>}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
           )}
-          {board && (can("fai.review") || review.length > 0) && (
+          {board && filter !== "overdue" && (can("fai.review") || review.length > 0) && (
             <div className="lane fai-review">
               <div className="lane-label"><b>FAI Engineering Review</b><small>failed at close</small><span className="lane-n">{review.length}</span></div>
               <div className="lane-cards">
@@ -223,6 +229,7 @@ export function ShopFloor() {
                         {o.status === "On hold" && <span className="held">Hold: {o.holdReason}</span>}
                         {o.status === "Closed" && <span className="closed-by">✓ Closed by {o.closedByName ? initials(o.closedByName) : "—"} · {hours(o.loggedSeconds)}</span>}
                         {(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed off" : "Sign-off"}</span>}
+                        {o.status !== "Closed" && <DueTag item={o} today={dueToday} />}
                       </div>
                       <div className="t-foot">
                         <div><small>Line</small>{o.lineName ?? "—"}</div>
