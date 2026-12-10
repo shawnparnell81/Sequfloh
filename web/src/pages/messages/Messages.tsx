@@ -168,7 +168,12 @@ export function Thread({ id, onChanged, onGone, embedded }: { id: string; onChan
       }
     } catch (e) { if (e instanceof ApiError && e.status === 404) onGone(); else setError((e as Error).message); }
   }, [id, onChanged, onGone]);
-  useEffect(() => { loadConv(); loadMsgs(); const t = setInterval(loadMsgs, 4000); return () => clearInterval(t); }, [loadConv, loadMsgs]);
+  useEffect(() => {
+    loadConv(); loadMsgs();
+    let n = 0;
+    const t = setInterval(() => { loadMsgs(); if (++n % 4 === 0) loadConv(); }, 4000); // pins and members change without a new message
+    return () => clearInterval(t);
+  }, [loadConv, loadMsgs]);
   const newestId = msgs[msgs.length - 1]?.id;
   useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [newestId]);
 
