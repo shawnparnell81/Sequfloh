@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTypesNamed, clock, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
+import { activeTypesNamed, clock, isOverdue, todayYmd, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
 
 describe("code128", () => {
   it("has a complete, well-formed pattern table", () => {
@@ -64,5 +64,21 @@ describe("time helpers", () => {
   it("asks for a full-screen window", () => {
     expect(fullWindowFeatures(1920, 1040)).toBe("popup=yes,left=0,top=0,width=1920,height=1040");
     expect(fullWindowFeatures(300, 200)).toContain("width=800");
+  });
+});
+
+describe("due dates", () => {
+  it("formats today as a calendar day", () => {
+    expect(todayYmd(new Date(2026, 0, 5, 23, 59))).toBe("2026-01-05");
+  });
+  it("is overdue only when open and due before today", () => {
+    const today = "2026-12-09";
+    expect(isOverdue({ status: "New", dueDate: "2026-12-08" }, today)).toBe(true);
+    expect(isOverdue({ status: "On hold", dueDate: "2026-12-08" }, today)).toBe(true);
+    expect(isOverdue({ status: "In progress", dueDate: "2026-12-01" }, today)).toBe(true);
+    expect(isOverdue({ status: "In work", dueDate: "2026-12-09" }, today)).toBe(false);
+    expect(isOverdue({ status: "Closed", dueDate: "2026-12-01" }, today)).toBe(false);
+    expect(isOverdue({ status: "Done", dueDate: "2026-12-01" }, today)).toBe(false);
+    expect(isOverdue({ status: "New", dueDate: null }, today)).toBe(false);
   });
 });

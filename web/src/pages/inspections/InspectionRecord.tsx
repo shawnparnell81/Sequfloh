@@ -11,6 +11,7 @@ import { ATTACHMENT_TYPES, ImportButtons, MB, sendFile } from "../../lib/imports
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { isWordDoc } from "../../lib/files";
 import { useDropdown } from "../../lib/dropdowns";
+import { DueTag } from "../../components/DueTag";
 
 type Attached = { id: string; name: string; size: number; createdAt: string; createdByName: string | null };
 
@@ -182,7 +183,7 @@ export function InspectionRecord() {
           <dt>Quantity</dt><dd>{r.quantity ?? "—"}</dd>
           {r.requirement && <><dt>Requirement</dt><dd className="pre">{r.requirement}</dd></>}
           <dt>Work instruction</dt><dd>{r.workInstruction ? `${r.workInstruction.number} · ${r.workInstruction.title}` : "—"}</dd>
-          <dt>Requested date</dt><dd>{r.requestedDate ?? "—"}</dd>
+          <dt>Needed by</dt><dd>{r.requestedDate ? <DueTag item={{ status: r.status, dueDate: r.requestedDate }} /> : "—"}</dd>
           <dt>Project</dt><dd>{r.project ? (can("projects.view") ? <Link to={`/projects/${r.project.id}`}>{r.project.name}</Link> : r.project.name) : "—"}</dd>
           <dt>8D Report</dt><dd>{r.include8D ? "Included" : "No"}</dd>
           <dt>Assigned to</dt><dd>{r.assignedUserName ?? "—"}</dd>
