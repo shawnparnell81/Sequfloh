@@ -11,6 +11,8 @@ import { bulkSummary, runBulk } from "../../lib/bulk";
 
 const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
+const MAX_TRAVELERS = 150;
+
 export function WorkOrders() {
   const { can } = useAuth();
   const navigate = useNavigate();
@@ -81,7 +83,7 @@ export function WorkOrders() {
             {can("wo.close") && <button className="btn ghost" disabled={bulkBusy || closable.length === 0} title={closable.length < chosen.length ? "FAI orders close one at a time with their result" : undefined}
               onClick={() => { if (window.confirm(`Close ${closable.length} ${closable.length === 1 ? "order" : "orders"}?${closable.length < chosen.length ? " FAI orders are skipped; close those with their result." : ""}`)) bulk("Closed", closable, (o) => api(`/api/wo/${o.id}/close`, { method: "POST", body: { reason: null } })); }}>Close</button>}
             {can("wo.cancel") && <button className="btn ghost danger-text" disabled={bulkBusy} onClick={() => { const reason = askReason("Cancel"); if (reason) bulk("Cancelled", chosen, (o) => api(`/api/wo/${o.id}/cancel`, { method: "POST", body: { reason } })); }}>Cancel</button>}
-            <button className="btn ghost" disabled={bulkBusy} onClick={() => window.open(`/view/wo/travelers?ids=${chosen.map((o) => o.id).join(",")}`, "travelers")}>Print travelers</button>
+            <button className="btn ghost" disabled={bulkBusy || chosen.length > MAX_TRAVELERS} title={chosen.length > MAX_TRAVELERS ? `Print up to ${MAX_TRAVELERS} travelers at a time` : undefined} onClick={() => window.open(`/view/wo/travelers?ids=${chosen.map((o) => o.id).join(",")}`, "travelers")}>Print travelers</button>
             <button className="btn ghost" disabled={bulkBusy} onClick={() => setPicked(new Set())}>Clear</button>
             {bulkBusy && <span className="muted">Working…</span>}
           </div>
