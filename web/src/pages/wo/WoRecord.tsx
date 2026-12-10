@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
+import { WoChat } from "./WoChat";
 import { fmtSize, typeBadge } from "../../lib/files";
 import { clock, HAS_TIME, hours, openFull, totalSeconds, type PartPick, type WoDetail, type WoDrawing, type WoPartLine } from "../../lib/wo";
 import { Face } from "../../components/Face";
@@ -318,6 +319,7 @@ export function WoRecord() {
         ))}
         {can("wo.work") && <label className="btn ghost attach">+ Attach files<input type="file" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} /></label>}
       </div>
+      {can("messages.use") && <WoChat key={w.id} workOrderId={w.id} />}
       {dialog}
       <ChangeHistory type="work-order" id={w.id} />
     </section>

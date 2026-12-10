@@ -6,7 +6,7 @@ import { Face } from "../../components/Face";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize } from "../../lib/files";
 import { saveToComputer } from "../../lib/save";
-import { dayLabel, EMOJI, groupsWith, insertAt, isImage, listTime, mentionAt, mentionParts, onlyEmoji, QUICK_REACTIONS, STICKERS, timeShort, typingLine, type Attachment, type ConvDetail, type ConvRow, type Msg, type Person } from "../../lib/messages";
+import { dayLabel, EMOJI, groupsWith, insertAt, isImage, listTime, mentionAt, mentionParts, onlyEmoji, QUICK_REACTIONS, STICKERS, convBadge, type Channel, timeShort, typingLine, type Attachment, type ConvDetail, type ConvRow, type Msg, type Person } from "../../lib/messages";
 import { Hero } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { FolderPicker } from "../../components/FolderPicker";
@@ -25,6 +25,7 @@ export function Messages() {
   const [filter, setFilter] = useState("");
   const [error, setError] = useState("");
   const [starting, setStarting] = useState<"direct" | "group" | null>(null);
+  const [channels, setChannels] = useState(false);
 
   const loadList = useCallback(() => api<ConvRow[]>("/api/messages/conversations").then(setConvs).catch((e) => setError(e.message)), []);
   useEffect(() => { loadList(); const t = setInterval(loadList, 8000); return () => clearInterval(t); }, [loadList]);
@@ -37,6 +38,7 @@ export function Messages() {
         actions={<>
           <button className="btn primary" onClick={() => setStarting("direct")}>+ New message</button>
           {can("messages.groups") && <button className="btn" onClick={() => setStarting("group")}>+ New group</button>}
+          <button className="btn" onClick={() => setChannels(true)}># Channels</button>
         </>} />
       <section className={`msg-wrap${id ? " has-open" : ""}`}>
         {error && <div className="error" onClick={() => setError("")}>{error}</div>}
@@ -45,10 +47,10 @@ export function Messages() {
           {convs && convs.length === 0 && <EmptyState icon="chat" title="No conversations yet" hint="Start one with + New message. Emojis welcome." />}
           {shown.map((c) => (
             <button key={c.id} className={`conv-row${c.id === id ? " on" : ""}${c.unread > 0 ? " unread" : ""}`} onClick={() => navigate(`/messages/${c.id}`)}>
-              <span className={`avatar${c.kind === "group" ? " group" : ""}`}>{c.kind === "group" ? "#" : <Face id={c.peerId} name={c.name} />}</span>
+              <span className={`avatar${c.kind !== "direct" ? " group" : ""}`}>{c.kind !== "direct" ? convBadge(c.kind) : <Face id={c.peerId} name={c.name} />}</span>
               <span className="conv-main">
                 <span className="conv-top"><b>{c.name}</b><small>{listTime(c.lastAt)}</small></span>
-                <span className="conv-prev">{c.lastFrom && <i>{c.lastFrom}: </i>}{c.preview || (c.kind === "group" ? `${c.members.length + 1} people` : "No messages yet")}</span>
+                <span className="conv-prev">{c.lastFrom && <i>{c.lastFrom}: </i>}{c.preview || (c.kind !== "direct" ? `${c.members.length + 1} people` : "No messages yet")}</span>
               </span>
               {c.unread > 0 && <span className="unread-badge" aria-label={`${c.unread} unread`}>{c.unread > 99 ? "99+" : c.unread}</span>}
             </button>
@@ -57,8 +59,36 @@ export function Messages() {
         {id ? <Thread key={id} id={id} onChanged={loadList} onGone={() => { loadList(); navigate("/messages"); }} />
           : <div className="msg-pane msg-blank"><div><b>Pick a conversation</b><span>or start a new one. Only the people in a conversation can see it and its files.</span></div></div>}
       </section>
+      {channels && <ChannelsDialog onClose={() => setChannels(false)} onOpen={(cid) => { setChannels(false); loadList(); navigate(`/messages/${cid}`); }} />}
       {starting && <StartDialog kind={starting} onClose={() => setStarting(null)} onStarted={(cid) => { setStarting(null); loadList(); navigate(`/messages/${cid}`); }} />}
     </>
+  );
+}
+
+function ChannelsDialog({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string) => void }) {
+  const [list, setList] = useState<Channel[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => { api<Channel[]>("/api/messages/channels").then(setList).catch((e) => setError(e.message)); }, []);
+  const open = async (ch: Channel) => {
+    try { onOpen(ch.joined && ch.conversationId ? ch.conversationId : (await api<{ id: string }>(`/api/messages/channels/${ch.productLineId}/join`, { method: "POST" })).id); }
+    catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <Modal title="Product line channels" onClose={onClose}>
+      {error && <div className="error">{error}</div>}
+      <p className="muted">One open channel for each product line. Join the ones you work on, and leave any time from People.</p>
+      {list === null && !error && <Loading label="Loading channels…" />}
+      {list?.length === 0 && <EmptyState icon="chat" title="No product lines yet" hint="Channels appear here once Engineering adds product lines." />}
+      <div className="pick-list">
+        {list?.map((ch) => (
+          <button key={ch.productLineId} className="pick-row person" onClick={() => open(ch)}>
+            <span className="avatar sm group">#</span>
+            <span>{ch.name}{ch.description && <small> · {ch.description}</small>}</span>
+            <small>{ch.joined ? "Open" : `Join${ch.members ? ` · ${ch.members} in` : ""}`}</small>
+          </button>
+        ))}
+      </div>
+    </Modal>
   );
 }
 
@@ -94,8 +124,9 @@ function StartDialog({ kind, onClose, onStarted }: { kind: "direct" | "group"; o
   );
 }
 
-function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; onGone: () => void }) {
+export function Thread({ id, onChanged, onGone, embedded }: { id: string; onChanged: () => void; onGone: () => void; embedded?: boolean }) {
   const { can, state } = useAuth();
+  const navigate = useNavigate();
   const me = state.status === "signedIn" ? state.me : null;
   const [typing, setTyping] = useState<string[]>([]);
   const [mention, setMention] = useState<{ start: number; query: string; pick: number } | null>(null);
@@ -212,12 +243,13 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
   return (
     <div className={`msg-pane${dragging ? " dragging" : ""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }} onDrop={onDrop}>
       <header className="thread-head">
-        <button className="mini ghost back" onClick={onGone} aria-label="Back to conversations">←</button>
-        <span className={`avatar${conv.kind === "group" ? " group" : ""}`}>{conv.kind === "group" ? "#" : <Face id={conv.members.find((m) => m.id !== meId)?.id} name={conv.name} />}</span>
-        <div className="thread-title"><b>{conv.name}</b><small>{conv.kind === "group" ? `${conv.members.length} people · ${conv.members.map((m) => m.displayName).join(", ")}` : "Direct message"}</small></div>
+        {!embedded && <button className="mini ghost back" onClick={onGone} aria-label="Back to conversations">←</button>}
+        <span className={`avatar${conv.kind !== "direct" ? " group" : ""}`}>{conv.kind !== "direct" ? convBadge(conv.kind) : <Face id={conv.members.find((m) => m.id !== meId)?.id} name={conv.name} />}</span>
+        <div className="thread-title"><b>{conv.name}</b><small>{conv.kind === "direct" ? "Direct message" : `${conv.kind === "wo" ? "Work order chat · " : conv.kind === "channel" ? "Product line channel · " : ""}${conv.members.length} people · ${conv.members.map((m) => m.displayName).join(", ")}`}</small></div>
         <span className="spacer" />
+        {conv.kind === "wo" && conv.workOrderId && !embedded && <button className="btn ghost" onClick={() => navigate(`/work-orders/${conv.workOrderId}`)}>Open work order</button>}
         <button className={`btn ghost${panel === "files" ? " on" : ""}`} onClick={() => setPanel(panel === "files" ? null : "files")}>Files ({conv.files.length})</button>
-        {conv.kind === "group" && <button className={`btn ghost${panel === "people" ? " on" : ""}`} onClick={() => setPanel(panel === "people" ? null : "people")}>People</button>}
+        {conv.kind !== "direct" && <button className={`btn ghost${panel === "people" ? " on" : ""}`} onClick={() => setPanel(panel === "people" ? null : "people")}>People</button>}
       </header>
       {conv.pinned.length > 0 && (
         <div className="pin-bar">

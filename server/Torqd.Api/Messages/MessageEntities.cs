@@ -4,6 +4,10 @@ public static class ConversationKind
 {
     public const string Direct = "direct";
     public const string Group = "group";
+    /// <summary>The chat on one work order.</summary>
+    public const string WorkOrder = "wo";
+    /// <summary>An open channel for one product line.</summary>
+    public const string Channel = "channel";
 }
 
 /// <summary>A direct conversation between two people, or a named group.</summary>
@@ -15,6 +19,8 @@ public class Conversation
     public string? Name { get; set; }
     /// <summary>For direct conversations: both user ids in order, so a pair only ever has one conversation.</summary>
     public string? DirectKey { get; set; }
+    public Guid? WorkOrderId { get; set; }
+    public Guid? ProductLineId { get; set; }
     public Guid? CreatedById { get; set; }
     public string? CreatedByName { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

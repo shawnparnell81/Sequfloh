@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
@@ -93,6 +94,42 @@ public static class MessageEndpoints
             return Results.Created($"/api/messages/conversations/{c.Id}", new { id = c.Id });
         }).RequireAny(Permissions.MessagesGroups);
 
+        // The chat on a work order: one per order; opening it joins you.
+        g.MapPost("/wo/{woId:guid}", async (Guid woId, TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            if (!await current.HasAsync(Permissions.WoView)) return Results.NotFound();
+            var wo = await db.WorkOrders.AsNoTracking().Where(w => w.Id == woId).Select(w => new { w.Id, w.Number }).FirstOrDefaultAsync();
+            if (wo is null) return Results.NotFound();
+            var c = await JoinLinkedAsync(db, me, x => x.WorkOrderId == woId,
+                () => new Conversation { Kind = ConversationKind.WorkOrder, WorkOrderId = woId, Name = Cap(wo.Number) }, announce: false);
+            return Results.Ok(new { id = c.Id });
+        }).RequireAny(Permissions.MessagesUse);
+
+        // One open channel per product line; anyone who uses messages can join or leave.
+        g.MapGet("/channels", async (TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var lines = await db.ProductLines.AsNoTracking().Where(p => !p.IsHidden).OrderBy(p => p.SortOrder).ThenBy(p => p.Name).Select(p => new { p.Id, p.Name, p.Description }).ToListAsync();
+            var chans = await db.Conversations.AsNoTracking().Where(c => c.ProductLineId != null)
+                .Select(c => new { c.Id, c.ProductLineId, members = db.ConversationMembers.Count(m => m.ConversationId == c.Id), joined = db.ConversationMembers.Any(m => m.ConversationId == c.Id && m.UserId == me.Id) }).ToListAsync();
+            return Results.Ok(lines.Select(p =>
+            {
+                var ch = chans.FirstOrDefault(c => c.ProductLineId == p.Id);
+                return new { productLineId = p.Id, p.Name, p.Description, conversationId = ch?.Id, members = ch?.members ?? 0, joined = ch?.joined ?? false };
+            }));
+        }).RequireAny(Permissions.MessagesUse);
+
+        g.MapPost("/channels/{lineId:guid}/join", async (Guid lineId, TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var line = await db.ProductLines.AsNoTracking().FirstOrDefaultAsync(p => p.Id == lineId && !p.IsHidden);
+            if (line is null) return Results.NotFound();
+            var c = await JoinLinkedAsync(db, me, x => x.ProductLineId == lineId,
+                () => new Conversation { Kind = ConversationKind.Channel, ProductLineId = lineId, Name = Cap(line.Name) }, announce: true);
+            return Results.Ok(new { id = c.Id });
+        }).RequireAny(Permissions.MessagesUse);
+
         g.MapGet("/conversations/{id:guid}", async (Guid id, TorqdDb db, CurrentUser current) =>
         {
             var me = (await current.GetAsync())!;
@@ -107,7 +144,7 @@ public static class MessageEndpoints
                 .OrderByDescending(m => m.PinnedAt).Take(MaxPins).Select(m => new { m.Id, m.SenderName, m.Body, m.CreatedAt, m.PinnedAt, m.PinnedByName }).ToListAsync();
             return Results.Ok(new
             {
-                c.Id, c.Kind, name = await NameForAsync(db, c, me.Id), c.CreatedByName, c.CreatedAt, members, files, pinned,
+                c.Id, c.Kind, name = await NameForAsync(db, c, me.Id), c.CreatedByName, c.CreatedAt, members, files, pinned, c.WorkOrderId, c.ProductLineId,
                 canManage = c.Kind == ConversationKind.Group && (members.Any(m => m.Id == me.Id && m.IsOwner) || await current.HasAsync(Permissions.MessagesGroups)),
                 canModerate = await current.HasAsync(Permissions.MessagesManage),
             });
@@ -225,6 +262,7 @@ public static class MessageEndpoints
 
             var msg = new Message { ConversationId = id, SenderId = me.Id, SenderName = me.DisplayName, Body = body };
             db.Messages.Add(msg);
+            if (c.Kind is ConversationKind.WorkOrder or ConversationKind.Channel && body.Contains('@')) await AddMentionedAsync(db, c, body, msg.CreatedAt, ct);
             var actor = new Actor(me.Id, me.DisplayName);
             foreach (var f in form.Files)
             {
@@ -365,6 +403,44 @@ public static class MessageEndpoints
         return UnreadQuery(db, me).Where(m => m.Body.Contains(tag));
     }
 
+    static string Cap(string s) => s.Length > 120 ? s[..120] : s;
+
+    /// <summary>Finds or makes the one conversation linked to a work order or product line, and joins you to it.</summary>
+    static async Task<Conversation> JoinLinkedAsync(TorqdDb db, User me, Expression<Func<Conversation, bool>> which, Func<Conversation> make, bool announce)
+    {
+        var c = await db.Conversations.FirstOrDefaultAsync(which);
+        if (c is null)
+        {
+            c = make();
+            c.CreatedById = me.Id; c.CreatedByName = me.DisplayName;
+            db.Conversations.Add(c);
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException) { db.ChangeTracker.Clear(); c = await db.Conversations.FirstAsync(which); } // made at the same moment by someone else
+        }
+        if (!await IsMemberAsync(db, c.Id, me.Id))
+        {
+            db.ConversationMembers.Add(new ConversationMember { ConversationId = c.Id, UserId = me.Id });
+            if (announce) db.Messages.Add(System(c.Id, $"{me.DisplayName} joined."));
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException) { db.ChangeTracker.Clear(); } // joined at the same moment in another tab
+        }
+        return c;
+    }
+
+    /// <summary>In a work order chat or channel, @naming someone who hasn't joined brings them in, so the mention reaches their bell.</summary>
+    static async Task AddMentionedAsync(TorqdDb db, Conversation c, string body, DateTime at, CancellationToken ct)
+    {
+        var have = db.ConversationMembers.Where(m => m.ConversationId == c.Id).Select(m => m.UserId);
+        var q = Messagers(db).Where(u => !have.Contains(u.Id));
+        if (c.Kind == ConversationKind.WorkOrder)
+            q = q.Where(u => db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission == Permissions.WoView)));
+        var named = (await q.Select(u => new { u.Id, u.DisplayName }).ToListAsync(ct)).Where(u => body.Contains("@" + u.DisplayName)).ToList();
+        if (named.Count == 0) return;
+        // A millisecond before the message, so the mention counts as unread for them.
+        foreach (var u in named) db.ConversationMembers.Add(new ConversationMember { ConversationId = c.Id, UserId = u.Id, JoinedAt = at, LastReadAt = at.AddMilliseconds(-1) });
+        db.Messages.Add(new Message { ConversationId = c.Id, Kind = MessageKind.System, SenderName = "TORQ'D", Body = $"{string.Join(", ", named.Select(u => u.DisplayName))} joined from a mention.", CreatedAt = at.AddMilliseconds(1) });
+    }
+
     public static string DirectKey(Guid a, Guid b) => string.CompareOrdinal(a.ToString(), b.ToString()) < 0 ? $"{a}:{b}" : $"{b}:{a}";
 
     public static Task<bool> IsMemberAsync(TorqdDb db, Guid conversationId, Guid userId) =>
@@ -386,7 +462,7 @@ public static class MessageEndpoints
 
     static async Task<string> NameForAsync(TorqdDb db, Conversation c, Guid me)
     {
-        if (c.Kind == ConversationKind.Group) return c.Name ?? "Group";
+        if (c.Kind != ConversationKind.Direct) return c.Name ?? "Group";
         return await db.ConversationMembers.Where(m => m.ConversationId == c.Id && m.UserId != me).Join(db.Users, m => m.UserId, u => u.Id, (m, u) => u.DisplayName).FirstOrDefaultAsync() ?? "Just you";
     }
 
@@ -410,7 +486,7 @@ public static class MessageEndpoints
             var preview = lm is null ? "" : lm.DeletedAt is not null ? "Message deleted" : lm.Body.Length > 0 ? lm.Body : lf is null ? "" : lf.n == 1 ? $"📎 {lf.first}" : $"📎 {lf.n} files";
             return new
             {
-                x.c.Id, x.c.Kind, name = x.c.Kind == ConversationKind.Group ? x.c.Name : others.FirstOrDefault() ?? "Just you", members = others,
+                x.c.Id, x.c.Kind, name = x.c.Kind != ConversationKind.Direct ? x.c.Name : others.FirstOrDefault() ?? "Just you", members = others,
                 peerId = x.c.Kind == ConversationKind.Direct ? members.FirstOrDefault(m => m.ConversationId == x.c.Id && m.Id != me)?.Id : null,
                 lastAt = lm?.CreatedAt ?? x.c.CreatedAt, lastFrom = lm is null || lm.Kind == MessageKind.System ? null : lm.SenderId == me ? "You" : lm.SenderName,
                 preview = preview.Length > 140 ? preview[..140] + "…" : preview, unread = unread.FirstOrDefault(u => u.Key == x.c.Id)?.n ?? 0,

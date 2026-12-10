@@ -1,9 +1,13 @@
 import { fmtDay, fmtTime, fmtWeekdayDay } from "./dates";
 
-export type ConvRow = { id: string; kind: "direct" | "group"; name: string; members: string[]; peerId?: string | null; lastAt: string; lastFrom: string | null; preview: string; unread: number };
+export type ConvKind = "direct" | "group" | "wo" | "channel";
+export type ConvRow = { id: string; kind: ConvKind; name: string; members: string[]; peerId?: string | null; lastAt: string; lastFrom: string | null; preview: string; unread: number };
 export type Member = { id: string; displayName: string; isActive: boolean; isOwner: boolean; joinedAt: string };
 export type ConvFile = { id: string; fileId: string; name: string; version: number; size: number; senderName: string; createdAt: string; messageId: string };
-export type ConvDetail = { id: string; kind: "direct" | "group"; name: string; createdByName: string | null; createdAt: string; members: Member[]; files: ConvFile[]; pinned: Pinned[]; canManage: boolean; canModerate: boolean };
+export type ConvDetail = { id: string; kind: ConvKind; name: string; workOrderId?: string | null; productLineId?: string | null; createdByName: string | null; createdAt: string; members: Member[]; files: ConvFile[]; pinned: Pinned[]; canManage: boolean; canModerate: boolean };
+export type Channel = { productLineId: string; name: string; description: string | null; conversationId: string | null; members: number; joined: boolean };
+/** The avatar text for a conversation that isn't a person. */
+export const convBadge = (kind: ConvKind) => (kind === "wo" ? "WO" : kind === "direct" ? "" : "#");
 export type Pinned = { id: string; senderName: string; body: string; createdAt: string; pinnedAt: string; pinnedByName: string | null };
 export type Attachment = { id: string; fileId: string; name: string; version: number; size: number };
 export type Reaction = { emoji: string; count: number; mine: boolean; names: string[] };

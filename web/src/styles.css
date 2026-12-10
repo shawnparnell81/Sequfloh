@@ -1345,3 +1345,10 @@ label.pick-row.person { cursor: pointer; }
 .qd-big { font-family: var(--mono); font-size: 34px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
 .qd-big small { font-family: var(--sans); font-size: 13px; color: var(--ink-3); font-weight: 600; }
 .qd-defects { font-size: 13px; margin: 10px 0 0; }
+
+/* Work order chat */
+.wo-chat { margin-top: 18px; }
+.wo-chat-closed { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border: 1px dashed var(--line-2); border-radius: var(--radius-lg); background: var(--surface); }
+.wo-chat-closed .muted { font-size: 13px; max-width: 560px; }
+.wo-chat-box { display: flex; height: 540px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
+.wo-chat-box .msg-pane { flex: 1; }
