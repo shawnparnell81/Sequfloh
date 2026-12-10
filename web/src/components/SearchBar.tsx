@@ -5,6 +5,7 @@ import { ScanDetector } from "../lib/scanner";
 import { findScreens } from "../lib/screens";
 import { useAuth } from "../lib/auth";
 import { CameraScan } from "./CameraScan";
+import { readSaved, remember, savePins, togglePin, type Saved } from "../lib/recent";
 
 function isEditable(el: Element | null) {
   if (!el) return false;
@@ -21,7 +22,12 @@ export function SearchBar() {
   const [note, setNote] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { can, state } = useAuth();
+  const me = state.status === "signedIn" ? state.me : null;
+  const [pins, setPins] = useState<Saved[]>([]);
+  const [recent, setRecent] = useState<Saved[]>([]);
+  useEffect(() => { setPins(me ? readSaved("pins", me.id) : []); setRecent(me ? readSaved("recent", me.id) : []); }, [me?.id]);
+  const pin = (h: Saved) => { if (!me) return; const next = togglePin(pins, h); setPins(next); savePins(me.id, next); };
 
   const run = async (term: string, fromScan = false) => {
     const t = term.trim();
@@ -63,13 +69,32 @@ export function SearchBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const go = (h: SearchHit) => { navigate(h.path); setOpen(false); setQ(""); };
+  const go = (h: SearchHit | Saved) => {
+    if (me && h.kind !== "page") { remember(me.id, h); setRecent(readSaved("recent", me.id)); }
+    navigate(h.path); setOpen(false); setQ("");
+  };
+  const pinnable = (h: SearchHit | Saved) => h.kind !== "page";
+  const row = (h: SearchHit | Saved, k: string) => {
+    const on = pins.some((p) => p.path === h.path);
+    return (
+      <div className="hit-row" key={k}>
+        <button className="hit" onMouseDown={(e) => e.preventDefault()} onClick={() => go(h)}>
+          <span className={`kind k-${h.kind}`}>{h.kind}</span>
+          <span className="hit-title">{h.title}</span>
+          {h.detail && <span className="hit-detail">{h.detail}</span>}
+        </button>
+        {pinnable(h) && <button type="button" className={`hit-pin${on ? " on" : ""}`} aria-pressed={on} aria-label={on ? `Unpin ${h.title}` : `Pin ${h.title}`} title={on ? "Unpin" : "Pin"}
+          onMouseDown={(e) => e.preventDefault()} onClick={() => pin(h)}>{on ? "★" : "☆"}</button>}
+      </div>
+    );
+  };
+  const recentOnly = recent.filter((r) => !pins.some((p) => p.path === r.path));
 
   return (
     <div className="scanbar">
       <span className="bc" aria-hidden><i /><i /><i /><i /><i /><i /><i /></span>
       <input ref={input} type="search" value={q} placeholder="Scan, search records or open a screen" aria-label="Scan or search"
-        onChange={(e) => setQ(e.target.value)} onFocus={() => q && setOpen(true)}
+        onChange={(e) => setQ(e.target.value)} onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
@@ -82,16 +107,18 @@ export function SearchBar() {
         }} />
       <button className="cam" title="Scan with camera" aria-label="Scan with camera" onClick={() => setCamera(true)}>◉</button>
       <kbd>Ctrl K</kbd>
-      {open && (hits.length > 0 || note) && (
+      {open && q && (hits.length > 0 || note) && (
         <div className="hits">
           {note && <div className="hit-note">{note}</div>}
-          {hits.map((h) => (
-            <button key={h.kind + h.path} className="hit" onMouseDown={(e) => e.preventDefault()} onClick={() => go(h)}>
-              <span className={`kind k-${h.kind}`}>{h.kind}</span>
-              <span className="hit-title">{h.title}</span>
-              {h.detail && <span className="hit-detail">{h.detail}</span>}
-            </button>
-          ))}
+          {hits.map((h) => row(h, h.kind + h.path))}
+        </div>
+      )}
+      {open && !q && (pins.length > 0 || recentOnly.length > 0) && (
+        <div className="hits">
+          {pins.length > 0 && <div className="hit-group">Pinned</div>}
+          {pins.map((h) => row(h, "p" + h.path))}
+          {recentOnly.length > 0 && <div className="hit-group">Recent</div>}
+          {recentOnly.map((h) => row(h, "r" + h.path))}
         </div>
       )}
       {camera && <CameraScan onClose={() => setCamera(false)} onCode={(c) => { setCamera(false); setQ(c); run(c, true); }} />}

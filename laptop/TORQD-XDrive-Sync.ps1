@@ -9,6 +9,8 @@ Nothing in TORQ'D is ever deleted, renamed or renumbered by this program.
   -Watch    Keeps running while you're logged on: sends a saved file about a minute
             after it's saved, and does a full catch-up scan at start, after the
             laptop wakes up, and every 10 minutes. This is what the scheduled task runs.
+            The scan copies new files first. Files that are the same size as the app
+            copy are compared after that, so the compare cannot hold the copy back.
   (none)    One full scan, then stops.
 
 Left out, here and again on the server: pictures, CAD files, backup and batch files,
@@ -404,56 +406,101 @@ function Invoke-Pass($cfg, $client, $state, $entries, [string]$Kind, [int]$Scann
     foreach ($e in $entries) { $queue.Add($e) }
     $total = $entries.Count
     $settled = 0
+    $handled = 0
     $hashes = @{}
-    $round = 0
-    while ($queue.Count -gt 0 -and $round -lt 3) {
-        $round++
-        $again = New-Object System.Collections.Generic.List[object]
-        for ($i = 0; $i -lt $queue.Count; $i += $BatchSize) {
-            $batch = $queue.GetRange($i, [Math]::Min($BatchSize, $queue.Count - $i))
-            $items = @($batch | ForEach-Object { @{ target = $_.Target; path = $_.Rel; size = $_.Size; modified = $_.Modified.ToString('o'); sha256 = $hashes[$_.Key] } })
+    $defer = New-Object System.Collections.Generic.List[object]
+    # Pass 1. Decide every file and copy the new and changed ones. A file that is the same size as the
+    # app copy is set aside here: reading it from the X: drive can take a long time, and doing that
+    # before the copy is what left the log sitting on "Checked 13" while nothing new was added.
+    for ($i = 0; $i -lt $queue.Count; $i += $BatchSize) {
+        $batch = $queue.GetRange($i, [Math]::Min($BatchSize, $queue.Count - $i))
+        $items = @($batch | ForEach-Object { @{ target = $_.Target; path = $_.Rel; size = $_.Size; modified = $_.Modified.ToString('o') } })
+        $res = Send-Json $client "$($cfg.ServerUrl)/api/xdrive/check" @{ runId = $runId; kind = $Kind; computer = $env:COMPUTERNAME; dryRun = [bool]$DryRun; items = $items }
+        for ($j = 0; $j -lt $batch.Count; $j++) {
+            $e = $batch[$j]; $r = $res.results[$j]
+            $handled++
+            switch ($r.action) {
+                { $_ -eq 'would-check' -or ($_ -eq 'need-hash' -and $DryRun) } {
+                    $counts.wouldcheck++
+                    $settled++
+                    if ($null -ne $dryList) { $dryList.Add([pscustomobject]@{ Target = $e.Target; Path = $e.Rel; Action = 'would-check'; Note = 'Same size as the app copy. The dry run does not compare the contents; the real sync does.' }) }
+                    break
+                }
+                'need-hash' {
+                    $defer.Add($e)
+                    break
+                }
+                { $_ -in 'new', 'update' } {
+                    $settled++
+                    if ($DryRun) { $counts[$r.action]++; $dryList.Add([pscustomobject]@{ Target = $e.Target; Path = $e.Rel; Action = $r.action; Note = [string]$r.message }); break }
+                    $out = Send-File $cfg $client $e $runId $Kind
+                    if ($out -eq 'busy') { $counts.busy++ } else { Set-State $state $e $out; if ($counts.ContainsKey($out)) { $counts[$out]++ } else { $counts.skipped++ } }
+                    break
+                }
+                default {
+                    $settled++
+                    if ($DryRun) {
+                        if ($r.action -ne 'unchanged') { $dryList.Add([pscustomobject]@{ Target = $e.Target; Path = $e.Rel; Action = $r.action; Note = $r.message }) }
+                        if ($r.action -eq 'unchanged') { $counts.unchanged++ } elseif ($r.action -eq 'error') { $counts.error++ } else { $counts.skipped++ }
+                    } else {
+                        Set-State $state $e $r.action
+                        if ($r.action -in 'conflict', 'locked', 'review', 'error') { Write-Log ("{0}: {1} - {2}" -f $r.action, $e.Rel, $r.message) }
+                        elseif ($r.action -eq 'skipped' -and $r.message) {
+                            $mk = [string]$r.message
+                            if (-not $skipLogged.ContainsKey($mk)) { $skipLogged[$mk] = $true; Write-Log ("skipped: {0} - {1}" -f $e.Rel, $r.message) }
+                        }
+                        if ($r.action -eq 'unchanged') { $counts.unchanged++ } elseif ($r.action -eq 'error') { $counts.error++ } else { $counts.skipped++ }
+                    }
+                    break
+                }
+            }
+        }
+        if (-not $DryRun) { Save-State $state }
+        $line = "Checked {0} of {1}. Added {2}, updated {3}." -f $handled, $total, $counts.added, $counts.updated
+        if ($DryRun) { Write-Host $line } else { Write-Log $line }
+    }
+    # Pass 2. The new files are already copied. Compare the same-size files, in batches, and remember each result
+    # so a restart does not read them all again.
+    if ($defer.Count -gt 0) {
+        if (-not $DryRun) { Write-Log ("New files are copied. Comparing {0} files that are the same size as the app copy." -f $defer.Count) }
+        $compared = 0
+        for ($i = 0; $i -lt $defer.Count; $i += $BatchSize) {
+            $slice = $defer.GetRange($i, [Math]::Min($BatchSize, $defer.Count - $i))
+            $ready = New-Object System.Collections.Generic.List[object]
+            foreach ($e in $slice) {
+                try { $hashes[$e.Key] = Get-Sha $e.Full; $ready.Add($e) }
+                catch { $counts.busy++; $settled++ }
+            }
+            if ($ready.Count -eq 0) { continue }
+            $items = @($ready | ForEach-Object { @{ target = $_.Target; path = $_.Rel; size = $_.Size; modified = $_.Modified.ToString('o'); sha256 = $hashes[$_.Key] } })
             $res = Send-Json $client "$($cfg.ServerUrl)/api/xdrive/check" @{ runId = $runId; kind = $Kind; computer = $env:COMPUTERNAME; dryRun = [bool]$DryRun; items = $items }
-            for ($j = 0; $j -lt $batch.Count; $j++) {
-                $e = $batch[$j]; $r = $res.results[$j]
+            for ($j = 0; $j -lt $ready.Count; $j++) {
+                $e = $ready[$j]; $r = $res.results[$j]
+                $compared++
+                if ($r.action -eq 'need-hash') { $counts.busy++; $settled++; continue }
                 switch ($r.action) {
-                    { $_ -eq 'would-check' -or ($_ -eq 'need-hash' -and $DryRun) } {
-                        # Dry run: don't read the file from the X: drive just to compare its contents.
-                        $counts.wouldcheck++
-                        $settled++
-                        if ($null -ne $dryList) { $dryList.Add([pscustomobject]@{ Target = $e.Target; Path = $e.Rel; Action = 'would-check'; Note = 'Same size as the app copy. The dry run does not compare the contents; the real sync does.' }) }
-                        break
-                    }
-                    'need-hash' {
-                        try { $hashes[$e.Key] = Get-Sha $e.Full; $again.Add($e) }
-                        catch { $counts.busy++; $settled++ }
-                    }
                     { $_ -in 'new', 'update' } {
                         $settled++
-                        if ($DryRun) { $counts[$r.action]++; $dryList.Add([pscustomobject]@{ Target = $e.Target; Path = $e.Rel; Action = $r.action; Note = [string]$r.message }); break }
                         $out = Send-File $cfg $client $e $runId $Kind
                         if ($out -eq 'busy') { $counts.busy++ } else { Set-State $state $e $out; if ($counts.ContainsKey($out)) { $counts[$out]++ } else { $counts.skipped++ } }
+                        break
                     }
                     default {
                         $settled++
-                        if ($DryRun) {
-                            if ($r.action -ne 'unchanged') { $dryList.Add([pscustomobject]@{ Target = $e.Target; Path = $e.Rel; Action = $r.action; Note = $r.message }) }
-                            if ($r.action -eq 'unchanged') { $counts.unchanged++ } elseif ($r.action -eq 'error') { $counts.error++ } else { $counts.skipped++ }
-                        } else {
-                            Set-State $state $e $r.action
-                            if ($r.action -in 'conflict', 'locked', 'review', 'error') { Write-Log ("{0}: {1} - {2}" -f $r.action, $e.Rel, $r.message) }
-                            elseif ($r.action -eq 'skipped' -and $r.message) {
-                                $mk = [string]$r.message
-                                if (-not $skipLogged.ContainsKey($mk)) { $skipLogged[$mk] = $true; Write-Log ("skipped: {0} - {1}" -f $e.Rel, $r.message) }
-                            }
-                            if ($r.action -eq 'unchanged') { $counts.unchanged++ } elseif ($r.action -eq 'error') { $counts.error++ } else { $counts.skipped++ }
+                        Set-State $state $e $r.action
+                        if ($r.action -in 'conflict', 'locked', 'review', 'error') { Write-Log ("{0}: {1} - {2}" -f $r.action, $e.Rel, $r.message) }
+                        elseif ($r.action -eq 'skipped' -and $r.message) {
+                            $mk = [string]$r.message
+                            if (-not $skipLogged.ContainsKey($mk)) { $skipLogged[$mk] = $true; Write-Log ("skipped: {0} - {1}" -f $e.Rel, $r.message) }
                         }
+                        if ($r.action -eq 'unchanged') { $counts.unchanged++ } elseif ($r.action -eq 'error') { $counts.error++ } else { $counts.skipped++ }
+                        break
                     }
                 }
             }
             if (-not $DryRun) { Save-State $state }
-            if ($DryRun) { Write-Host ("Checked {0} of {1}" -f $settled, $total) } else { Write-Log ("Checked {0} of {1}" -f $settled, $total) }
+            if (-not $DryRun) { Write-Log ("Compared {0} of {1} same-size files. Added {2}, updated {3}." -f $compared, $defer.Count, $counts.added, $counts.updated) }
         }
-        $queue = $again
     }
     if (-not $DryRun -and ($Kind -eq 'scan' -or $entries.Count -gt 0)) {
         $errs = @($problems | Select-Object -First 50 | ForEach-Object { @{ path = $_.path; message = $_.message } })

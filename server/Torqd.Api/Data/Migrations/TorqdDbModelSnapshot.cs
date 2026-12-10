@@ -2078,6 +2078,13 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("PhotoAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Presence")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<Guid?>("SiteId")
                         .HasColumnType("uuid");
 
@@ -2146,6 +2153,28 @@ namespace Torqd.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("user_invites", (string)null);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.UserPhoto", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Bytes")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("user_photos", (string)null);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.UserRole", b =>
@@ -4507,6 +4536,15 @@ namespace Torqd.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("SiteId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.UserPhoto", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.User", null)
+                        .WithOne()
+                        .HasForeignKey("Torqd.Api.Domain.UserPhoto", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.UserRole", b =>

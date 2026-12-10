@@ -4,12 +4,15 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { clock, HAS_TIME, hours, initials, isOverdue, todayYmd, totalSeconds, type Board, type FaiReviewItem, type WoCard, type WoType } from "../../lib/wo";
+import { Face } from "../../components/Face";
 import { fmtDate } from "../admin/AdminFrame";
 import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
 import { DueTag } from "../../components/DueTag";
 import { floorMove } from "../../lib/floorMoves";
+import { useCountUp } from "../../components/CountUp";
+import { SkeletonBoard } from "../../components/Skeleton";
 
 const POLL_MS = 10_000;
 
@@ -152,7 +155,7 @@ export function ShopFloor() {
             <button className={filter === "overdue" ? "on" : ""} onClick={() => setFilter("overdue")}>Overdue{overdue > 0 ? ` (${overdue})` : ""}</button>
             <button className="ghost" onClick={() => window.print()}>Print board</button>
           </div>
-          {!board && <div className="busy">Loading the floor…</div>}
+          {!board && <SkeletonBoard label="Loading the floor…" />}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
           )}
@@ -263,7 +266,7 @@ export function ShopFloor() {
                       <div className="t-title">{o.title}</div>
                       <div className="t-state">
                         {o.status === "New" && <span className="unclaimed">Unclaimed{can("wo.work") && " · tap to claim"}</span>}
-                        {o.crew.length > 0 && <span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName} className={o.running.some((r) => r.userId === c.userId) ? "live" : ""}>{initials(c.userName)}</i>)}{o.crew.length > 4 && <i>+{o.crew.length - 4}</i>}</span>}
+                        {o.crew.length > 0 && <span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName} className={o.running.some((r) => r.userId === c.userId) ? "live" : ""}><Face id={c.userId} name={c.userName} /></i>)}{o.crew.length > 4 && <i>+{o.crew.length - 4}</i>}</span>}
                         {o.status === "In work" && <span className={`timer${o.running.length ? " on" : ""}`}><i />{clock(totalSeconds(o, at))}</span>}
                         {o.status === "On hold" && <span className="held">Hold: {o.holdReason}</span>}
                         {o.status === "Closed" && <span className="closed-by">✓ Closed by {o.closedByName ? initials(o.closedByName) : "—"} · {hours(o.loggedSeconds)}</span>}
@@ -306,7 +309,7 @@ export function ShopFloor() {
           {board?.onFloor.length === 0 && <div className="aside-empty">Nobody is clocked in.</div>}
           {board?.onFloor.map((p) => (
             <div key={p.userId} className="who" onClick={() => p.workOrderId && navigate(`/work-orders/${p.workOrderId}`)}>
-              <i>{initials(p.userName)}</i>
+              <i><Face id={p.userId} name={p.userName} /></i>
               <div><b>{p.userName}</b><small className="mono">{p.workOrderNumber ?? p.activity ?? "General work"}</small></div>
               <span className="mono">{clock((at - Date.parse(p.startedAt)) / 1000).replace(/^00:/, "")}</span>
             </div>
@@ -321,7 +324,8 @@ export function ShopFloor() {
 }
 
 function Counter({ n, label, tone }: { n: number | undefined; label: string; tone: string }) {
-  return <div className={`counter t-${tone}`}><b>{n === undefined ? "–" : String(n).padStart(2, "0")}</b><small>{label}</small></div>;
+  const v = useCountUp(n);
+  return <div className={`counter t-${tone}`}><b>{v === undefined ? "–" : String(v).padStart(2, "0")}</b><small>{label}</small></div>;
 }
 
 type MenuItem = { label: string; run: () => void; tone?: string };

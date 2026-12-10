@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { fmtDateTime } from "../../lib/dates";
 import { statusTone, type EntryRow } from "../../lib/builtForms";
 import { FormsFrame } from "./FormsFrame";
+import { PrintButton } from "../../components/RecordBar";
 
 /** Every record filled from a built form, newest first. */
 export function BuiltRecords() {
@@ -20,6 +21,7 @@ export function BuiltRecords() {
       <div className="pm-tools no-print">
         <input type="search" className="pm-search narrow" placeholder="Search record number or reference" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="chips-filter">{["", "Draft", "Submitted", "Signed off"].map((s) => <button key={s} className={status === s ? "on" : ""} onClick={() => setStatus(s)}>{s || "All"}</button>)}</div>
+        <span className="spacer" /><PrintButton />
       </div>
       {rows && rows.length === 0 ? <div className="drop-empty"><b>No records yet</b><span>Open a released built form and fill a new record.</span></div> : rows && (
         <table className="grid-table">

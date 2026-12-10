@@ -2,14 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { Face } from "../../components/Face";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize } from "../../lib/files";
 import { saveToComputer } from "../../lib/save";
-import { dayLabel, EMOJI, groupsWith, initials, insertAt, isImage, listTime, onlyEmoji, QUICK_REACTIONS, timeShort, type Attachment, type ConvDetail, type ConvRow, type Msg, type Person } from "../../lib/messages";
+import { dayLabel, EMOJI, groupsWith, insertAt, isImage, listTime, onlyEmoji, QUICK_REACTIONS, timeShort, type Attachment, type ConvDetail, type ConvRow, type Msg, type Person } from "../../lib/messages";
 import { Hero } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { FolderPicker } from "../../components/FolderPicker";
 import { fmtDate } from "../admin/AdminFrame";
+import { Loading } from "../../components/Skeleton";
+import { EmptyState } from "../../components/EmptyState";
 
 export const UNREAD_EVENT = "torqd:unread";
 const ping = () => window.dispatchEvent(new Event(UNREAD_EVENT));
@@ -39,10 +42,10 @@ export function Messages() {
         {error && <div className="error" onClick={() => setError("")}>{error}</div>}
         <aside className="msg-list">
           <input className="pm-search" type="search" placeholder="Find a conversation" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          {convs && convs.length === 0 && <div className="msg-empty">No conversations yet. Start one with + New message.</div>}
+          {convs && convs.length === 0 && <EmptyState icon="chat" title="No conversations yet" hint="Start one with + New message. Emojis welcome." />}
           {shown.map((c) => (
             <button key={c.id} className={`conv-row${c.id === id ? " on" : ""}${c.unread > 0 ? " unread" : ""}`} onClick={() => navigate(`/messages/${c.id}`)}>
-              <span className={`avatar${c.kind === "group" ? " group" : ""}`}>{c.kind === "group" ? "#" : initials(c.name)}</span>
+              <span className={`avatar${c.kind === "group" ? " group" : ""}`}>{c.kind === "group" ? "#" : <Face id={c.peerId} name={c.name} />}</span>
               <span className="conv-main">
                 <span className="conv-top"><b>{c.name}</b><small>{listTime(c.lastAt)}</small></span>
                 <span className="conv-prev">{c.lastFrom && <i>{c.lastFrom}: </i>}{c.preview || (c.kind === "group" ? `${c.members.length + 1} people` : "No messages yet")}</span>
@@ -83,7 +86,7 @@ function StartDialog({ kind, onClose, onStarted }: { kind: "direct" | "group"; o
       <div className="pick-list">
         {list.length === 0 && <div className="muted">Nobody else can use messages yet. An Admin turns it on per role.</div>}
         {list.map((p) => kind === "direct"
-          ? <button key={p.id} className="pick-row person" onClick={() => go(p.id)}><span className="avatar sm">{initials(p.displayName)}</span><span>{p.displayName}</span><small>Message</small></button>
+          ? <button key={p.id} className="pick-row person" onClick={() => go(p.id)}><span className="avatar sm"><Face id={p.id} name={p.displayName} /></span><span>{p.displayName}</span><small>Message</small></button>
           : <label key={p.id} className={`pick-row person${picked.includes(p.id) ? " on" : ""}`}><input type="checkbox" checked={picked.includes(p.id)} onChange={(e) => setPicked(e.target.checked ? [...picked, p.id] : picked.filter((x) => x !== p.id))} /><span>{p.displayName}</span><small>{picked.includes(p.id) ? "In the group" : ""}</small></label>)}
       </div>
       {kind === "group" && <p className="hint">You'll own the group. You can add or remove people later; anyone can leave.</p>}
@@ -92,7 +95,8 @@ function StartDialog({ kind, onClose, onStarted }: { kind: "direct" | "group"; o
 }
 
 function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; onGone: () => void }) {
-  const { can } = useAuth();
+  const { can, state } = useAuth();
+  const meId = state.status === "signedIn" ? state.me.id : "";
   const [conv, setConv] = useState<ConvDetail | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [more, setMore] = useState(false);
@@ -162,12 +166,12 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
     } catch (e) { setError((e as Error).message); }
   };
 
-  if (!conv) return <div className="msg-pane"><div className="busy">{error || "Opening…"}</div></div>;
+  if (!conv) return <div className="msg-pane">{error ? <div className="error">{error}</div> : <Loading label="Opening conversation…" />}</div>;
   return (
     <div className={`msg-pane${dragging ? " dragging" : ""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }} onDrop={onDrop}>
       <header className="thread-head">
         <button className="mini ghost back" onClick={onGone} aria-label="Back to conversations">←</button>
-        <span className={`avatar${conv.kind === "group" ? " group" : ""}`}>{conv.kind === "group" ? "#" : initials(conv.name)}</span>
+        <span className={`avatar${conv.kind === "group" ? " group" : ""}`}>{conv.kind === "group" ? "#" : <Face id={conv.members.find((m) => m.id !== meId)?.id} name={conv.name} />}</span>
         <div className="thread-title"><b>{conv.name}</b><small>{conv.kind === "group" ? `${conv.members.length} people · ${conv.members.map((m) => m.displayName).join(", ")}` : "Direct message"}</small></div>
         <span className="spacer" />
         <button className={`btn ghost${panel === "files" ? " on" : ""}`} onClick={() => setPanel(panel === "files" ? null : "files")}>Files ({conv.files.length})</button>
@@ -178,7 +182,7 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
       <div className="thread-body">
         <div className="thread-scroll" ref={scroller}>
           {more && <button className="mini ghost older" onClick={older}>Show earlier messages</button>}
-          {msgs.length === 0 && <div className="msg-empty">No messages yet. Say hello, or drop a file here.</div>}
+          {msgs.length === 0 && <EmptyState icon="chat" title="No messages yet" hint="Say hello 👋 or drop a file here." />}
           {msgs.map((m, i) => {
             const prev = msgs[i - 1];
             const newDay = !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);
@@ -291,14 +295,14 @@ function PeoplePanel({ conv, onChanged, onLeft, onClose }: { conv: ConvDetail; o
       )}
       {conv.members.map((m) => (
         <div key={m.id} className="side-person">
-          <span className="avatar sm">{initials(m.displayName)}</span><span>{m.displayName}{m.isOwner && <small> · owner</small>}{!m.isActive && <small> · inactive</small>}</span>
+          <span className="avatar sm"><Face id={m.id} name={m.displayName} /></span><span>{m.displayName}{m.isOwner && <small> · owner</small>}{!m.isActive && <small> · inactive</small>}</span>
           {m.id === meId ? <button className="mini ghost danger-text" onClick={() => { if (confirm(`Leave ${conv.name}? You'll stop seeing it and its files.`)) act(() => api(`/api/messages/conversations/${conv.id}/members/${m.id}`, { method: "DELETE" }), onLeft); }}>Leave</button>
             : conv.canManage && <button className="mini ghost" onClick={() => act(() => api(`/api/messages/conversations/${conv.id}/members/${m.id}`, { method: "DELETE" }))}>Remove</button>}
         </div>
       ))}
       {conv.canManage && (adding ? (
         <div className="pick-list">{outside.length === 0 && <span className="muted">Everyone who can use messages is already here.</span>}
-          {outside.map((p) => <button key={p.id} className="pick-row person" onClick={() => act(async () => { await api(`/api/messages/conversations/${conv.id}/members`, { method: "POST", body: { userIds: [p.id] } }); })}><span className="avatar sm">{initials(p.displayName)}</span><span>{p.displayName}</span><small>Add</small></button>)}</div>
+          {outside.map((p) => <button key={p.id} className="pick-row person" onClick={() => act(async () => { await api(`/api/messages/conversations/${conv.id}/members`, { method: "POST", body: { userIds: [p.id] } }); })}><span className="avatar sm"><Face id={p.id} name={p.displayName} /></span><span>{p.displayName}</span><small>Add</small></button>)}</div>
       ) : <button className="mini" onClick={() => setAdding(true)}>+ Add people</button>)}
     </aside>
   );

@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MyDay } from "../lib/floor";
-import { api } from "../lib/api";
+import { api, upload } from "../lib/api";
+import { PRESENCE, patchFace, squarePhoto, useFace, type Presence } from "../lib/faces";
+import { Face } from "./Face";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
@@ -12,7 +14,8 @@ import { UpdateBanner } from "./UpdateBanner";
 import { BackButton } from "./BackButton";
 import { ArrangeTopBar } from "./ArrangeTopBar";
 import { useAppSettings } from "../lib/appSettings";
-import { logoUrl, useCompany } from "../lib/company";
+import { logoUrl, setThemePref, useCompany, useThemePref, type ThemePref } from "../lib/company";
+import { Toaster } from "../lib/toast";
 
 const phonePins = ["/", "/work-orders", "/files", "/messages"];
 
@@ -73,10 +76,22 @@ export function Shell({ children }: { children: ReactNode }) {
   const unread = useUnread(can("messages.use"));
   const badge = (path: string) => path === "/messages" && unread > 0 ? <span className="rail-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span> : null;
   const company = useCompany();
+  const theme = useThemePref();
   useAppSettings();
   const logo = logoUrl(company);
-  const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
-  const usual = defaultRail(showAdmin).filter((s) => !s.needs || can(s.needs));
+  const myFace = useFace(me?.id);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const faceCall = async (run: () => Promise<Partial<{ photoAt: string | null; presence: Presence | null }>>) => {
+    if (!me) return;
+    try { patchFace(me.id, await run()); } catch (e) { window.alert(e instanceof Error ? e.message : "That didn't save. Try again."); }
+  };
+  const setPresence = (p: Presence | null) => faceCall(() => api<{ presence: Presence | null }>("/api/me/presence", { method: "PUT", body: { presence: p } }));
+  const pickPhoto = (file?: File) => file && faceCall(async () => {
+    const form = new FormData();
+    form.append("file", await squarePhoto(file), "photo.jpg");
+    return upload<{ photoAt: string }>("/api/me/photo", form);
+  });
+  const usual = defaultRail(showAdmin).filter((s) => !s.needs || [s.needs].flat().some(can));
   const nav = applyRailOrder(usual, saved);
 
   const storeOrder = (paths: string[]) => {
@@ -102,10 +117,26 @@ export function Shell({ children }: { children: ReactNode }) {
         <SearchBar />
         {userId && <NotificationBell userId={userId} />}
         <div className="me-wrap">
-          <button className="me" onClick={() => setMenu((m) => !m)} aria-label="Account">{initials}</button>
+          <button className="me" onClick={() => setMenu((m) => !m)} aria-label="Account"><Face id={me?.id} name={me?.displayName ?? ""} /></button>
+          <input ref={photoInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
           {menu && (
             <div className="me-menu" onMouseLeave={() => setMenu(false)}>
               <div className="me-name">{me?.displayName}<small>{me?.email}</small></div>
+              <div className="me-status" role="group" aria-label="Your status">
+                {(Object.keys(PRESENCE) as Presence[]).map((p) => (
+                  <button type="button" key={p} aria-pressed={myFace?.presence === p} className={myFace?.presence === p ? "on" : ""} onClick={() => setPresence(myFace?.presence === p ? null : p)}>
+                    <span className={`face-dot ${p}`} />{PRESENCE[p]}
+                  </button>
+                ))}
+              </div>
+              <button type="button" onClick={() => { setMenu(false); photoInput.current?.click(); }}>{myFace?.photoAt ? "Change photo" : "Add a photo"}</button>
+              {myFace?.photoAt && <button type="button" onClick={() => { setMenu(false); faceCall(() => api<{ photoAt: null }>("/api/me/photo", { method: "DELETE" })); }}>Remove photo</button>}
+              <div className="me-theme" role="radiogroup" aria-label="Light or dark mode">
+                <span>Mode</span>
+                {([["light", "Light"], ["dark", "Dark"], ["", `Company (${company.mode === "dark" ? "dark" : "light"})`]] as [ThemePref, string][]).map(([v, label]) => (
+                  <button key={v || "company"} type="button" role="radio" aria-checked={theme === v} className={theme === v ? "on" : ""} onClick={() => setThemePref(v)}>{label}</button>
+                ))}
+              </div>
               <button type="button" onClick={() => { setMenu(false); setArrange(true); }}>Arrange the top bar</button>
               <button type="button" onClick={async () => { await signOut(); navigate("/"); }}>Sign out</button>
             </div>
@@ -123,6 +154,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
+      <Toaster />
 
       <nav className="dock no-print" aria-label="Stations">
         {nav.filter((s) => phonePins.includes(s.path)).map(link)}

@@ -4,7 +4,7 @@ import { applyRailOrder, defaultRail, menuStations, moveRail, parseMenuOrder, se
 describe("top menu", () => {
   it("puts Shop Floor first and keeps every other label", () => {
     expect(menuStations().map((s) => s.label)).toEqual([
-      "Floor", "Inspection", "Repair", "NCR", "FAI", "Development", "Work Orders",
+      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "FAI", "Development", "Work Orders",
       "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages",
     ]);
     expect(menuStations()[0]).toMatchObject({ path: "/", label: "Floor", title: "Shop Floor" });
@@ -22,7 +22,7 @@ describe("top menu", () => {
 
   it("leaves the station records themselves in their existing order", () => {
     expect(stations.map((s) => s.label)).toEqual([
-      "Inspection", "Repair", "NCR", "FAI", "Development", "Floor", "Work Orders", "Inspections",
+      "Quality", "Inspection", "Repair", "NCR", "FAI", "Development", "My Day", "Floor", "Work Orders", "Inspections",
       "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages",
     ]);
   });
@@ -30,7 +30,7 @@ describe("top menu", () => {
   it("applies a saved order and never brings Inspections back", () => {
     const items = defaultRail(true);
     expect(items.map((s) => s.label)).toEqual([
-      "Floor", "Inspection", "Repair", "NCR", "FAI", "Development", "Work Orders",
+      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "FAI", "Development", "Work Orders",
       "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages", "Admin",
     ]);
     expect(items.find((s) => s.path === "/m/ncr")?.needs).toBe("ncr.view");
@@ -38,7 +38,7 @@ describe("top menu", () => {
     const custom = applyRailOrder(items, ["/messages", "/admin", "/", "/inspections", "/nope", "/messages"]);
     expect(custom.map((s) => s.path)).toEqual([
       "/messages", "/admin", "/",
-      "/m/inspection", "/m/repair", "/m/ncr", "/m/fai", "/m/development",
+      "/my-day", "/quality", "/m/inspection", "/m/repair", "/m/ncr", "/m/fai", "/m/development",
       "/work-orders", "/projects", "/engineering", "/files", "/forms", "/time", "/reports",
     ]);
     expect(custom.some((s) => s.path === "/inspections")).toBe(false);

@@ -23,6 +23,23 @@ public class MonthlyQualityApiTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_draft_can_be_deleted_but_a_final_report_cannot()
+    {
+        var c = await app.SetupAdminAsync();
+        var draft = (await Json(await c.PostAsJsonAsync(Root, new { year = 2026, month = 1 }))).GetProperty("id").GetGuid();
+        var inTrend = (await Json(await c.PostAsJsonAsync(Root, new { year = 2026, month = 7 }))).GetProperty("id").GetGuid();
+        var final = (await Json(await c.PostAsJsonAsync(Root, new { year = 2026, month = 8 }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsync($"{Root}/{final}/finalize", null)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.DeleteAsync($"{Root}/{final}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.DeleteAsync($"{Root}/{inTrend}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.DeleteAsync($"{Root}/{draft}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"{Root}/{draft}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.DeleteAsync($"{Root}/{draft}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync($"{Root}/{final}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Uploads_fill_the_report_overrides_are_kept_and_it_exports_finalizes_and_reopens()
     {
         var c = await app.SetupAdminAsync();

@@ -5,6 +5,7 @@ import type { LibraryDetail, LibraryIndex } from "../../lib/builtForms";
 import { FormsFrame } from "./FormsFrame";
 import { FormSheet } from "./FormSheet";
 import { NewDesign } from "./BuiltForms";
+import { PrintButton } from "../../components/RecordBar";
 
 /** The built-in template library: browse by category, preview a template, and start a new draft form from it. */
 export function BuiltLibrary() {
@@ -47,7 +48,7 @@ export function BuiltLibrary() {
             {lib.categories.map((c) => <button key={c.code} className={cat === c.code ? "on" : ""} onClick={() => setCat(c.code)} title={c.description}>{c.name} <span>{c.count}</span></button>)}
           </nav>
           <div>
-            <div className="pm-tools no-print"><input type="search" className="pm-search narrow" placeholder="Search templates" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+            <div className="pm-tools no-print"><input type="search" className="pm-search narrow" placeholder="Search templates" value={q} onChange={(e) => setQ(e.target.value)} /><span className="spacer" /><PrintButton /></div>
             {shown.length === 0 ? <div className="drop-empty"><b>No templates match</b></div> : (
               <table className="grid-table">
                 <thead><tr><th>Template</th><th>Category</th><th>Purpose</th><th className="num">Fields</th></tr></thead>
