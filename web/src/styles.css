@@ -1250,6 +1250,26 @@ label.pick-row.person { cursor: pointer; }
   }
   html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
   html[data-theme="dark"] .stations a.on, html[data-theme="dark"] .me { color: var(--ink); }
+  /* The accent stays a dark color, so an active tab's label was dark blue on the charcoal tab.
+     Light text, and a lightened accent mark so the selected tab still reads clearly for every accent. */
+  html[data-theme="dark"] .tab.on {
+    color: #f8fafc;
+    background: color-mix(in srgb, var(--brand) 14%, var(--surface));
+    box-shadow: inset 0 2px 0 color-mix(in srgb, var(--brand) 40%, white);
+  }
+  html[data-theme="dark"] .tab.on .x { opacity: 1; color: #f8fafc; }
+  html[data-theme="dark"] .tab.on .x:hover { color: var(--bad); }
+  html[data-theme="dark"] .substrip a.on {
+    color: #f8fafc;
+    border-bottom-color: color-mix(in srgb, var(--brand) 40%, white);
+  }
+  html[data-theme="dark"] .pm-rail button.on {
+    color: #f8fafc;
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--brand) 45%, white);
+  }
+  html[data-theme="dark"] .type-chips button.on,
+  html[data-theme="dark"] .df-node.on,
+  html[data-theme="dark"] .fpick-list button.on { color: #f8fafc; }
 }
 
 /* Personal look (account menu). Screen only, so printouts are unchanged. */
