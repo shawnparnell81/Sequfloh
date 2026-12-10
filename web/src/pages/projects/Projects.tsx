@@ -5,6 +5,7 @@ import { useAuth } from "../../lib/auth";
 import { hrs, money, type ProjectRow } from "../../lib/projects";
 import { Hero } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
+import { SkeletonRows } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
 
 const STATUSES = [["Open", "Open"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
@@ -36,6 +37,7 @@ export function Projects() {
           <span className="spacer" />
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
         </div>
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <EmptyState icon="folder" title="No projects match" hint={q || status !== "Open" ? "Try a different search or status." : can("projects.edit") ? "Make one with + New project." : undefined} action={(q || status !== "Open") ? <button className="btn ghost" onClick={() => { setQ(""); setStatus("Open"); }}>Clear filters</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table proj-table">

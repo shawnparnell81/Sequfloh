@@ -8,6 +8,7 @@ import { PartPicker, WiSelect } from "../wo/Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "../wo/PartsList";
 import { fmtDate } from "../admin/AdminFrame";
 import { ModuleFrame } from "./Frame";
+import { Loading } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
 
 type Insp = { id: string; number: string; partNumber: string | null; quantity: number | null; reason: string | null; priority: string; status: string; inspectionType: string | null; inspectionResult: string | null; productLineId?: string | null; lineName?: string | null; createdAt: string };
@@ -145,7 +146,7 @@ export function RepairProfilePage() {
       setMsg("Saved."); setError("");
     } catch (e) { setError((e as Error).message); setMsg(""); }
   };
-  if (!data) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening profile…</div>}</section>;
+  if (!data) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening profile…" />}</section>;
   return (
     <section className="content">
       <nav className="crumbs"><Link to="/m/repair">Repair</Link><span><i>/</i><a>{data.part.partNumber}</a></span></nav>

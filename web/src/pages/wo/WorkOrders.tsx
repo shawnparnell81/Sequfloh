@@ -8,6 +8,9 @@ import { Hero } from "../../components/Hero";
 import { NewInspectionButton } from "../../lib/floor";
 import { fmtDate } from "../admin/AdminFrame";
 import { bulkSummary, runBulk } from "../../lib/bulk";
+import { toast } from "../../lib/toast";
+import { SkeletonRows } from "../../components/Skeleton";
+import { celebrate } from "../../lib/celebrate";
 import { EmptyState } from "../../components/EmptyState";
 
 const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
@@ -47,11 +50,25 @@ export function WorkOrders() {
   const chosen = rows?.filter((r) => picked.has(r.id)) ?? [];
   const toggle = (id: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const allOn = !!rows?.length && chosen.length === rows.length;
-  const bulk = async (verb: string, list: WoCard[], act: (o: WoCard) => Promise<unknown>) => {
+  const bulk = async (verb: string, list: WoCard[], act: (o: WoCard) => Promise<unknown>, undo?: (o: WoCard) => Promise<unknown>) => {
     setBulkBusy(true); setBulkMsg("");
-    const r = await runBulk(list, (o) => o.number, act);
-    setBulkMsg(bulkSummary(verb, list.length, r)); setBulkBusy(false); setReload((n) => n + 1);
+    const ok: WoCard[] = [];
+    const r = await runBulk(list, (o) => o.number, async (o) => { await act(o); ok.push(o); });
+    const summary = bulkSummary(verb, list.length, r);
+    if (r.failed.length) setBulkMsg(summary);
+    if (ok.length) toast(r.failed.length ? `${verb} ${ok.length} of ${list.length}.` : summary, {
+      // Held orders are left out: reopening would drop their hold.
+      undo: !undo || !ok.some((o) => o.status !== "On hold") ? undefined : (async () => {
+        const undoable = ok.filter((o) => o.status !== "On hold");
+        const back = await runBulk(undoable, (o) => o.number, undo);
+        setReload((n) => n + 1);
+        if (back.failed.length) throw new Error(bulkSummary("Undid", undoable.length, back));
+      }),
+    });
+    setBulkBusy(false); setReload((n) => n + 1);
+    return ok.length;
   };
+  const reopen = can("wo.close") ? (o: WoCard) => api(`/api/wo/${o.id}/reopen`, { method: "POST" }) : undefined;
   const askReason = (what: string) => window.prompt(`${what} ${chosen.length === 1 ? "1 order" : `${chosen.length} orders`}. Reason (required):`)?.trim();
   const closable = chosen.filter((o) => o.kind !== "fai");
 
@@ -80,15 +97,16 @@ export function WorkOrders() {
                 <option value="">Assign to…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
               </select>
             )}
-            {(can("wo.work") || can("wo.edit")) && <button className="btn ghost" disabled={bulkBusy} onClick={() => { const reason = askReason("Put on hold"); if (reason) bulk("Put on hold", chosen, (o) => api(`/api/wo/${o.id}/hold`, { method: "POST", body: { reason } })); }}>Put on hold</button>}
+            {(can("wo.work") || can("wo.edit")) && <button className="btn ghost" disabled={bulkBusy} onClick={() => { const reason = askReason("Put on hold"); if (reason) bulk("Put on hold", chosen, (o) => api(`/api/wo/${o.id}/hold`, { method: "POST", body: { reason } }), (o) => api(`/api/wo/${o.id}/resume`, { method: "POST" })); }}>Put on hold</button>}
             {can("wo.close") && <button className="btn ghost" disabled={bulkBusy || closable.length === 0} title={closable.length < chosen.length ? "FAI orders close one at a time with their result" : undefined}
-              onClick={() => { if (window.confirm(`Close ${closable.length} ${closable.length === 1 ? "order" : "orders"}?${closable.length < chosen.length ? " FAI orders are skipped; close those with their result." : ""}`)) bulk("Closed", closable, (o) => api(`/api/wo/${o.id}/close`, { method: "POST", body: { reason: null } })); }}>Close</button>}
-            {can("wo.cancel") && <button className="btn ghost danger-text" disabled={bulkBusy} onClick={() => { const reason = askReason("Cancel"); if (reason) bulk("Cancelled", chosen, (o) => api(`/api/wo/${o.id}/cancel`, { method: "POST", body: { reason } })); }}>Cancel</button>}
+              onClick={() => { if (window.confirm(`Close ${closable.length} ${closable.length === 1 ? "order" : "orders"}?${closable.length < chosen.length ? " FAI orders are skipped; close those with their result." : ""}`)) bulk("Closed", closable, (o) => api(`/api/wo/${o.id}/close`, { method: "POST", body: { reason: null } }), reopen).then((n) => { if (n) celebrate(`Closed ${n}`); }); }}>Close</button>}
+            {can("wo.cancel") && <button className="btn ghost danger-text" disabled={bulkBusy} onClick={() => { const reason = askReason("Cancel"); if (reason) bulk("Cancelled", chosen, (o) => api(`/api/wo/${o.id}/cancel`, { method: "POST", body: { reason } }), reopen); }}>Cancel</button>}
             <button className="btn ghost" disabled={bulkBusy || chosen.length > MAX_TRAVELERS} title={chosen.length > MAX_TRAVELERS ? `Print up to ${MAX_TRAVELERS} travelers at a time` : undefined} onClick={() => window.open(`/view/wo/travelers?ids=${chosen.map((o) => o.id).join(",")}`, "travelers")}>Print travelers</button>
             <button className="btn ghost" disabled={bulkBusy} onClick={() => setPicked(new Set())}>Clear</button>
             {bulkBusy && <span className="muted">Working…</span>}
           </div>
         )}
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">

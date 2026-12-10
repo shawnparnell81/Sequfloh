@@ -12,7 +12,8 @@ import { UpdateBanner } from "./UpdateBanner";
 import { BackButton } from "./BackButton";
 import { ArrangeTopBar } from "./ArrangeTopBar";
 import { useAppSettings } from "../lib/appSettings";
-import { logoUrl, useCompany } from "../lib/company";
+import { logoUrl, setThemePref, useCompany, useThemePref, type ThemePref } from "../lib/company";
+import { Toaster } from "../lib/toast";
 
 const phonePins = ["/", "/work-orders", "/files", "/messages"];
 
@@ -73,10 +74,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const unread = useUnread(can("messages.use"));
   const badge = (path: string) => path === "/messages" && unread > 0 ? <span className="rail-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span> : null;
   const company = useCompany();
+  const theme = useThemePref();
   useAppSettings();
   const logo = logoUrl(company);
   const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
-  const usual = defaultRail(showAdmin).filter((s) => !s.needs || can(s.needs));
+  const usual = defaultRail(showAdmin).filter((s) => !s.needs || [s.needs].flat().some(can));
   const nav = applyRailOrder(usual, saved);
 
   const storeOrder = (paths: string[]) => {
@@ -106,6 +108,12 @@ export function Shell({ children }: { children: ReactNode }) {
           {menu && (
             <div className="me-menu" onMouseLeave={() => setMenu(false)}>
               <div className="me-name">{me?.displayName}<small>{me?.email}</small></div>
+              <div className="me-theme" role="radiogroup" aria-label="Light or dark mode">
+                <span>Mode</span>
+                {([["light", "Light"], ["dark", "Dark"], ["", `Company (${company.mode === "dark" ? "dark" : "light"})`]] as [ThemePref, string][]).map(([v, label]) => (
+                  <button key={v || "company"} type="button" role="radio" aria-checked={theme === v} className={theme === v ? "on" : ""} onClick={() => setThemePref(v)}>{label}</button>
+                ))}
+              </div>
               <button type="button" onClick={() => { setMenu(false); setArrange(true); }}>Arrange the top bar</button>
               <button type="button" onClick={async () => { await signOut(); navigate("/"); }}>Sign out</button>
             </div>
@@ -123,6 +131,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
+      <Toaster />
 
       <nav className="dock no-print" aria-label="Stations">
         {nav.filter((s) => phonePins.includes(s.path)).map(link)}

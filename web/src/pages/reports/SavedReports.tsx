@@ -5,6 +5,7 @@ import { useAuth } from "../../lib/auth";
 import { KINDS, REPORT_TABS, kindLabel, type ReportKind, type ReportRow } from "../../lib/reports";
 import { Hero, SubStrip } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
+import { SkeletonRows } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
 
 /** The list of saved monthly, time or work order reports. */
@@ -38,6 +39,7 @@ export function SavedReports({ kind }: { kind: ReportKind }) {
           <span className="spacer" />
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
         </div>
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <EmptyState icon="chart" title={`No ${kindLabel(kind).toLowerCase()}s yet`} hint={can("reports.edit") ? "Make one with the button above." : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table">
