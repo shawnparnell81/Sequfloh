@@ -9,6 +9,7 @@ import { NewInspectionButton } from "../../lib/floor";
 import { fmtDate } from "../admin/AdminFrame";
 import { bulkSummary, runBulk } from "../../lib/bulk";
 import { toast } from "../../lib/toast";
+import { SkeletonRows } from "../../components/Skeleton";
 import { celebrate } from "../../lib/celebrate";
 
 const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
@@ -104,6 +105,7 @@ export function WorkOrders() {
             {bulkBusy && <span className="muted">Working…</span>}
           </div>
         )}
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <div className="empty-board">No work orders match.</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">

@@ -1,7 +1,8 @@
-export type Station = { path: string; label: string; title: string; phase?: number; blurb: string; needs?: string };
+export type Station = { path: string; label: string; title: string; phase?: number; blurb: string; needs?: string | string[] };
 
 // The station rail. Stations that are not built yet say which phase builds them and show no data.
 export const stations: Station[] = [
+  { path: "/quality", label: "Quality", title: "Quality Dashboard", blurb: "Open NCRs, late work, FAI results and the parts NCRs keep landing on.", needs: ["ncr.view", "inspections.view", "wo.view"] },
   { path: "/m/inspection", label: "Inspection", title: "Inspection", blurb: "Inspection requests, AQL sampling and inspection reports." },
   { path: "/m/repair", label: "Repair", title: "Repair", blurb: "Open repair work and an optional repair profile per part." },
   { path: "/m/ncr", label: "NCR", title: "NCR", blurb: "Non-conformance records and what is waiting for a decision.", needs: "ncr.view" },
@@ -31,7 +32,7 @@ export function menuStations(): Station[] {
   return [...floor, ...rest];
 }
 
-export type RailEntry = { path: string; label: string; needs?: string };
+export type RailEntry = { path: string; label: string; needs?: string | string[] };
 
 /** Usual top bar, Shop Floor first. Admin stays last when this person can open it. */
 export function defaultRail(includeAdmin: boolean): RailEntry[] {
