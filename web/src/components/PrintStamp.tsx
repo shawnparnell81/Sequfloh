@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { useAuth } from "../lib/auth";
-import { stampFor, useIsControlled } from "../lib/printStamp";
+import { stampCss, stampFor, useIsControlled } from "../lib/printStamp";
 
-/** The line at the foot of every printed page: controlled or not, when it was printed and by whom. Hidden on screen. */
+/**
+ * The line at the foot of every printed page: controlled or not, when it was printed and by whom.
+ * It prints in the page's bottom margin (a CSS page-margin box), so it never covers the document.
+ */
 export function PrintStamp() {
   const { state } = useAuth();
   const controlled = useIsControlled();
@@ -13,10 +16,5 @@ export function PrintStamp() {
     window.addEventListener("beforeprint", now);
     return () => window.removeEventListener("beforeprint", now);
   }, []);
-  const s = stampFor(controlled, at, state.status === "signedIn" ? state.me.displayName : null);
-  return (
-    <div className={`print-stamp${controlled ? " controlled" : ""}`} aria-hidden="true">
-      <b>{s.label}</b><span>{s.hint}</span><span>{s.printed}</span>
-    </div>
-  );
+  return <style media="print">{stampCss(stampFor(controlled, at, state.status === "signedIn" ? state.me.displayName : null))}</style>;
 }

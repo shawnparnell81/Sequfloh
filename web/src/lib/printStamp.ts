@@ -27,5 +27,13 @@ export function stampFor(isControlled: boolean, at: Date, name: string | null | 
   };
 }
 
+const cssString = (s: string) => `"${s.replace(/[\\"]/g, "\\$&").replace(/[\r\n]+/g, " ")}"`;
+
+/** The page-margin rule that prints the stamp below the page content on every page. */
+export function stampCss(s: Stamp): string {
+  const font = "font: 600 7.5pt Arial, sans-serif; color: #000; vertical-align: top; padding-top: 3mm;";
+  return `@page { margin-bottom: 14mm; @bottom-left { content: ${cssString(s.label)}; ${font} font-weight: 800; } @bottom-right { content: ${cssString(`${s.hint} · ${s.printed}`)}; ${font} } }`;
+}
+
 /** Forms and workbook files print with their own exact page setup, so they get no stamp. */
 export const workbookView = (path: string) => /^\/view\/(form|filled|wo-file)\/|^\/view\/wo\/[^/]+\/form$/.test(path);
