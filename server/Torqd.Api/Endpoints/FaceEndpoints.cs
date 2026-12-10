@@ -25,8 +25,11 @@ public static class FaceEndpoints
         {
             var photo = await db.UserPhotos.AsNoTracking().FirstOrDefaultAsync(p => p.UserId == id);
             if (photo is null) return Results.NotFound();
-            // The URL carries ?v=<PhotoAt>, so a changed photo gets a new URL and the old one can be cached for good.
-            http.Response.Headers[HeaderNames.CacheControl] = http.Request.Query.ContainsKey("v") ? "private, max-age=31536000, immutable" : "private, no-cache";
+            // The browser keeps a copy but asks again each time, so a signed-out browser can't reopen photos; an unchanged photo costs a 304.
+            var etag = $"\"{photo.UpdatedAt.Ticks}\"";
+            http.Response.Headers[HeaderNames.CacheControl] = "private, no-cache";
+            http.Response.Headers[HeaderNames.ETag] = etag;
+            if (http.Request.Headers.IfNoneMatch.ToString() == etag) return Results.StatusCode(StatusCodes.Status304NotModified);
             return Results.File(photo.Bytes, photo.ContentType);
         }).RequireAny();
 

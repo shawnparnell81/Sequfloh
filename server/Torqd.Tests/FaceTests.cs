@@ -28,7 +28,10 @@ public class FaceTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/me/photo", new MultipartFormDataContent { { new ByteArrayContent(Png), "file", "me.png" } })).StatusCode);
         var photo = await c.GetAsync($"/api/people/{id}/photo?v=1");
         Assert.Equal("image/png", photo.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("immutable", photo.Headers.CacheControl?.ToString());
+        Assert.True(photo.Headers.CacheControl?.NoCache);
+        var again = new HttpRequestMessage(HttpMethod.Get, $"/api/people/{id}/photo?v=1");
+        again.Headers.TryAddWithoutValidation("If-None-Match", photo.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.NotModified, (await c.SendAsync(again)).StatusCode);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await c.PutAsJsonAsync("/api/me/presence", new { presence = "asleep" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync("/api/me/presence", new { presence = "Break" })).StatusCode);
