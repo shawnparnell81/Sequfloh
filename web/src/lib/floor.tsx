@@ -133,13 +133,13 @@ export function InspectionForm({ start, initialType, onClose, onSaved }: { start
 }
 
 /** "New inspection request" quick button: opens the form right there. */
-export function NewInspectionButton({ type, label }: { type?: string; label?: string } = {}) {
+export function NewInspectionButton({ type, label, className }: { type?: string; label?: string; className?: string } = {}) {
   const { can } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   if (!can("inspections.create")) return null;
   return <>
-    <button className="btn" onClick={() => setOpen(true)}>{label ?? "+ New inspection request"}</button>
+    <button className={className ?? "btn"} onClick={() => setOpen(true)}>{label ?? "+ New inspection request"}</button>
     {open && <InspectionForm initialType={type} onClose={() => setOpen(false)} onSaved={(id) => { setOpen(false); if (can("inspections.view")) navigate(`/inspections/${id}`); }} />}
   </>;
 }

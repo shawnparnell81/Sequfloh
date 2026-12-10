@@ -11,14 +11,14 @@ export function useLines() {
 }
 
 /** A module home: the current page header, and product lines down the side. Only these pages use this layout. */
-export function ModuleFrame({ title, kicker, actions, lineId, onLine, showLines = true, children }: {
-  title: string; kicker?: string; actions?: ReactNode; lineId: string; onLine: (id: string) => void; showLines?: boolean; children: ReactNode;
+export function ModuleFrame({ title, kicker, actions, lineId, onLine, showLines = true, fill = false, children }: {
+  title: string; kicker?: string; actions?: ReactNode; lineId: string; onLine: (id: string) => void; showLines?: boolean; fill?: boolean; children: ReactNode;
 }) {
   const lines = useLines();
   return (
     <>
       <Hero compact title={title} kicker={kicker} actions={actions} />
-      <section className="content">
+      <section className={fill ? "content fill" : "content"}>
         {showLines ? (
           <div className="mod-home">
             <nav className="mod-lines" aria-label="Product lines">

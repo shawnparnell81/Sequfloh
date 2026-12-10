@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { NewInspectionButton } from "../../lib/floor";
-import type { WoCard, WoPartLine } from "../../lib/wo";
+import { filterInspectionRows, inspectionBoardRows, type InspectionBoardRow, type OpenInspectionRequest } from "../../lib/inspectionBoard";
+import { typeIdsNamed, type WoCard, type WoPartLine, type WoType } from "../../lib/wo";
 import { PartPicker, WiSelect } from "../wo/Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "../wo/PartsList";
 import { fmtDate } from "../admin/AdminFrame";
@@ -11,24 +12,42 @@ import { ModuleFrame } from "./Frame";
 import { Loading } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
 
-type Insp = { id: string; number: string; partNumber: string | null; quantity: number | null; reason: string | null; priority: string; status: string; inspectionType: string | null; inspectionResult: string | null; productLineId?: string | null; lineName?: string | null; createdAt: string };
 type WiFolder = { id: string; name: string; instructions: { id: string; number: string; title: string; status: string; instructionType: string | null }[] };
 
 export function InspectionHome() {
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const seeOrders = can("wo.view");
   const [lineId, setLineId] = useState("");
   const [view, setView] = useState<"requests" | "instructions">("requests");
-  const [rows, setRows] = useState<Insp[] | null>(null);
+  const [rows, setRows] = useState<InspectionBoardRow[] | null>(null);
   const [type, setType] = useState("");
   const [folders, setFolders] = useState<{ lines: WiFolder[]; unfiled: WiFolder["instructions"] } | null>(null);
   const [openLine, setOpenLine] = useState<string | null>(null);
   const [error, setError] = useState("");
-  useEffect(() => { api<Insp[]>("/api/inspections?status=open").then(setRows).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const reqs = await api<OpenInspectionRequest[]>("/api/inspections?status=open");
+        let orders: WoCard[] = [];
+        if (seeOrders) {
+          try {
+            const types = await api<WoType[]>("/api/wo-types");
+            const ids = typeIdsNamed(types, "Inspection request");
+            orders = (await Promise.all(ids.map((id) => api<WoCard[]>(`/api/wo?status=open&typeId=${id}`)))).flat();
+          } catch (e) { if (live) setError((e as Error).message); }
+        }
+        if (live) setRows(inspectionBoardRows(reqs, orders));
+      } catch (e) { if (live) setError((e as Error).message); }
+    })();
+    return () => { live = false; };
+  }, [seeOrders]);
   useEffect(() => { if (view === "instructions") api<{ lines: WiFolder[]; unfiled: WiFolder["instructions"] }>("/api/inspections/instructions").then(setFolders).catch((e) => setError(e.message)); }, [view]);
-  const shown = (rows ?? []).filter((r) => (!lineId || r.productLineId === lineId) && (!type || r.inspectionType === type));
+  const shown = filterInspectionRows(rows ?? [], lineId, type);
   const types = ["Incoming", "AQL sampling", "Customer complaint", "Supplier request"];
   return (
-    <ModuleFrame title="Inspection" kicker="Requests keep their existing numbers" lineId={lineId} onLine={setLineId}
+    <ModuleFrame title="Inspection" kicker="Requests keep their existing numbers" lineId={lineId} onLine={setLineId} fill
       actions={<><NewInspectionButton /><NewInspectionButton type="AQL sampling" label="+ AQL inspection" /></>}>
       {error && <div className="error">{error}</div>}
       <div className="chips-filter no-print">
@@ -37,13 +56,14 @@ export function InspectionHome() {
       </div>
       {view === "requests" && <>
         <div className="chips-filter">{[["", "All"], ...types.map((t) => [t, t] as [string, string])].map(([k, l]) => <button key={l} className={type === k ? "on" : ""} onClick={() => setType(k)}>{l}</button>)}</div>
-        {shown.length === 0 && <EmptyState icon="check" title={`No open inspection requests${type ? ` for ${type}` : ""}`} hint="All caught up." />}
-        {shown.length > 0 && (
+        {rows === null && !error && <p className="muted">Loading…</p>}
+        {rows && shown.length === 0 && <EmptyState icon="check" title={`No open inspection requests${type ? ` for ${type}` : ""}`} hint="All caught up." />}
+        {rows && shown.length > 0 && (
           <table className="grid-table">
-            <thead><tr><th>Number</th><th>Type</th><th>Part</th><th>Line</th><th>Result</th><th>Status</th></tr></thead>
+            <thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Part</th><th>Line</th><th>Result</th><th>Status</th></tr></thead>
             <tbody>{shown.map((r) => (
-              <tr key={r.id} onClick={() => navigate(`/inspections/${r.id}`)}>
-                <td className="strong mono">{r.number}</td><td>{r.inspectionType ?? "—"}</td><td className="mono">{r.partNumber ?? "—"}</td>
+              <tr key={r.href} onClick={() => navigate(r.href)}>
+                <td className="strong mono">{r.number}</td><td>{r.title ?? "—"}</td><td>{r.inspectionType ?? "—"}</td><td className="mono">{r.partNumber ?? "—"}</td>
                 <td>{r.lineName ?? "—"}</td><td>{r.inspectionResult ?? "—"}</td><td>{r.status}</td>
               </tr>
             ))}</tbody>
