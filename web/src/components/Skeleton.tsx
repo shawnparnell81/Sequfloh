@@ -2,7 +2,7 @@ const widths = ["62%", "78%", "54%", "70%", "46%", "66%", "58%", "74%"];
 
 export function SkeletonRows({ rows = 6, label = "Loading…" }: { rows?: number; label?: string }) {
   return (
-    <div className="skel-list" role="status" aria-busy="true">
+    <div className="skel-list" role="status">
       <span className="sr-only">{label}</span>
       {Array.from({ length: rows }, (_, i) => (
         <div className="skel-row" key={i}>
@@ -17,7 +17,7 @@ export function SkeletonRows({ rows = 6, label = "Loading…" }: { rows?: number
 
 export function Loading({ label = "Opening…" }: { label?: string }) {
   return (
-    <div className="skel-record" role="status" aria-busy="true">
+    <div className="skel-record" role="status">
       <span className="sr-only">{label}</span>
       <span className="skel skel-title" />
       <div className="skel-grid">
@@ -30,7 +30,7 @@ export function Loading({ label = "Opening…" }: { label?: string }) {
 
 export function SkeletonBoard({ label = "Loading the floor…" }: { label?: string }) {
   return (
-    <div className="skel-board" role="status" aria-busy="true">
+    <div className="skel-board" role="status">
       <span className="sr-only">{label}</span>
       {Array.from({ length: 4 }, (_, i) => (
         <div className="skel-lane" key={i}>
