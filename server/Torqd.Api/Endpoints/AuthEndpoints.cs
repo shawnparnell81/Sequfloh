@@ -80,7 +80,7 @@ public static class AuthEndpoints
     }
 
     internal static bool AllowedDuringPasswordChange(PathString path) =>
-        path.StartsWithSegments("/api/me")
+        string.Equals(path.Value, "/api/me", StringComparison.OrdinalIgnoreCase)
         || path.StartsWithSegments("/api/setup")
         || path.StartsWithSegments("/api/company")
         || path.StartsWithSegments("/api/config")
