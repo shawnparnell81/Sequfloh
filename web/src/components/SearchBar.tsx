@@ -48,8 +48,10 @@ export function SearchBar() {
     const cmd = parseCommand(term);
     if (!cmd || !can("wo.view")) return [];
     const found = await api<SearchHit[]>(`/api/search?q=${encodeURIComponent(cmd.target)}`).catch(() => [] as SearchHit[]);
-    return found.filter((h) => h.kind === "wo" && verbFits(cmd.verb, h.detail.split(" · ")[0], can))
-      .sort((a, b) => Number(b.exact) - Number(a.exact)).slice(0, 4)
+    // Typing an exact order number means that order only; a near match never stands in for it.
+    const orders = found.filter((h) => h.kind === "wo");
+    const named = orders.some((h) => h.exact) ? orders.filter((h) => h.exact) : orders;
+    return named.filter((h) => verbFits(cmd.verb, h.detail.split(" · ")[0], can)).slice(0, 4)
       .map((h) => ({ ...h, kind: "action", title: `${VERB_LABEL[cmd.verb]} ${h.title}`, exact: false, run: () => doVerb(cmd.verb, h) }));
   };
 
