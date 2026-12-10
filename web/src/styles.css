@@ -691,7 +691,7 @@ button.doc-tile:hover { box-shadow: var(--shadow-md); }
 @keyframes ticket-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
 .btn, .rb, .counter, .ticket { transition: transform .12s ease, box-shadow .15s ease, background-color .12s ease, border-color .12s ease; }
 .btn:active:not(:disabled), .rb:active:not(:disabled) { transform: scale(.97); }
-@media (prefers-reduced-motion: reduce) { .ticket, .burst-core, .burst i { animation: none; } .btn:active, .rb:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .ticket, .burst-core, .burst i { animation: none; } .btn:active:not(:disabled), .rb:active:not(:disabled) { transform: none; } }
 .toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 80; display: grid; gap: 8px; width: min(520px, calc(100vw - 32px)); }
 .toast { display: flex; align-items: center; gap: 12px; padding: 11px 12px 11px 16px; border-radius: 12px; background: #1d2a30; color: #f1f5f7; box-shadow: 0 12px 32px rgba(16, 24, 40, .28); font-size: 14px; font-weight: 600; animation: toast-in .22s ease-out; }
 .toast span { flex: 1; }
