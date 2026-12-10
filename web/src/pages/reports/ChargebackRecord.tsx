@@ -11,6 +11,7 @@ import { CancelDialog } from "../projects/ProjectRecord";
 import { ChargebackDoc } from "./ChargebackDoc";
 import { fmtDate } from "../admin/AdminFrame";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { Loading } from "../../components/Skeleton";
 
 type LinkRow = { workOrderId: string; excluded: boolean; number: string; title: string };
 type Filters = { types: { id: string; name: string }[]; lines: { id: string; name: string }[]; projects: { id: string; name: string; status: string }[] };
@@ -90,7 +91,7 @@ export function ChargebackRecord() {
     } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   };
 
-  if (!isNew && !r) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening chargeback…</div>}</section>;
+  if (!isNew && !r) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening chargeback…" />}</section>;
   const active = isNew || r!.status === "Active";
   const preview = previewCosts(r?.totalHours ?? 0, num(f.hourlyRate), f.parts, f.costs.filter((c) => !Number.isNaN(c.amount)));
 

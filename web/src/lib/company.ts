@@ -23,12 +23,32 @@ export function colorVars(color: string | null, dark = false): Record<string, st
 
 const VARS = Object.keys(colorVars("#000000"));
 
+/** Each person's own light or dark choice, kept in this browser. Blank follows Admin · Company. */
+export type ThemePref = "" | "light" | "dark";
+export const THEME_KEY = "torqd.theme";
+const themeListeners = new Set<(t: ThemePref) => void>();
+
+export function themePref(): ThemePref {
+  try { const t = localStorage.getItem(THEME_KEY); return t === "light" || t === "dark" ? t : ""; } catch { return ""; }
+}
+
+export function effectiveMode(c: Company, pref: ThemePref = themePref()): "light" | "dark" {
+  return pref || c.mode;
+}
+
+export function setThemePref(t: ThemePref) {
+  try { if (t) localStorage.setItem(THEME_KEY, t); else localStorage.removeItem(THEME_KEY); } catch { /* private browsing */ }
+  applyCompany(current);
+  themeListeners.forEach((l) => l(t));
+}
+
 export function applyCompany(c: Company) {
   current = c;
   const root = document.documentElement;
+  const dark = effectiveMode(c) === "dark";
   for (const v of VARS) root.style.removeProperty(v);
-  for (const [k, v] of Object.entries(colorVars(c.color, c.mode === "dark"))) root.style.setProperty(k, v);
-  if (c.mode === "dark") root.dataset.theme = "dark"; else delete root.dataset.theme;
+  for (const [k, v] of Object.entries(colorVars(c.color, dark))) root.style.setProperty(k, v);
+  if (dark) root.dataset.theme = "dark"; else delete root.dataset.theme;
   listeners.forEach((l) => l(c));
 }
 
@@ -40,4 +60,10 @@ export function useCompany(): Company {
   const [c, setC] = useState(current);
   useEffect(() => { listeners.add(setC); setC(current); return () => { listeners.delete(setC); }; }, []);
   return c;
+}
+
+export function useThemePref(): ThemePref {
+  const [t, setT] = useState(themePref);
+  useEffect(() => { themeListeners.add(setT); return () => { themeListeners.delete(setT); }; }, []);
+  return t;
 }

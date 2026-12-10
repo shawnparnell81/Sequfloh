@@ -12,6 +12,9 @@ import { ChangeHistory } from "../../components/ChangeHistory";
 import { isWordDoc } from "../../lib/files";
 import { useDropdown } from "../../lib/dropdowns";
 import { DueTag } from "../../components/DueTag";
+import { PrintButton } from "../../components/RecordBar";
+import { AQLS, LEVELS, aqlPlan, type Level } from "../../lib/aql";
+import { Loading } from "../../components/Skeleton";
 
 type Attached = { id: string; name: string; size: number; createdAt: string; createdByName: string | null };
 
@@ -61,6 +64,11 @@ function InspectionReport({ request: r, canEdit, onSaved, onError }: { request: 
     lines: (rep?.lines ?? []).map((l) => ({ parameter: l.parameter ?? "", specification: l.specification ?? "", actual: l.actual ?? "", result: l.result ?? "" })),
   });
   const [busy, setBusy] = useState(false);
+  const [aql, setAql] = useState("");
+  const [level, setLevel] = useState<Level>("II");
+  const lotForPlan = Number(f.lotSize || r.quantity || 0);
+  const plan = aql ? aqlPlan(lotForPlan, aql, level) : null;
+  const fillFromPlan = () => { if (plan) setF({ ...f, lotSize: String(lotForPlan), sampleSize: String(Math.min(plan.sampleSize, lotForPlan)), accept: String(plan.accept), reject: String(plan.reject) }); };
   useEffect(() => {
     setF({
       lot: rep?.lot ?? "", lotSize: num(rep?.lotSize ?? null), sampleSize: num(rep?.sampleSize ?? null),
@@ -94,7 +102,7 @@ function InspectionReport({ request: r, canEdit, onSaved, onError }: { request: 
   const setLine = (i: number, patch: Partial<(typeof f.lines)[number]>) => setF({ ...f, lines: f.lines.map((l, j) => j === i ? { ...l, ...patch } : l) });
   return (
     <article className="record print-area">
-      <div className="section-label">Inspection report {r.aql && <small>AQL sampling · sample size and accept/reject stay blank until entered</small>}</div>
+      <div className="section-label">Inspection report {r.aql && <small>AQL sampling · sample size and accept/reject stay blank until entered or filled from the lookup</small>}</div>
       <div className="fields two">
         <label>Lot <small>typed, optional</small><input value={f.lot} disabled={!canEdit} onChange={(e) => setF({ ...f, lot: e.target.value })} /></label>
         <label>Quantity<b className="mono">{r.quantity ?? "—"}</b></label>
@@ -110,6 +118,18 @@ function InspectionReport({ request: r, canEdit, onSaved, onError }: { request: 
           <label>Minor <small>optional</small><input type="number" min="0" value={f.minor} disabled={!canEdit} onChange={(e) => setF({ ...f, minor: e.target.value })} /></label>
         </>}
       </div>
+      {r.aql && canEdit && (
+        <div className="aql-lookup no-print">
+          <b>Sample size lookup</b> <small className="muted">Z1.4 / ISO 2859-1, single sampling, normal</small>
+          <div className="row">
+            <label>Inspection level<select value={level} onChange={(e) => setLevel(e.target.value as Level)}>{LEVELS.map((l) => <option key={l}>{l}</option>)}</select></label>
+            <label>AQL<select value={aql} onChange={(e) => setAql(e.target.value)}><option value="">Pick</option>{AQLS.map((a) => <option key={a}>{a}</option>)}</select></label>
+            <button type="button" className="btn" disabled={!plan} onClick={fillFromPlan}>Fill sample, accept and reject</button>
+          </div>
+          {aql && !plan && <p className="muted">Enter a lot size (or a quantity on the request) of 2 or more.</p>}
+          {plan && <p>Lot {lotForPlan} · code letter <b>{plan.letter}</b> · sample <b>{plan.inspectAll ? `all ${lotForPlan}` : plan.sampleSize}</b> · accept <b>{plan.accept}</b> · reject <b>{plan.reject}</b>{plan.inspectAll && " · the sample is the whole lot, so inspect every piece"}</p>}
+        </div>
+      )}
       <table className="grid-table">
         <thead><tr><th>Checked item</th><th>Spec</th><th>Actual</th><th>Result</th><th /></tr></thead>
         <tbody>
@@ -152,7 +172,7 @@ export function InspectionRecord() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (manage) api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => setPeople([])); }, [manage]);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
-  if (!r) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening request…</div>}</section>;
+  if (!r) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening request…" />}</section>;
 
   const openConvert = () => api<WoType[]>("/api/wo-types").then((t) => { const on = activeTypesNamed(t, "Inspection request"); setConvert(on); setTypeId(on[0]?.id ?? ""); }).catch((e) => setError(e.message));
 
@@ -175,6 +195,8 @@ export function InspectionRecord() {
           {manage && <select value={r.status} aria-label="Status" onChange={(e) => act(() => api(`/api/inspections/${r.id}/status`, { method: "POST", body: { status: e.target.value } }))}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>}
           {manage && <select value={r.assignedUserId ?? ""} aria-label="Assigned to" onChange={(e) => act(() => api(`/api/inspections/${r.id}/assign`, { method: "POST", body: { userId: e.target.value || null } }))}>
             <option value="">Not assigned</option>{people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select>}
+          <PrintButton />
+          {manage && r.status !== "Cancelled" && r.status !== "Done" && <button className="btn ghost" onClick={() => confirm(`Cancel ${r.number}? It stays on file as Cancelled.`) && act(() => api(`/api/inspections/${r.id}/status`, { method: "POST", body: { status: "Cancelled" } }))}>Cancel request</button>}
           {manage && <button className="btn ghost danger-text" onClick={() => setDel(true)}>Delete</button>}
         </div>
         <dl className="props">

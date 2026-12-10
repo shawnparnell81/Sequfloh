@@ -9,6 +9,7 @@ import { FormsFrame } from "./FormsFrame";
 import { FormSheet } from "./FormSheet";
 import { Modal } from "../../components/Modal";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { Loading } from "../../components/Skeleton";
 
 type Values = Record<string, string | null>;
 
@@ -56,7 +57,7 @@ export function BuiltEntry() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
-  if (!d) return <FormsFrame title="Records">{error ? <div className="error">{error}</div> : <div className="busy">Opening…</div>}</FormsFrame>;
+  if (!d) return <FormsFrame title="Records">{error ? <div className="error">{error}</div> : <Loading label="Opening…" />}</FormsFrame>;
   const e = d.entry;
   const run = async (path: string, body?: unknown, method = "POST") => {
     try { const r = await api<EntryDetail>(`/api/forms/built/entries/${e.id}${path}`, { method, body }); take(r); setError(""); return true; }

@@ -9,6 +9,7 @@ import { Login } from "./pages/Login";
 import { Setup } from "./pages/Setup";
 import { ChangePassword } from "./pages/ChangePassword";
 import { Station } from "./pages/Station";
+import { Loading } from "./components/Skeleton";
 
 // Each page loads the first time it is opened, so the first visit downloads only the shell.
 // After a deploy the old build's page files are gone; reload once so the tab picks up the current build.
@@ -46,6 +47,7 @@ const Calibration = lazy(() => reloadOnFail(import("./pages/eng/EngWorkbook")).t
 const MasterDocuments = lazy(() => reloadOnFail(import("./pages/eng/EngWorkbook")).then((m) => ({ default: m.MasterDocuments })));
 const ProductLines = lazy(() => reloadOnFail(import("./pages/eng/ProductLines")).then((m) => ({ default: m.ProductLines })));
 const MyDayHome = lazy(() => reloadOnFail(import("./pages/home/MyDayHome")).then((m) => ({ default: m.MyDayHome })));
+const QualityDashboard = lazy(() => reloadOnFail(import("./pages/quality/QualityDashboard")).then((m) => ({ default: m.QualityDashboard })));
 const ShopFloor = lazy(() => reloadOnFail(import("./pages/floor/ShopFloor")).then((m) => ({ default: m.ShopFloor })));
 const WorkOrders = lazy(() => reloadOnFail(import("./pages/wo/WorkOrders")).then((m) => ({ default: m.WorkOrders })));
 const NewWorkOrder = lazy(() => reloadOnFail(import("./pages/wo/NewWorkOrder")).then((m) => ({ default: m.NewWorkOrder })));
@@ -141,7 +143,7 @@ export function App() {
   return (
     <TabsProvider key={state.me.id} userId={state.me.id}>
       <Shell>
-        <Suspense fallback={<section className="content" />}>
+        <Suspense fallback={<section className="content"><Loading /></section>}>
         <Routes>
           {stations.filter((s) => s.phase).map((s) => <Route key={s.path} path={s.path} element={<Station station={s} />} />)}
           <Route path="/" element={can("wo.view") ? <ShopFloor /> : <section className="content"><div className="empty-board">You don't have access to the Shop Floor yet. An Admin can grant it.</div></section>} />
@@ -155,6 +157,7 @@ export function App() {
           {can("inspections.view") && <Route path="/m/inspection" element={<InspectionHome />} />}
           {can("wo.view") && <Route path="/m/repair" element={<RepairHome />} />}
           {can("wo.view") && <Route path="/m/repair/:partId" element={<RepairProfilePage />} />}
+          <Route path="/quality" element={can("ncr.view") || can("inspections.view") || can("wo.view") ? <QualityDashboard /> : <NoAccess name="the Quality Dashboard" />} />
           <Route path="/m/ncr" element={can("ncr.view") ? <NcrHome /> : <NoAccess name="NCR" />} />
           <Route path="/m/ncr/:id" element={can("ncr.view") ? <NcrRecord /> : <NoAccess name="NCR" />} />
           {can("wo.view") && <Route path="/m/fai" element={<FaiHome />} />}

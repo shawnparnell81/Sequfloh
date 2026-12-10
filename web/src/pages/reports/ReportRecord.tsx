@@ -13,6 +13,7 @@ import { ReportSchedulePanel } from "./ReportSchedule";
 import { ShareDialog } from "../../components/ShareDialog";
 import { fmtDate } from "../admin/AdminFrame";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { Loading } from "../../components/Skeleton";
 
 type PeriodKind = "keep" | "day" | "week" | "month" | "custom";
 type F = {
@@ -84,7 +85,7 @@ export function ReportRecord() {
   };
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
 
-  if (!isNew && !r) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening report…</div>}</section>;
+  if (!isNew && !r) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening report…" />}</section>;
   const active = isNew || r!.status === "Active";
   const k = KINDS.find((x) => x.key === kind)!;
   return (
