@@ -55,7 +55,7 @@ export function DrawingRecord() {
   const setStatus = (s: string) => {
     if (!rev) return;
     const olderReleased = d.revisions.some((r) => r.seq < rev.seq && r.status === "Released");
-    const needsNote = !rev.note?.trim() && d.revisions.length > 1;
+    const needsNote = !rev.note?.trim() && d.revisions.some((r) => r.seq < rev.seq);
     if (s === "Released" && rev.status !== "Released" && (needsNote || olderReleased)) { setReleasing(true); return; }
     act(() => api(`/api/eng/drawings/${d.id}/revisions/${rev.id}/status`, { method: "PUT", body: { status: s } }));
   };
@@ -228,7 +228,7 @@ function Release({ drawing, rev, onClose, onSaved }: { drawing: DrawingDetail; r
   const older = drawing.revisions.filter((r) => r.seq < rev.seq && r.status === "Released");
   const [supersede, setSupersede] = useState(true);
   const [error, setError] = useState("");
-  const needsNote = drawing.revisions.length > 1;
+  const needsNote = drawing.revisions.some((r) => r.seq < rev.seq);
   const send = async () => {
     try { await api(`/api/eng/drawings/${drawing.id}/revisions/${rev.id}/status`, { method: "PUT", body: { status: "Released", note, supersedeOlder: older.length > 0 && supersede } }); onSaved(); }
     catch (e) { setError((e as Error).message); }

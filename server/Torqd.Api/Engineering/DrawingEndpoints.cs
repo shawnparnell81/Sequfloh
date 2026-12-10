@@ -319,7 +319,7 @@ public static class DrawingEndpoints
                 var note = (req.Note ?? "").Trim();
                 if (note.Length > 400) return Validate.Problem("The note is too long.");
                 if (note.Length > 0) r.Note = note;
-                if (string.IsNullOrWhiteSpace(r.Note) && await db.DrawingRevisions.AnyAsync(x => x.DrawingId == id && x.Id != rid)) return Validate.Problem(WhatChanged);
+                if (string.IsNullOrWhiteSpace(r.Note) && await db.DrawingRevisions.AnyAsync(x => x.DrawingId == id && x.Seq < r.Seq)) return Validate.Problem(WhatChanged);
                 if (req.SupersedeOlder) await SupersedeOlderAsync(db, id, r.Seq, who, default);
             }
             r.Status = req.Status; r.StatusChangedAt = DateTime.UtcNow; r.StatusChangedByName = who;

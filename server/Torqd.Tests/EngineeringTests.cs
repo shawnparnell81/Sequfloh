@@ -241,6 +241,9 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Test: added chamfer", after[0].GetProperty("note").GetString());
         // Going back and forth keeps the note; a later release doesn't ask again.
         Assert.Equal(HttpStatusCode.OK, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{revC}/status", new { status = "Released" })).StatusCode);
+        // The first revision has nothing earlier, so it releases without a note even though later ones exist.
+        Assert.Equal(HttpStatusCode.OK, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{oldRev}/status", new { status = "Released" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{oldRev}/status", new { status = "Superseded" })).StatusCode);
 
         var newRev = revs[0].GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.BadRequest, (await eng.PostAsJsonAsync($"/api/eng/drawings/revisions/{newRev}/markups", new { page = 1, kind = "box", geometry = new[] { 0.1, 0.2, 1.5, 0.4 } })).StatusCode);
