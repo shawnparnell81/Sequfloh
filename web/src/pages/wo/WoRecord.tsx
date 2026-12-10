@@ -4,7 +4,8 @@ import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize, typeBadge } from "../../lib/files";
-import { clock, HAS_TIME, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoDrawing, type WoPartLine } from "../../lib/wo";
+import { clock, HAS_TIME, hours, openFull, totalSeconds, type PartPick, type WoDetail, type WoDrawing, type WoPartLine } from "../../lib/wo";
+import { Face } from "../../components/Face";
 import { RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
@@ -17,6 +18,7 @@ import { CrewSessions } from "../../components/CrewSessions";
 import { PauseButtons, clockChanged, usePriorities } from "../../lib/floor";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { DueTag } from "../../components/DueTag";
+import { Loading } from "../../components/Skeleton";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -51,9 +53,9 @@ export function WoRecord() {
     setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", workCompleted: d.workCompleted ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "", priority: d.priority, dueDate: d.dueDate ?? "", findings: d.findings ?? "", include8D: d.include8D, dateDiscovered: d.dateDiscovered ?? "", discoveredBy: d.discoveredBy ?? "", purchaseOrder: d.purchaseOrder ?? "", qtyAffected: d.qtyAffected?.toString() ?? "", warrantyClaim: d.warrantyClaim ?? "", recallNumber: d.recallNumber ?? "", repairMethod: d.repairMethod ?? "" });
     setPart(null); setPartCleared(false); setEditing(true);
   }, []);
-  useEffect(() => { if (w && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
+  useEffect(() => { if (w && w.id === id && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
 
-  if (!w) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening work order…</div>}</section>;
+  if (!w) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening work order…" />}</section>;
   const open = ["New", "In work", "On hold"].includes(w.status);
   const mineRunning = w.card.running.some((r) => r.userId === me?.id);
   const onCrew = w.card.crew.some((c) => c.userId === me?.id);
@@ -268,7 +270,7 @@ export function WoRecord() {
               const run = w.card.running.find((r) => r.userId === c.userId);
               return (
                 <div key={c.userId} className={`crew-row${run ? " live" : ""}`}>
-                  <i>{initials(c.userName)}</i><b>{c.userName}</b>
+                  <i><Face id={c.userId} name={c.userName} /></i><b>{c.userName}</b>
                   <span className="mono">{run ? clock((now - Date.parse(run.startedAt)) / 1000) : hours(w.time.filter((t) => t.userId === c.userId && t.endedAt).reduce((a, t) => a + (Date.parse(t.endedAt!) - Date.parse(t.startedAt)) / 1000, 0))}</span>
                   {can("wo.edit") && !w.time.some((t) => t.userId === c.userId) && <button className="mini ghost" onClick={() => act(() => api(`/api/wo/${w.id}/crew/${c.userId}`, { method: "DELETE" }))}>Remove</button>}
                 </div>

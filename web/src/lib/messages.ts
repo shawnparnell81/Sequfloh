@@ -1,6 +1,6 @@
 import { fmtDay, fmtTime, fmtWeekdayDay } from "./dates";
 
-export type ConvRow = { id: string; kind: "direct" | "group"; name: string; members: string[]; lastAt: string; lastFrom: string | null; preview: string; unread: number };
+export type ConvRow = { id: string; kind: "direct" | "group"; name: string; members: string[]; peerId?: string | null; lastAt: string; lastFrom: string | null; preview: string; unread: number };
 export type Member = { id: string; displayName: string; isActive: boolean; isOwner: boolean; joinedAt: string };
 export type ConvFile = { id: string; fileId: string; name: string; version: number; size: number; senderName: string; createdAt: string; messageId: string };
 export type ConvDetail = { id: string; kind: "direct" | "group"; name: string; createdByName: string | null; createdAt: string; members: Member[]; files: ConvFile[]; pinned: Pinned[]; canManage: boolean; canModerate: boolean };

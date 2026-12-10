@@ -6,6 +6,9 @@ import { Hero } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
 import { DueTag } from "../../components/DueTag";
 import { todayYmd } from "../../lib/wo";
+import { PrintButton } from "../../components/RecordBar";
+import { SkeletonRows } from "../../components/Skeleton";
+import { EmptyState } from "../../components/EmptyState";
 
 type Row = { id: string; number: string; partNumber: string | null; partDescription: string | null; quantity: number | null; reason: string | null; priority: string; status: string;
   requestedByName: string; assignedUserName: string | null; workOrderNumber: string | null; createdAt: string; requestedDate: string | null };
@@ -34,8 +37,10 @@ export function Inspections() {
           <input className="pm-search" type="search" placeholder="Number, part or reason" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
           <span className="count">{rows?.length ?? 0} requests</span>
+          <span className="spacer" /><PrintButton />
         </div>
-        {rows && rows.length === 0 && <div className="empty-board">No inspection requests match.</div>}
+        {!rows && <SkeletonRows />}
+        {rows && rows.length === 0 && <EmptyState icon="search" title="No inspection requests match" hint={q || status !== "open" ? "Try a different search or status." : "Nothing waiting for inspection."} action={(q || status !== "open") ? <button className="btn ghost" onClick={() => { setQ(""); setStatus("open"); }}>Clear filters</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
             <thead><tr><th>Number</th><th>Part</th><th className="num">Qty</th><th>Reason</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Work order</th><th>Needed by</th><th>Requested</th></tr></thead>

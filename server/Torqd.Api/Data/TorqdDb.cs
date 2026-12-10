@@ -9,6 +9,7 @@ namespace Torqd.Api.Data;
 public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<User> Users => Set<User>();
+    public DbSet<UserPhoto> UserPhotos => Set<UserPhoto>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
     public DbSet<UserRole> UserRoles => Set<UserRole>();
@@ -154,6 +155,14 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasIndex(x => x.Email).IsUnique();
             e.Property(x => x.Email).HasMaxLength(256);
             e.Property(x => x.DisplayName).HasMaxLength(120);
+            e.Property(x => x.Presence).HasMaxLength(20);
+        });
+        b.Entity<UserPhoto>(e =>
+        {
+            e.ToTable("user_photos");
+            e.HasKey(x => x.UserId);
+            e.Property(x => x.ContentType).HasMaxLength(40);
+            e.HasOne<User>().WithOne().HasForeignKey<UserPhoto>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Role>(e =>
         {

@@ -411,6 +411,7 @@ public static class MessageEndpoints
             return new
             {
                 x.c.Id, x.c.Kind, name = x.c.Kind == ConversationKind.Group ? x.c.Name : others.FirstOrDefault() ?? "Just you", members = others,
+                peerId = x.c.Kind == ConversationKind.Direct ? members.FirstOrDefault(m => m.ConversationId == x.c.Id && m.Id != me)?.Id : null,
                 lastAt = lm?.CreatedAt ?? x.c.CreatedAt, lastFrom = lm is null || lm.Kind == MessageKind.System ? null : lm.SenderId == me ? "You" : lm.SenderName,
                 preview = preview.Length > 140 ? preview[..140] + "…" : preview, unread = unread.FirstOrDefault(u => u.Key == x.c.Id)?.n ?? 0,
             };

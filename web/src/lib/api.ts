@@ -33,7 +33,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
-export type Me = { id: string; displayName: string; email: string; mustChangePassword?: boolean; permissions: string[]; canManageTeamTime: boolean };
+export type Me = { id: string; displayName: string; email: string; mustChangePassword?: boolean; permissions: string[]; canManageTeamTime: boolean; photoAt?: string | null; presence?: string | null };
 export type RoleRef = { id: string; name: string };
 export type UserRec = { id: string; displayName: string; email: string; isActive: boolean; mustChangePassword: boolean; passwordChangeExempt?: boolean; createdAt: string; updatedAt: string; roles: RoleRef[]; siteId?: string | null; siteName?: string | null };
 export type RoleRec = { id: string; name: string; description: string | null; permissions: string[]; timeManagedRoleIds: string[]; userCount: number; createdAt: string; updatedAt: string };

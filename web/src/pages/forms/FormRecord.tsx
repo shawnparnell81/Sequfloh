@@ -12,6 +12,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { FormsFrame } from "./FormsFrame";
 import { FillDialog } from "./Shared";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { Loading } from "../../components/Skeleton";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for TORQ'D and click again.";
 
@@ -29,7 +30,7 @@ export function FormRecord() {
   useTabTitle(d?.template.title);
   const load = useCallback(() => api<FormDetail>(`/api/forms/${id}`).then(setD).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
-  if (!d) return <FormsFrame title="Forms Library">{error ? <div className="error">{error}</div> : <div className="busy">Opening…</div>}</FormsFrame>;
+  if (!d) return <FormsFrame title="Forms Library">{error ? <div className="error">{error}</div> : <Loading label="Opening…" />}</FormsFrame>;
   const t = d.template;
   const b = typeBadge(t.extension);
   const full = (path: string, name: string) => { if (!openFull(path, name)) setError(BLOCKED); };
