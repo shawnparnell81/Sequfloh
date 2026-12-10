@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import { todayYmd } from "../../lib/wo";
 import { Hero } from "../../components/Hero";
-import { pareto, PERIODS, type Dashboard } from "../../lib/quality";
+import { pareto, periodStart, PERIODS, type Dashboard } from "../../lib/quality";
 
 /** Quality at a glance: what is open, what is late, what failed, and which parts NCRs keep landing on. */
 export function QualityDashboard() {
@@ -14,7 +14,7 @@ export function QualityDashboard() {
   useEffect(() => {
     let live = true;
     setError("");
-    api<Dashboard>(`/api/quality/dashboard?days=${days}&today=${todayYmd()}`)
+    api<Dashboard>(`/api/quality/dashboard?${new URLSearchParams({ days: String(days), today: todayYmd(), from: periodStart(days) })}`)
       .then((d) => { if (live) setData(d); })
       .catch((e) => { if (live) setError((e as Error).message); });
     return () => { live = false; };

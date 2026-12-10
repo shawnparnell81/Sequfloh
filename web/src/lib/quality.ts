@@ -9,6 +9,11 @@ export interface Dashboard {
   workOrders: { open: number; overdue: number; onHold: number; closed: number; faiReview: number; faiPass: number; faiFail: number } | null;
 }
 
+/** The local midnight that starts a period of `days` days ending today, as the instant the server compares against. */
+export function periodStart(days: number, now: Date = new Date()): string {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).toISOString();
+}
+
 export type ParetoRow = { label: string; count: number; cumulative: number };
 
 /** Pareto rows, largest first, with the running percentage of all NCRs. Parts past the top ones are grouped as "Other". */

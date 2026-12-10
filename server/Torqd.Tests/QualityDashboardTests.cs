@@ -69,6 +69,9 @@ public class QualityDashboardTests(TestApp app) : IAsyncLifetime
         Assert.Equal(1, oldDay.GetProperty("workOrders").GetProperty("overdue").GetInt32());
         Assert.Equal(90, oldDay.GetProperty("days").GetInt32());
 
+        var later = Uri.EscapeDataString(DateTime.UtcNow.AddHours(1).ToString("o"));
+        Assert.Equal(0, (await Json(await admin.GetAsync($"/api/quality/dashboard?today={today}&from={later}"))).GetProperty("ncr").GetProperty("opened").GetInt32());
+
         var floor = await UserWith(admin, "dash-floor@example.test", "wo.view");
         var limited = await Json(await floor.GetAsync($"/api/quality/dashboard?today={today}"));
         Assert.Equal(JsonValueKind.Null, limited.GetProperty("ncr").ValueKind);

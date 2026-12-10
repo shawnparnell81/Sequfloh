@@ -14,11 +14,12 @@ public static class QualityDashboardEndpoints
 
     public static void MapQualityDashboard(this WebApplication app)
     {
-        app.MapGet("/api/quality/dashboard", async (int? days, string? today, TorqdDb db, CurrentUser current) =>
+        app.MapGet("/api/quality/dashboard", async (int? days, string? today, DateTime? from, TorqdDb db, CurrentUser current) =>
         {
             var period = days is { } d && Periods.Contains(d) ? d : Periods[0];
             var day = DateOnly.TryParseExact(today, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : DateOnly.FromDateTime(DateTime.UtcNow);
-            var since = DateTime.SpecifyKind(day.AddDays(1 - period).ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
+            var first = day.AddDays(1 - period);
+            var since = from?.ToUniversalTime() ?? DateTime.SpecifyKind(first.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
             var perms = await current.PermissionsAsync();
 
             object? ncr = null, inspections = null, workOrders = null;
@@ -79,7 +80,7 @@ public static class QualityDashboardEndpoints
                     faiFail = await fai.CountAsync(x => x.FaiResult == "Fail"),
                 };
             }
-            return Results.Ok(new { days = period, since = DateOnly.FromDateTime(since), today = day, ncr, inspections, workOrders });
+            return Results.Ok(new { days = period, since = first, today = day, ncr, inspections, workOrders });
         }).RequireAny(Permissions.NcrView, Permissions.InspView, Permissions.WoView);
     }
 }

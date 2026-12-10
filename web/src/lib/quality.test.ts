@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pareto } from "./quality";
+import { pareto, periodStart } from "./quality";
 
 describe("pareto", () => {
   it("sorts largest first and adds the running percentage", () => {
@@ -15,5 +15,12 @@ describe("pareto", () => {
 
   it("returns nothing when there are no NCRs", () => {
     expect(pareto([], 0)).toEqual([]);
+  });
+});
+
+describe("periodStart", () => {
+  it("starts at local midnight days - 1 days ago", () => {
+    const start = new Date(periodStart(30, new Date(2026, 11, 9, 23, 30)));
+    expect([start.getFullYear(), start.getMonth(), start.getDate(), start.getHours(), start.getMinutes()]).toEqual([2026, 10, 10, 0, 0]);
   });
 });
