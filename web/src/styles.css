@@ -1084,7 +1084,7 @@ tr.left-out td .inline-check { text-decoration: none; }
 mark.mention { background: var(--sky); color: inherit; font-weight: 700; padding: 0 2px; border-radius: 3px; }
 mark.mention.me { background: var(--yellow); }
 .pin-bar { display: flex; align-items: flex-start; gap: 8px; padding: 6px 18px; background: var(--paper-2); border-bottom: 1px solid var(--line); }
-.pin-ico { line-height: 26px; } .pin-list { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.pin-ico { line-height: 26px; } .pin-list { flex: 1; min-width: 0; display: grid; gap: 2px; max-height: 140px; overflow-y: auto; }
 .pin-item { display: flex; align-items: center; gap: 6px; }
 .pin-text { flex: 1; min-width: 0; text-align: left; font: inherit; font-size: 13px; background: none; border: 0; cursor: pointer; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 4px 0; }
 .pin-text:hover { text-decoration: underline; }
