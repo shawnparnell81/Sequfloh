@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { Modal } from "../../components/Modal";
@@ -30,7 +30,9 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
   const [reason, setReason] = useState("");
   const navigate = useNavigate();
   const { can } = useAuth();
-  const again = (wo: Target, path: string, method = "POST") => async () => { await api(`/api/wo/${wo.id}${path}`, { method }); onDone("hold"); };
+  const latestDone = useRef(onDone);
+  latestDone.current = onDone;
+  const again = (wo: Target, path: string, method = "POST") => async () => { await api(`/api/wo/${wo.id}${path}`, { method }); latestDone.current("hold"); };
 
   const post = async (wo: Target, verb: string) => {
     try {
