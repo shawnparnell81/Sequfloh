@@ -24,7 +24,11 @@ export function toast(text: string, opts: { tone?: "ok" | "bad"; undo?: () => Pr
 export function Toaster() {
   const [list, setList] = useState(items);
   const [busy, setBusy] = useState<number | null>(null);
-  useEffect(() => { listeners.add(setList); return () => { listeners.delete(setList); }; }, []);
+  useEffect(() => {
+    listeners.add(setList);
+    // The Toaster lives in the signed-in shell; leaving it (sign-out, expired session) drops every message so the next person never sees them.
+    return () => { listeners.delete(setList); timers.forEach(clearTimeout); timers.clear(); items = []; };
+  }, []);
   if (list.length === 0) return null;
   return (
     <div className="toasts no-print" role="status" aria-live="polite">
