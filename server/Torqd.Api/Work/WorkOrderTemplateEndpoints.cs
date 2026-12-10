@@ -41,11 +41,13 @@ public static class WorkOrderTemplateEndpoints
                     drawing = dwgs.Count == 0 ? null : dwgs[0], drawings = dwgs,
                 };
             }
+            var wiId = t.WorkInstructionId is { } wid && await db.WorkInstructions.AnyAsync(x => x.Id == wid && x.Status != WiStatus.Archived) ? t.WorkInstructionId : null;
+            var formId = t.ValidationFormId is { } vf && await db.FormTemplates.AnyAsync(x => x.Id == vf && !x.IsRetired) ? t.ValidationFormId : null;
             var parts = t.PartsJson is null ? [] : JsonSerializer.Deserialize<List<WoPartLine>>(t.PartsJson) ?? [];
             return Results.Ok(new
             {
                 t.Id, t.Name, t.TypeId, t.Title, part, t.PartNumber, t.Customer, t.Quantity, t.Notes, t.Priority, t.SignOffRequired, t.Include8D,
-                t.WorkInstructionId, t.ValidationFormId, parts,
+                workInstructionId = wiId, validationFormId = formId, parts,
             });
         }).RequireAny(Permissions.WoCreate);
 
