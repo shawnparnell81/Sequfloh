@@ -13,6 +13,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { ModuleFrame, useLines } from "./Frame";
 import { PrintButton } from "../../components/RecordBar";
 import { Loading, SkeletonRows } from "../../components/Skeleton";
+import { EmptyState } from "../../components/EmptyState";
 
 type NcrRow = { id: string; number: string; partNumber: string | null; quantityAffected: number | null; repairable: string | null; disposition: string | null; status: string; createdAt: string; found: string | null };
 type Ncr = NcrRow & { partId: string | null; partDescription: string | null; drawingId: string | null; drawing: { id: string; drawingNumber: string; title: string | null } | null; foundByName: string | null; dispositionReason: string | null; decidedByName: string | null; decidedAt: string | null; workOrderId: string | null; workOrderNumber: string | null; inspectionRequestId: string | null; createdByName: string; updatedAt: string };
@@ -47,7 +48,7 @@ export function NcrHome() {
         )}
         <div className="section-label">All NCRs</div>
         {!rows && <SkeletonRows />}
-        {rows && rows.length === 0 && <div className="empty-board">No NCRs yet.</div>}
+        {rows && rows.length === 0 && <EmptyState icon="check" title="No NCRs yet" hint="Nonconformances you raise show up here." action={can("ncr.create") ? <button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table">
             <thead><tr><th>Number</th><th>Part</th><th>Can it be repaired?</th><th>Disposition</th><th>Status</th><th>Opened</th></tr></thead>
@@ -212,7 +213,7 @@ export function DevelopmentHome() {
     <ModuleFrame title="Development" kicker="Everyone can see this. No sign-offs." lineId={lineId} onLine={setLineId}
       actions={<><PrintButton /><button className="btn primary" onClick={() => setOpen(true)}>+ New packet</button></>}>
       {error && <div className="error">{error}</div>}
-      {shown.length === 0 && <div className="empty-board">No development packets.</div>}
+      {shown.length === 0 && <EmptyState icon="folder" title="No development packets" hint="A packet collects the notes, drawings and test reports for a new part." action={<button className="btn primary" onClick={() => setOpen(true)}>+ New packet</button>} />}
       {shown.length > 0 && (
         <table className="grid-table">
           <thead><tr><th>Part number</th><th>Line</th><th>Status</th><th>Opened</th></tr></thead>

@@ -568,6 +568,12 @@ ul.plain { margin: 0; padding-left: 18px; }
 .lane-n { display: inline-block; margin-top: 8px; font-family: var(--mono); font-weight: 600; background: var(--brand-tint); color: var(--brand); padding: 1px 8px; border-radius: 999px; }
 .lane-cards { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
 .lane-empty { color: var(--ink-2); font-style: italic; padding: 12px 0; }
+.empty-state { display: grid; justify-items: center; gap: 6px; padding: 36px 20px; text-align: center; border: 1px dashed var(--line-2); border-radius: var(--radius-lg); background: var(--surface); color: var(--ink-3); }
+.empty-state svg { width: 44px; height: 44px; padding: 10px; border-radius: 50%; background: var(--brand-tint); border: 1px solid var(--line); stroke: var(--brand); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 4px; }
+.empty-state b { color: var(--ink); font-size: 15px; }
+.empty-state span { font-size: 13px; max-width: 420px; }
+.empty-act { margin-top: 8px; }
+.msg-list .empty-state { border: 0; background: transparent; padding: 28px 12px; }
 .empty-board { border: 1px dashed var(--line-2); border-radius: var(--radius-lg); padding: 28px; text-align: center; font-weight: 600; color: var(--ink-3); background: var(--surface); }
 
 /* Traveler tickets */

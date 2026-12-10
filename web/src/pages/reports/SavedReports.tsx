@@ -6,6 +6,7 @@ import { KINDS, REPORT_TABS, kindLabel, type ReportKind, type ReportRow } from "
 import { Hero, SubStrip } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
 import { SkeletonRows } from "../../components/Skeleton";
+import { EmptyState } from "../../components/EmptyState";
 
 /** The list of saved monthly, time or work order reports. */
 export function SavedReports({ kind }: { kind: ReportKind }) {
@@ -39,7 +40,7 @@ export function SavedReports({ kind }: { kind: ReportKind }) {
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
         </div>
         {!rows && <SkeletonRows />}
-        {rows && rows.length === 0 && <div className="empty-board">No {kindLabel(kind).toLowerCase()}s yet.{can("reports.edit") && " Make one with the button above."}</div>}
+        {rows && rows.length === 0 && <EmptyState icon="chart" title={`No ${kindLabel(kind).toLowerCase()}s yet`} hint={can("reports.edit") ? "Make one with the button above." : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table">
             <thead><tr><th>Report</th><th>Title</th><th>Period</th><th>Status</th><th>Created</th></tr></thead>
