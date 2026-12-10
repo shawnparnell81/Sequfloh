@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { clock, HAS_TIME, hours, initials, isOverdue, todayYmd, totalSeconds, type Board, type FaiReviewItem, type WoCard, type WoType } from "../../lib/wo";
+import { Face } from "../../components/Face";
 import { fmtDate } from "../admin/AdminFrame";
 import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
@@ -226,7 +227,7 @@ export function ShopFloor() {
                       <div className="t-title">{o.title}</div>
                       <div className="t-state">
                         {o.status === "New" && <span className="unclaimed">Unclaimed{can("wo.work") && " · tap to claim"}</span>}
-                        {o.crew.length > 0 && <span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName} className={o.running.some((r) => r.userId === c.userId) ? "live" : ""}>{initials(c.userName)}</i>)}{o.crew.length > 4 && <i>+{o.crew.length - 4}</i>}</span>}
+                        {o.crew.length > 0 && <span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName} className={o.running.some((r) => r.userId === c.userId) ? "live" : ""}><Face id={c.userId} name={c.userName} /></i>)}{o.crew.length > 4 && <i>+{o.crew.length - 4}</i>}</span>}
                         {o.status === "In work" && <span className={`timer${o.running.length ? " on" : ""}`}><i />{clock(totalSeconds(o, at))}</span>}
                         {o.status === "On hold" && <span className="held">Hold: {o.holdReason}</span>}
                         {o.status === "Closed" && <span className="closed-by">✓ Closed by {o.closedByName ? initials(o.closedByName) : "—"} · {hours(o.loggedSeconds)}</span>}
@@ -269,7 +270,7 @@ export function ShopFloor() {
           {board?.onFloor.length === 0 && <div className="aside-empty">Nobody is clocked in.</div>}
           {board?.onFloor.map((p) => (
             <div key={p.userId} className="who" onClick={() => p.workOrderId && navigate(`/work-orders/${p.workOrderId}`)}>
-              <i>{initials(p.userName)}</i>
+              <i><Face id={p.userId} name={p.userName} /></i>
               <div><b>{p.userName}</b><small className="mono">{p.workOrderNumber ?? p.activity ?? "General work"}</small></div>
               <span className="mono">{clock((at - Date.parse(p.startedAt)) / 1000).replace(/^00:/, "")}</span>
             </div>

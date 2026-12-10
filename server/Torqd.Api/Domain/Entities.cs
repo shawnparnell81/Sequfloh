@@ -11,9 +11,20 @@ public class User
     public bool MustChangePassword { get; set; }
     /// <summary>Optional. Blank for everyone until someone assigns a site. It does not limit access.</summary>
     public Guid? SiteId { get; set; }
+    public DateTime? PhotoAt { get; set; }
+    public string? Presence { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public List<UserRole> Roles { get; set; } = new();
+}
+
+/// <summary>A person's profile photo, kept apart from <see cref="User"/> so lists of people never load the picture.</summary>
+public class UserPhoto
+{
+    public Guid UserId { get; set; }
+    public byte[] Bytes { get; set; } = [];
+    public string ContentType { get; set; } = "";
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class Role

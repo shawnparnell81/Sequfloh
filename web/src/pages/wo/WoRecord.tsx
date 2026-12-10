@@ -4,7 +4,8 @@ import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize, typeBadge } from "../../lib/files";
-import { clock, HAS_TIME, hours, initials, openFull, totalSeconds, type PartPick, type WoDetail, type WoDrawing, type WoPartLine } from "../../lib/wo";
+import { clock, HAS_TIME, hours, openFull, totalSeconds, type PartPick, type WoDetail, type WoDrawing, type WoPartLine } from "../../lib/wo";
+import { Face } from "../../components/Face";
 import { RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
@@ -269,7 +270,7 @@ export function WoRecord() {
               const run = w.card.running.find((r) => r.userId === c.userId);
               return (
                 <div key={c.userId} className={`crew-row${run ? " live" : ""}`}>
-                  <i>{initials(c.userName)}</i><b>{c.userName}</b>
+                  <i><Face id={c.userId} name={c.userName} /></i><b>{c.userName}</b>
                   <span className="mono">{run ? clock((now - Date.parse(run.startedAt)) / 1000) : hours(w.time.filter((t) => t.userId === c.userId && t.endedAt).reduce((a, t) => a + (Date.parse(t.endedAt!) - Date.parse(t.startedAt)) / 1000, 0))}</span>
                   {can("wo.edit") && !w.time.some((t) => t.userId === c.userId) && <button className="mini ghost" onClick={() => act(() => api(`/api/wo/${w.id}/crew/${c.userId}`, { method: "DELETE" }))}>Remove</button>}
                 </div>
