@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Forms;
+using Torqd.Api.Messages;
 using Torqd.Api.Services;
 
 namespace Torqd.Api.Work;
@@ -10,14 +11,16 @@ namespace Torqd.Api.Work;
 public record Notice(string Key, string Kind, string Title, string? Detail, string Link, DateTime? At);
 
 /// <summary>
-/// The bell: work assigned to you, overdue work, NCRs and failed FAIs waiting on a decision, forms waiting for sign-off and time corrections to approve.
+/// The bell: work assigned to you, overdue work, NCRs and failed FAIs waiting on a decision, unread @mentions, forms waiting for sign-off and time corrections to approve.
 /// Worked out from the records each time, so nothing extra is stored and each line only shows to people whose permissions let them act on it.
 /// </summary>
 public static class NotificationEndpoints
 {
     public const int PerKind = 50;
     private static readonly string[] OpenInspections = [InspStatus.Open, InspStatus.InProgress];
-    private static readonly Dictionary<string, int> KindOrder = new() { ["overdue"] = 0, ["decision"] = 1, ["signoff"] = 2, ["approval"] = 3, ["assigned"] = 4 };
+    /// <summary>How many unread messages containing "@your name" are checked for a real mention of you.</summary>
+    private const int MentionScan = 2000;
+    private static readonly Dictionary<string, int> KindOrder = new() { ["overdue"] = 0, ["decision"] = 1, ["mention"] = 2, ["signoff"] = 3, ["approval"] = 4, ["assigned"] = 5 };
 
     public static void MapNotifications(this WebApplication app)
     {
@@ -82,6 +85,16 @@ public static class NotificationEndpoints
                     .ToListAsync();
                 list.AddRange(forms.Select(f => new Notice($"signoff:form:{f.Id}", "signoff", $"{f.title ?? "A form"} is waiting for sign-off",
                     string.Join(" · ", new[] { f.Reference, f.SubmittedByName }.Where(s => !string.IsNullOrWhiteSpace(s))), $"/forms/filled/{f.Id}", f.SubmittedAt)));
+            }
+
+            if (perms.Contains(Permissions.MessagesUse))
+            {
+                var longer = await db.Users.Where(u => u.Id != meId && u.DisplayName.StartsWith(me.DisplayName)).Select(u => u.DisplayName).ToListAsync();
+                var mentions = (await MessageEndpoints.UnreadMentions(db, meId, me.DisplayName).OrderBy(m => m.CreatedAt).Take(MentionScan)
+                    .Select(m => new { m.Id, m.ConversationId, m.SenderName, m.Body, m.CreatedAt }).ToListAsync())
+                    .Where(m => MessageEndpoints.MentionedNames(m.Body, longer.Append(me.DisplayName)).Contains(me.DisplayName)).Take(PerKind).ToList();
+                list.AddRange(mentions.Select(m => new Notice($"mention:msg:{m.Id}", "mention", $"{m.SenderName} mentioned you",
+                    m.Body.Length > 120 ? m.Body[..120] + "…" : m.Body, $"/messages/{m.ConversationId}", m.CreatedAt)));
             }
 
             var access = await TimeAccess.ForAsync(db, current);

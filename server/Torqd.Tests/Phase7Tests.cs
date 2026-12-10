@@ -1,3 +1,4 @@
+using Torqd.Api.Messages;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -209,5 +210,116 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
         var (_, viewer) = await Person(admin, "Test Viewer", "viewer@example.test", ["reports.view", "reports.edit"]);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/reports/{wo}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/reports/{wo}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Mentions_ring_the_bell_pins_and_typing()
+    {
+        var admin = await app.SetupAdminAsync();
+        var (aId, a) = await Person(admin, "Test Ann", "ann@example.test", ["messages.use"]);
+        var (bId, b) = await Person(admin, "Test Bob", "bob@example.test", ["messages.use"]);
+        var conv = (await Json(await a.PostAsJsonAsync("/api/messages/direct", new { userId = bId }))).GetProperty("id").GetGuid();
+
+        async Task<string[]> Bell(HttpClient c) => (await Json(await c.GetAsync("/api/notifications"))).GetProperty("items").EnumerateArray()
+            .Where(n => n.GetProperty("kind").GetString() == "mention").Select(n => n.GetProperty("title").GetString()!).ToArray();
+
+        (await Send(a, conv, "Morning all")).EnsureSuccessStatusCode();
+        Assert.Empty(await Bell(b));
+        var mid = (await Json(await Send(a, conv, "@Test Bob can you check WO-1?"))).GetProperty("id").GetGuid();
+        Assert.Equal(["Test Ann mentioned you"], await Bell(b));
+        Assert.Empty(await Bell(a));
+        (await b.PostAsync($"/api/messages/conversations/{conv}/read", null)).EnsureSuccessStatusCode();
+        Assert.Empty(await Bell(b));
+
+        // Typing shows to the other member only, and stops once they send.
+        Assert.Equal(HttpStatusCode.NoContent, (await b.PostAsync($"/api/messages/conversations/{conv}/typing", null)).StatusCode);
+        Assert.Equal(["Test Bob"], (await Json(await a.GetAsync($"/api/messages/conversations/{conv}/messages"))).GetProperty("typing").EnumerateArray().Select(x => x.GetString()!).ToArray());
+        Assert.Empty((await Json(await b.GetAsync($"/api/messages/conversations/{conv}/messages"))).GetProperty("typing").EnumerateArray());
+        (await Send(b, conv, "On it")).EnsureSuccessStatusCode();
+        Assert.Empty((await Json(await a.GetAsync($"/api/messages/conversations/{conv}/messages"))).GetProperty("typing").EnumerateArray());
+
+        // Either member can pin; outsiders can't.
+        var (_, c) = await Person(admin, "Test Cal", "cal@example.test", ["messages.use"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/{mid}/pin", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/conversations/{conv}/typing", null)).StatusCode);
+        Assert.True((await Json(await b.PostAsync($"/api/messages/{mid}/pin", null))).GetProperty("pinned").GetBoolean());
+        var pinned = (await Json(await a.GetAsync($"/api/messages/conversations/{conv}"))).GetProperty("pinned").EnumerateArray().Single();
+        Assert.Equal("Test Bob", pinned.GetProperty("pinnedByName").GetString());
+        Assert.Equal("Test Ann", pinned.GetProperty("senderName").GetString());
+        // Deleting the message unpins it.
+        (await a.DeleteAsync($"/api/messages/{mid}")).EnsureSuccessStatusCode();
+        Assert.Empty((await Json(await a.GetAsync($"/api/messages/conversations/{conv}"))).GetProperty("pinned").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsync($"/api/messages/{mid}/pin", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Work_order_chat_and_product_line_channels()
+    {
+        var admin = await app.SetupAdminAsync();
+        var (aId, a) = await Person(admin, "Test Ann", "ann@example.test", ["messages.use", "wo.view"]);
+        var (bId, b) = await Person(admin, "Test Bob", "bob@example.test", ["messages.use", "wo.view"]);
+        var (_, c) = await Person(admin, "Test Cal", "cal@example.test", ["messages.use"]);
+        var type = (await Json(await admin.PostAsJsonAsync("/api/wo-types", new { name = "Test Std", prefix = "TS", kind = "standard", color = "orange", isActive = true, nextNumber = 1 }))).GetProperty("id").GetGuid();
+        var wo = await Json(await admin.PostAsJsonAsync("/api/wo", new { typeId = type, title = "Test chat order", quantity = 1, signOffRequired = false }));
+        var woId = wo.GetProperty("id").GetGuid();
+
+        // One chat per order, named after it; opening it joins you. People without work order access can't.
+        var chat = (await Json(await a.PostAsync($"/api/messages/wo/{woId}", null))).GetProperty("id").GetGuid();
+        Assert.Equal(chat, (await Json(await a.PostAsync($"/api/messages/wo/{woId}", null))).GetProperty("id").GetGuid());
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/wo/{woId}", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await a.PostAsync($"/api/messages/wo/{Guid.NewGuid()}", null)).StatusCode);
+        var detail = await Json(await a.GetAsync($"/api/messages/conversations/{chat}"));
+        Assert.Equal("wo", detail.GetProperty("kind").GetString());
+        Assert.Equal(woId, detail.GetProperty("workOrderId").GetGuid());
+        Assert.Equal(wo.GetProperty("number").GetString(), detail.GetProperty("name").GetString());
+
+        // @naming someone brings them in and rings their bell; Cal can't see work orders, so naming him does nothing.
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
+        (await Send(a, chat, "@Test Bob and @Test Cal please look")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
+        var bell = (await Json(await b.GetAsync("/api/notifications"))).GetProperty("items").EnumerateArray().Where(n => n.GetProperty("kind").GetString() == "mention").ToList();
+        Assert.Single(bell);
+        Assert.Equal(1, (await Json(await b.GetAsync("/api/messages/unread"))).GetProperty("total").GetInt32());
+
+        // Channels: one per visible product line, joined on demand and left like a group.
+        var line = (await Json(await admin.PostAsJsonAsync("/api/eng/lines", new { name = "Test Pumps", description = "Test", isHidden = false }))).GetProperty("id").GetGuid();
+        await admin.PostAsJsonAsync("/api/eng/lines", new { name = "Test Hidden", description = "Test", isHidden = true });
+        var chans = (await Json(await c.GetAsync("/api/messages/channels"))).EnumerateArray().ToList();
+        Assert.Equal(["Test Pumps"], chans.Select(x => x.GetProperty("name").GetString()!).ToArray());
+        Assert.False(chans[0].GetProperty("joined").GetBoolean());
+        var chan = (await Json(await c.PostAsync($"/api/messages/channels/{line}/join", null))).GetProperty("id").GetGuid();
+        Assert.Equal(chan, (await Json(await a.PostAsync($"/api/messages/channels/{line}/join", null))).GetProperty("id").GetGuid());
+        var mine = (await Json(await c.GetAsync("/api/messages/channels"))).EnumerateArray().Single();
+        Assert.True(mine.GetProperty("joined").GetBoolean());
+        Assert.Equal(2, mine.GetProperty("members").GetInt32());
+        var listed = (await Json(await c.GetAsync("/api/messages/conversations"))).EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == chan);
+        Assert.Equal("channel", listed.GetProperty("kind").GetString());
+        Assert.Equal("Test Pumps", listed.GetProperty("name").GetString());
+        // In a channel anyone who uses messages can be pulled in by a mention.
+        (await Send(a, chan, "@Test Bob pumps question")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await b.GetAsync($"/api/messages/conversations/{chan}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/messages/conversations/{chan}/members/{(await Json(await c.GetAsync("/api/me"))).GetProperty("id").GetGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await a.DeleteAsync($"/api/messages/conversations/{chan}/members/{bId}")).StatusCode); // can't remove others
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/channels/{Guid.NewGuid()}/join", null)).StatusCode);
+
+        // Losing work order access shuts the order's chat, its unread count and its bell.
+        var bobRole = (await Json(await admin.GetAsync("/api/roles"))).EnumerateArray().Single(r => r.GetProperty("name").GetString() == "Test Bob role").GetProperty("id").GetGuid();
+        (await Send(a, chat, "@Test Bob one more")).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/roles/{bobRole}", new { name = "Test Bob role", permissions = new[] { "messages.use" } })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}/messages")).StatusCode);
+        Assert.DoesNotContain((await Json(await b.GetAsync("/api/messages/conversations"))).EnumerateArray(), x => x.GetProperty("id").GetGuid() == chat);
+        _ = aId;
+    }
+
+    [Fact]
+    public void The_longest_name_wins_a_mention()
+    {
+        string[] names = ["Ann", "Ann Lee", "Bo"];
+        Assert.Equal(["Ann Lee"], MessageEndpoints.MentionedNames("hi @Ann Lee!", names).ToArray());
+        Assert.Equal(new HashSet<string> { "Ann", "Ann Lee" }, MessageEndpoints.MentionedNames("@Ann and @Ann Lee", names));
+        Assert.Empty(MessageEndpoints.MentionedNames("@Bob and @Annie", names));
+        Assert.Equal(["Bo"], MessageEndpoints.MentionedNames("thanks @Bo.", names).ToArray());
     }
 }

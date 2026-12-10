@@ -1,8 +1,8 @@
-export type NoticeKind = "overdue" | "decision" | "signoff" | "approval" | "assigned";
+export type NoticeKind = "overdue" | "decision" | "signoff" | "approval" | "assigned" | "mention";
 export type Notice = { key: string; kind: NoticeKind; title: string; detail: string | null; link: string; at: string | null };
 
 export const NOTICE_LABEL: Record<NoticeKind, string> = {
-  overdue: "Overdue", decision: "Needs a decision", signoff: "Sign-off", approval: "To approve", assigned: "Assigned to you",
+  overdue: "Overdue", decision: "Needs a decision", signoff: "Sign-off", approval: "To approve", assigned: "Assigned to you", mention: "Mentioned you",
 };
 
 export const seenStorageKey = (userId: string) => `torqd.notices.seen.${userId}`;

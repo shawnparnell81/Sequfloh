@@ -460,9 +460,21 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<Guid?>("ProductLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("WorkOrderId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DirectKey")
+                        .IsUnique();
+
+                    b.HasIndex("ProductLineId")
+                        .IsUnique();
+
+                    b.HasIndex("WorkOrderId")
                         .IsUnique();
 
                     b.ToTable("conversations", (string)null);
@@ -1073,6 +1085,13 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime?>("PinnedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PinnedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<Guid?>("SenderId")
                         .HasColumnType("uuid");
@@ -4214,6 +4233,19 @@ namespace Torqd.Api.Data.Migrations
                         .WithMany()
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.Conversation", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.ProductLine", null)
+                        .WithMany()
+                        .HasForeignKey("ProductLineId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Torqd.Api.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkOrderId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.ConversationMember", b =>
