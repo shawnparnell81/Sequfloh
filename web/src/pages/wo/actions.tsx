@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { Modal } from "../../components/Modal";
 import { useAuth } from "../../lib/auth";
 import { toast } from "../../lib/toast";
+import { celebrate } from "../../lib/celebrate";
 
 type Target = { id: string; number: string; kind?: string; status?: string };
 type Ask = { kind: "hold" | "close" | "cancel" | "delete" | "signoff" | "fai-concession" | "fai-reject"; wo: Target };
@@ -63,6 +64,8 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
       else if (a.kind === "close" && a.wo.kind === "fai") await api(`/api/wo/${a.wo.id}/close`, { method: "POST", body: { reason: text.trim() || null, faiResult: result, concessionReason: result === "Fail" && reason ? reason : null } });
       else await api(`/api/wo/${a.wo.id}/${a.kind}`, { method: "POST", body: { reason: text.trim() || null } });
       const k = a.kind; const wo = a.wo; setA(null); onDone(k); confirmDone(k, wo);
+      if (k === "close" && (wo.kind !== "fai" || result === "Pass")) celebrate(wo.kind === "fai" ? "FAI passed" : "Closed");
+      else if (k === "fai-concession") celebrate("Passed");
     } catch (e) { onError((e as Error).message); setA(null); } finally { setBusy(false); }
   };
 

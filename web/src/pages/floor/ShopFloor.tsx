@@ -9,6 +9,7 @@ import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
 import { DueTag } from "../../components/DueTag";
+import { useCountUp } from "../../components/CountUp";
 import { SkeletonBoard } from "../../components/Skeleton";
 
 const POLL_MS = 10_000;
@@ -282,5 +283,6 @@ export function ShopFloor() {
 }
 
 function Counter({ n, label, tone }: { n: number | undefined; label: string; tone: string }) {
-  return <div className={`counter t-${tone}`}><b>{n === undefined ? "–" : String(n).padStart(2, "0")}</b><small>{label}</small></div>;
+  const v = useCountUp(n);
+  return <div className={`counter t-${tone}`}><b>{v === undefined ? "–" : String(v).padStart(2, "0")}</b><small>{label}</small></div>;
 }
