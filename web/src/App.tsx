@@ -46,6 +46,7 @@ const ProcedureFile = lazy(() => reloadOnFail(import("./pages/eng/Procedures")).
 const Calibration = lazy(() => reloadOnFail(import("./pages/eng/EngWorkbook")).then((m) => ({ default: m.Calibration })));
 const MasterDocuments = lazy(() => reloadOnFail(import("./pages/eng/EngWorkbook")).then((m) => ({ default: m.MasterDocuments })));
 const ProductLines = lazy(() => reloadOnFail(import("./pages/eng/ProductLines")).then((m) => ({ default: m.ProductLines })));
+const QualityDashboard = lazy(() => reloadOnFail(import("./pages/quality/QualityDashboard")).then((m) => ({ default: m.QualityDashboard })));
 const ShopFloor = lazy(() => reloadOnFail(import("./pages/floor/ShopFloor")).then((m) => ({ default: m.ShopFloor })));
 const WorkOrders = lazy(() => reloadOnFail(import("./pages/wo/WorkOrders")).then((m) => ({ default: m.WorkOrders })));
 const NewWorkOrder = lazy(() => reloadOnFail(import("./pages/wo/NewWorkOrder")).then((m) => ({ default: m.NewWorkOrder })));
@@ -154,6 +155,7 @@ export function App() {
           {can("inspections.view") && <Route path="/m/inspection" element={<InspectionHome />} />}
           {can("wo.view") && <Route path="/m/repair" element={<RepairHome />} />}
           {can("wo.view") && <Route path="/m/repair/:partId" element={<RepairProfilePage />} />}
+          <Route path="/quality" element={can("ncr.view") || can("inspections.view") || can("wo.view") ? <QualityDashboard /> : <NoAccess name="the Quality Dashboard" />} />
           <Route path="/m/ncr" element={can("ncr.view") ? <NcrHome /> : <NoAccess name="NCR" />} />
           <Route path="/m/ncr/:id" element={can("ncr.view") ? <NcrRecord /> : <NoAccess name="NCR" />} />
           {can("wo.view") && <Route path="/m/fai" element={<FaiHome />} />}

@@ -1223,3 +1223,22 @@ label.pick-row.person { cursor: pointer; }
 .chg-arrow { color: var(--ink-3); }
 .audit-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; align-items: center; }
 .audit-filters input, .audit-filters select { max-width: 260px; }
+
+/* Quality dashboard */
+.qd-tiles { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+.qd-tile { text-decoration: none; color: inherit; min-width: 170px; }
+.qd-tile b { font-size: 30px; }
+.qd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+.qd-card { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 14px 16px; box-shadow: var(--shadow-sm); }
+.qd-card h3 { margin: 0 0 2px; font-size: 15px; }
+.qd-card > p.muted { margin: 0 0 10px; font-size: 12px; }
+.qd-pareto { width: 100%; border-collapse: collapse; font-size: 13px; }
+.qd-pareto th { text-align: left; font-size: 11px; color: var(--ink-3); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+.qd-pareto td { padding: 5px 6px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+.qd-bar-cell { width: 45%; }
+.qd-bar { display: block; height: 10px; border-radius: 3px; background: var(--brand); min-width: 2px; }
+.qd-counts { list-style: none; margin: 0; padding: 0; }
+.qd-counts li { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--rule); font-size: 13px; }
+.qd-big { font-family: var(--mono); font-size: 34px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.qd-big small { font-family: var(--sans); font-size: 13px; color: var(--ink-3); font-weight: 600; }
+.qd-defects { font-size: 13px; margin: 10px 0 0; }
