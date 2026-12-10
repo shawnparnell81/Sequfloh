@@ -190,6 +190,22 @@ public sealed class MonthlyQualityService(TorqdDb db, IFileStore storage, Curren
         return await DetailAsync(report, ct);
     }
 
+    public async Task<object?> DeleteAsync(Guid id, CancellationToken ct)
+    {
+        var report = await db.MonthlyQualityReports.FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (report is null) return null;
+        if (report.Status == "Final") throw new AppException("A final report stays as the record for that month. Reopen it first to delete it.");
+        var body = Read(report);
+        var keys = await db.MonthlyReportFiles.Where(f => f.ReportId == id).Select(f => f.StorageKey).ToListAsync(ct);
+        keys.AddRange(new[] { body.TrendImageKey, body.HighReturnImageKey, body.VehicleImageKey, body.EmailImageKey }.OfType<string>());
+        var title = MonthlyReportLayout.Title(report.Year, report.Month);
+        db.MonthlyQualityReports.Remove(report);
+        await db.SaveChangesAsync(ct);
+        foreach (var k in keys.Distinct()) { try { await storage.DeleteAsync(k, ct); } catch { /* the record is gone; a stray stored copy is harmless */ } }
+        await audit.RecordAsync("delete", Entity, id.ToString(), $"Deleted the draft {title}.");
+        return new { id };
+    }
+
     public async Task<byte[]?> ImageAsync(Guid id, string slot, CancellationToken ct)
     {
         var report = await db.MonthlyQualityReports.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -443,6 +459,7 @@ public static class MonthlyQualityEndpoints
         g.MapPost("", (MqrCreate r, MonthlyQualityService s, CancellationToken ct) => Run(async () => await s.CreateAsync(r.Year, r.Month, r.CopyText, ct))).RequireAny(Permissions.ReportsEdit);
         g.MapPut("/{id:guid}", (Guid id, MqrSave r, MonthlyQualityService s, CancellationToken ct) => Run(() => s.UpdateAsync(id, r.Body ?? new MonthlyReportBody(), r.FlatRate, ct))).RequireAny(Permissions.ReportsEdit);
         g.MapPost("/{id:guid}/finalize", (Guid id, MonthlyQualityService s, CancellationToken ct) => Run(() => s.FinalizeAsync(id, ct))).RequireAny(Permissions.ReportsEdit);
+        g.MapDelete("/{id:guid}", (Guid id, MonthlyQualityService s, CancellationToken ct) => Run(() => s.DeleteAsync(id, ct))).RequireAny(Permissions.ReportsDelete);
         g.MapPost("/{id:guid}/reopen", (Guid id, MqrReopen r, MonthlyQualityService s, CancellationToken ct) => Run(() => s.ReopenAsync(id, r.Reason, ct))).RequireAny(Permissions.ReportsEdit);
         g.MapPost("/{id:guid}/sources", async (Guid id, HttpRequest request, MonthlyQualityService s, CancellationToken ct) =>
         {

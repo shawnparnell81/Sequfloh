@@ -6,6 +6,7 @@ import { REPORT_TABS } from "../../lib/reports";
 import { Hero, SubStrip } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
+import { PrintButton } from "../../components/RecordBar";
 
 /** Monthly quality report (TMP-ENG-001): one per month, filled from the uploaded trackers and typed in where no file covers it. */
 const R = "/api/reports/quality";
@@ -94,7 +95,7 @@ export function MonthlyQualityList() {
   return (
     <>
       <Hero compact title="Monthly Quality Reports" kicker="One quality report per month in the TMP-ENG-001 layout, filled from the trackers you upload. Word and PDF exports."
-        actions={can("reports.edit") && <button className="btn primary" onClick={() => setOpen(true)}>+ New monthly quality report</button>} />
+        actions={<><PrintButton />{can("reports.edit") && <button className="btn primary" onClick={() => setOpen(true)}>+ New monthly quality report</button>}</>} />
       <SubStrip active={PATH} items={tabs} />
       <section className="content">
         {error && !open && <div className="error">{error}</div>}
@@ -156,7 +157,7 @@ function Reader({ detail, v, reload, canReopen }: { detail: Detail; v: number; r
   return (
     <>
       <Hero compact title={detail.title} kicker={detail.status === "Final" ? `Final${detail.finalizedByName ? ` · finalized by ${detail.finalizedByName}` : ""}` : "Draft"}
-        actions={<><Downloads id={detail.id} />{detail.status === "Final" && canReopen && <button className="btn" onClick={() => setAsk(true)}>Reopen</button>}</>} />
+        actions={<><PrintButton /><Downloads id={detail.id} />{detail.status === "Final" && canReopen && <button className="btn" onClick={() => setAsk(true)}>Reopen</button>}</>} />
       <SubStrip active={PATH} items={tabs} />
       <section className="content mq-view">
         {error && <div className="error">{error}</div>}
@@ -190,6 +191,9 @@ function BlockView({ block, id, v }: { block: Outline; id: string; v: number }) 
 
 function Editor({ detail, v, reload }: { detail: Detail; v: number; reload: () => void }) {
   const tabs = useTabs();
+  const navigate = useNavigate();
+  const { can } = useAuth();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [sources, setSources] = useState<SourceKind[]>([]);
   const [people, setPeople] = useState<{ id: string; displayName: string }[]>([]);
   const [body, setBody] = useState<Body>(detail.body);
@@ -225,7 +229,13 @@ function Editor({ detail, v, reload }: { detail: Detail; v: number; reload: () =
   return (
     <>
       <Hero compact title={detail.title} kicker="Draft. Upload the trackers, check every section, Save, then export or Finalize."
-        actions={<><Downloads id={detail.id} /><button className="btn" onClick={finalize}>Finalize</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>} />
+        actions={<><PrintButton /><Downloads id={detail.id} />{can("reports.delete") && <button className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>Delete</button>}<button className="btn" onClick={finalize}>Finalize</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>} />
+      {confirmDelete && (
+        <Modal title={`Delete ${detail.title}?`} onClose={() => setConfirmDelete(false)}
+          actions={<button className="rb danger solid" onClick={async () => { try { await api(`${R}/${detail.id}`, { method: "DELETE" }); navigate(PATH); } catch (e) { setError((e as Error).message); setConfirmDelete(false); } }}>Delete</button>}>
+          <p className="muted">The draft and its uploaded trackers are removed. This can't be undone.</p>
+        </Modal>
+      )}
       <SubStrip active={PATH} items={tabs} />
       <section className="content mq-edit">
         {error && <div className="error">{error}</div>}
