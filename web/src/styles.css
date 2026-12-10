@@ -1268,6 +1268,18 @@ label.pick-row.person { cursor: pointer; }
 .audit-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; align-items: center; }
 .audit-filters input, .audit-filters select { max-width: 260px; }
 
+/* Floor drag and drop + right-click menu */
+.ticket[draggable="true"] { cursor: grab; }
+.ticket.dragging { opacity: .5; }
+.lane.drop-ok .lane-cards { outline: 2px dashed var(--brand); outline-offset: 6px; border-radius: 10px; min-height: 60px; }
+.lane.drop-over .lane-cards { background: var(--brand-tint); }
+.lane.drop-no { opacity: .45; }
+.tmenu { position: fixed; z-index: 60; width: 220px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-md); padding: 4px; }
+.tmenu-head { padding: 6px 10px 4px; font-size: 11.5px; color: var(--ink-3); font-weight: 700; }
+.tmenu button { display: block; width: 100%; text-align: left; padding: 8px 10px; background: none; border: 0; border-radius: 6px; font-weight: 600; color: inherit; cursor: pointer; }
+.tmenu button:hover, .tmenu button:focus-visible { background: var(--sky); outline: none; }
+.tmenu .go { color: var(--green); } .tmenu .close { color: var(--brand); } .tmenu .del, .tmenu .stop { color: #b42318; }
+
 /* My Day */
 .myday-home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
 .md-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-sm); padding: 16px 18px; min-width: 0; }
