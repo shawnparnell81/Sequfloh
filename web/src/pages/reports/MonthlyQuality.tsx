@@ -6,6 +6,7 @@ import { REPORT_TABS } from "../../lib/reports";
 import { Hero, SubStrip } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
+import { EmptyState } from "../../components/EmptyState";
 
 /** Monthly quality report (TMP-ENG-001): one per month, filled from the uploaded trackers and typed in where no file covers it. */
 const R = "/api/reports/quality";
@@ -98,7 +99,7 @@ export function MonthlyQualityList() {
       <SubStrip active={PATH} items={tabs} />
       <section className="content">
         {error && !open && <div className="error">{error}</div>}
-        {rows && rows.length === 0 && <div className="empty-board">No monthly quality reports yet.{can("reports.edit") && " Make one with the button above."}</div>}
+        {rows && rows.length === 0 && <EmptyState icon="chart" title="No monthly quality reports yet" hint={can("reports.edit") ? "Make one with the button above." : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table">
             <thead><tr><th>Report</th><th>Status</th><th>Updated</th></tr></thead>

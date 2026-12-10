@@ -6,6 +6,7 @@ import { hrs, money, scopeLabel, type CbRow } from "../../lib/projects";
 import { Hero, SubStrip } from "../../components/Hero";
 import { REPORT_TABS } from "../../lib/reports";
 import { fmtDate } from "../admin/AdminFrame";
+import { EmptyState } from "../../components/EmptyState";
 
 export function Reports() {
   const { can } = useAuth();
@@ -34,7 +35,7 @@ export function Reports() {
           <span className="spacer" />
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
         </div>
-        {rows && rows.length === 0 && <div className="empty-board">No chargeback reports match.</div>}
+        {rows && rows.length === 0 && <EmptyState icon="chart" title="No chargeback reports match" hint={q || status !== "Active" ? "Try a different search or status." : "Start one from the button above."} action={(q || status !== "Active") ? <button className="btn ghost" onClick={() => { setQ(""); setStatus("Active"); }}>Clear filters</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table">
             <thead><tr><th>Report</th><th>Title</th><th>Covers</th><th>Supplier</th><th>Part</th><th className="num">Hours</th><th className="num">Total</th><th>Status</th><th>Created</th></tr></thead>

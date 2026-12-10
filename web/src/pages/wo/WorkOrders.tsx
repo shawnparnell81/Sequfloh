@@ -8,6 +8,7 @@ import { Hero } from "../../components/Hero";
 import { NewInspectionButton } from "../../lib/floor";
 import { fmtDate } from "../admin/AdminFrame";
 import { bulkSummary, runBulk } from "../../lib/bulk";
+import { EmptyState } from "../../components/EmptyState";
 
 const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
@@ -88,7 +89,7 @@ export function WorkOrders() {
             {bulkBusy && <span className="muted">Working…</span>}
           </div>
         )}
-        {rows && rows.length === 0 && <div className="empty-board">No work orders match.</div>}
+        {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
             <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Priority</th><th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
