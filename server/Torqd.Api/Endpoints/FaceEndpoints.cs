@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 using Torqd.Api.Data;
@@ -11,7 +12,7 @@ public record PresenceRequest(string? Presence);
 /// <summary>Profile photos and the On floor / Break / Off status dot. Each person sets their own; everyone signed in can see them.</summary>
 public static class FaceEndpoints
 {
-    public const int PhotoMax = 512 * 1024;
+    public const int PhotoMax = 512 * 1024, FormOverhead = 16 * 1024;
     public static readonly string[] Presences = ["floor", "break", "off"];
 
     public static void MapFaces(WebApplication app)
@@ -34,6 +35,7 @@ public static class FaceEndpoints
             var me = await current.GetAsync();
             if (me is null) return Results.Unauthorized();
             if (!request.HasFormContentType) return Validate.Problem("Send the photo as a form upload.");
+            if (request.ContentLength > PhotoMax + FormOverhead) return Validate.Problem("The photo can be up to 512 KB.");
             var file = (await request.ReadFormAsync(ct)).Files.GetFile("file");
             if (file is null) return Validate.Problem("Choose a photo.");
             if (file.Length > PhotoMax) return Validate.Problem("The photo can be up to 512 KB.");
@@ -48,7 +50,7 @@ public static class FaceEndpoints
             user.PhotoAt = photo.UpdatedAt;
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { user.PhotoAt });
-        }).RequireAny();
+        }).RequireAny().WithMetadata(new RequestSizeLimitAttribute(PhotoMax + FormOverhead));
 
         app.MapDelete("/api/me/photo", async (TorqdDb db, CurrentUser current) =>
         {
