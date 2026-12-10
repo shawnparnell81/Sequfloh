@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { Modal } from "../../components/Modal";
+import { useAuth } from "../../lib/auth";
+import { toast } from "../../lib/toast";
 
-type Target = { id: string; number: string; kind?: string };
+type Target = { id: string; number: string; kind?: string; status?: string };
 type Ask = { kind: "hold" | "close" | "cancel" | "delete" | "signoff" | "fai-concession" | "fai-reject"; wo: Target };
 
 /** The only concession reasons the person closing an FAI order may use. Anything else that fails goes to engineering review. */
@@ -27,9 +29,29 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
   const [result, setResult] = useState("");
   const [reason, setReason] = useState("");
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const latestDone = useRef(onDone);
+  latestDone.current = onDone;
+  const again = (wo: Target, path: string, method = "POST") => async () => { await api(`/api/wo/${wo.id}${path}`, { method }); latestDone.current("hold"); };
 
   const post = async (wo: Target, verb: string) => {
-    try { await api(`/api/wo/${wo.id}/${verb}`, { method: "POST" }); onDone("hold"); } catch (e) { onError((e as Error).message); }
+    try {
+      await api(`/api/wo/${wo.id}/${verb}`, { method: "POST" }); onDone("hold");
+      if (verb === "resume") toast(`${wo.number} is back in work.`);
+      else if (verb === "reopen") toast(`Reopened ${wo.number}.`);
+    } catch (e) { onError((e as Error).message); }
+  };
+
+  const confirmDone = (k: Ask["kind"], wo: Target) => {
+    const worker = can("wo.work") || can("wo.edit");
+    // Reopen puts an order back in work, so a held order would lose its hold; no Undo for those.
+    const reopenable = can("wo.close") && wo.status !== "On hold";
+    if (k === "hold") toast(`Put ${wo.number} on hold.`, { undo: worker ? again(wo, "/resume") : undefined });
+    else if (k === "close") toast(`Closed ${wo.number}.`, { undo: reopenable ? again(wo, "/reopen") : undefined });
+    else if (k === "cancel") toast(`Cancelled ${wo.number}.`, { undo: reopenable ? again(wo, "/reopen") : undefined });
+    else if (k === "signoff") toast(`Signed off ${wo.number}.`, { undo: can("wo.signoff") ? again(wo, "/signoff", "DELETE") : undefined });
+    else if (k === "delete") toast(`Deleted ${wo.number}.`);
+    else toast(k === "fai-concession" ? `${wo.number} passed with concession.` : `${wo.number} marked not accepted.`);
   };
 
   const run = async () => {
@@ -40,7 +62,7 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
       else if (a.kind === "fai-concession" || a.kind === "fai-reject") await api(`/api/wo/${a.wo.id}/fai-decision`, { method: "POST", body: { decision: a.kind === "fai-concession" ? "concession" : "not-accepted", note: text.trim() } });
       else if (a.kind === "close" && a.wo.kind === "fai") await api(`/api/wo/${a.wo.id}/close`, { method: "POST", body: { reason: text.trim() || null, faiResult: result, concessionReason: result === "Fail" && reason ? reason : null } });
       else await api(`/api/wo/${a.wo.id}/${a.kind}`, { method: "POST", body: { reason: text.trim() || null } });
-      const k = a.kind; setA(null); onDone(k);
+      const k = a.kind; const wo = a.wo; setA(null); onDone(k); confirmDone(k, wo);
     } catch (e) { onError((e as Error).message); setA(null); } finally { setBusy(false); }
   };
 

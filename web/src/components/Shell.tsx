@@ -13,6 +13,7 @@ import { BackButton } from "./BackButton";
 import { ArrangeTopBar } from "./ArrangeTopBar";
 import { useAppSettings } from "../lib/appSettings";
 import { logoUrl, setThemePref, useCompany, useThemePref, type ThemePref } from "../lib/company";
+import { Toaster } from "../lib/toast";
 
 const phonePins = ["/", "/work-orders", "/files", "/messages"];
 
@@ -130,6 +131,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </div>
 
       <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
+      <Toaster />
 
       <nav className="dock no-print" aria-label="Stations">
         {nav.filter((s) => phonePins.includes(s.path)).map(link)}
