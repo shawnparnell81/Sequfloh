@@ -678,6 +678,18 @@ button.doc-tile:hover { box-shadow: var(--shadow-md); }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .flabel { font-weight: 700; font-size: 12.5px; } .flabel small { font-weight: 500; color: var(--ink-2); }
 .sublabel { font-weight: 700; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; margin: 16px 0 8px; }
+.toasts { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 80; display: grid; gap: 8px; width: min(520px, calc(100vw - 32px)); }
+.toast { display: flex; align-items: center; gap: 12px; padding: 11px 12px 11px 16px; border-radius: 12px; background: #1d2a30; color: #f1f5f7; box-shadow: 0 12px 32px rgba(16, 24, 40, .28); font-size: 14px; font-weight: 600; animation: toast-in .22s ease-out; }
+.toast span { flex: 1; }
+.toast.t-bad { background: #5a1f1f; }
+.toast button { background: transparent; border: 0; color: #9fe0c4; font-weight: 800; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; padding: 4px 6px; }
+.toast button.x { color: #b9c5cb; font-size: 18px; text-transform: none; }
+html[data-theme="dark"] .toast { background: #e4e9ec; color: #11181c; }
+html[data-theme="dark"] .toast button { color: #0f6b4f; }
+html[data-theme="dark"] .toast button.x { color: #4a5a62; }
+html[data-theme="dark"] .toast.t-bad { background: #f3d4d4; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 .note-box { border: 1px dashed var(--line); background: rgba(255,255,255,.55); padding: 10px 12px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
 .picked { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; border: 1px solid var(--line); background: var(--card); padding: 8px 10px; }
 .picked b { font-size: 15px; } .picked small { color: var(--ink-2); margin-right: auto; }
