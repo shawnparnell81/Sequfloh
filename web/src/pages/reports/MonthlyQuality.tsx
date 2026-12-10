@@ -145,7 +145,24 @@ function Downloads({ id }: { id: string }) {
   return <><a className="btn ghost" href={`${R}/${id}/pdf`} target="_blank" rel="noreferrer">PDF</a><a className="btn ghost" href={`${R}/${id}/docx`}>Word</a></>;
 }
 
+function DeleteDraft({ detail, onError }: { detail: Detail; onError: (m: string) => void }) {
+  const navigate = useNavigate();
+  const [ask, setAsk] = useState(false);
+  return (
+    <>
+      <button className="btn ghost danger-text" onClick={() => setAsk(true)}>Delete</button>
+      {ask && (
+        <Modal title={`Delete ${detail.title}?`} onClose={() => setAsk(false)}
+          actions={<button className="rb danger solid" onClick={async () => { try { await api(`${R}/${detail.id}`, { method: "DELETE" }); navigate(PATH); } catch (e) { onError((e as Error).message); setAsk(false); } }}>Delete</button>}>
+          <p className="muted">The draft and its uploaded trackers are removed. This can't be undone.</p>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 function Reader({ detail, v, reload, canReopen }: { detail: Detail; v: number; reload: () => void; canReopen: boolean }) {
+  const { can } = useAuth();
   const tabs = useTabs();
   const [ask, setAsk] = useState(false);
   const [reason, setReason] = useState("");
@@ -157,7 +174,7 @@ function Reader({ detail, v, reload, canReopen }: { detail: Detail; v: number; r
   return (
     <>
       <Hero compact title={detail.title} kicker={detail.status === "Final" ? `Final${detail.finalizedByName ? ` · finalized by ${detail.finalizedByName}` : ""}` : "Draft"}
-        actions={<><PrintButton /><Downloads id={detail.id} />{detail.status === "Final" && canReopen && <button className="btn" onClick={() => setAsk(true)}>Reopen</button>}</>} />
+        actions={<><PrintButton /><Downloads id={detail.id} />{detail.status === "Final" && canReopen && <button className="btn" onClick={() => setAsk(true)}>Reopen</button>}{detail.status !== "Final" && can("reports.delete") && <DeleteDraft detail={detail} onError={setError} />}</>} />
       <SubStrip active={PATH} items={tabs} />
       <section className="content mq-view">
         {error && <div className="error">{error}</div>}
@@ -191,9 +208,7 @@ function BlockView({ block, id, v }: { block: Outline; id: string; v: number }) 
 
 function Editor({ detail, v, reload }: { detail: Detail; v: number; reload: () => void }) {
   const tabs = useTabs();
-  const navigate = useNavigate();
   const { can } = useAuth();
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [sources, setSources] = useState<SourceKind[]>([]);
   const [people, setPeople] = useState<{ id: string; displayName: string }[]>([]);
   const [body, setBody] = useState<Body>(detail.body);
@@ -229,13 +244,7 @@ function Editor({ detail, v, reload }: { detail: Detail; v: number; reload: () =
   return (
     <>
       <Hero compact title={detail.title} kicker="Draft. Upload the trackers, check every section, Save, then export or Finalize."
-        actions={<><PrintButton /><Downloads id={detail.id} />{can("reports.delete") && <button className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>Delete</button>}<button className="btn" onClick={finalize}>Finalize</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>} />
-      {confirmDelete && (
-        <Modal title={`Delete ${detail.title}?`} onClose={() => setConfirmDelete(false)}
-          actions={<button className="rb danger solid" onClick={async () => { try { await api(`${R}/${detail.id}`, { method: "DELETE" }); navigate(PATH); } catch (e) { setError((e as Error).message); setConfirmDelete(false); } }}>Delete</button>}>
-          <p className="muted">The draft and its uploaded trackers are removed. This can't be undone.</p>
-        </Modal>
-      )}
+        actions={<><PrintButton /><Downloads id={detail.id} />{can("reports.delete") && <DeleteDraft detail={detail} onError={setError} />}<button className="btn" onClick={finalize}>Finalize</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>} />
       <SubStrip active={PATH} items={tabs} />
       <section className="content mq-edit">
         {error && <div className="error">{error}</div>}
