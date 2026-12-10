@@ -13,7 +13,7 @@ export type Screen = { path: string; label: string; perms?: string[]; words?: st
 
 /** Screens Ctrl K can open by name. A screen shows only when the person has one of its permissions. */
 export const screens: Screen[] = [
-  ...stations.map((s) => ({ path: s.path, label: s.title, perms: stationPerms[s.path] ?? (s.needs ? [s.needs] : undefined), words: s.label })),
+  ...stations.map((s) => ({ path: s.path, label: s.title, perms: stationPerms[s.path] ?? (s.needs ? [s.needs].flat() : undefined), words: s.label })),
   { path: "/work-orders/new", label: "New work order", perms: ["wo.create"], words: "create order wo add" },
   { path: "/engineering", label: "Part Master", perms: ["engineering.view"], words: "parts pm" },
   { path: "/engineering/drawings", label: "Drawings", perms: ["engineering.view"], words: "dwg prints" },

@@ -164,14 +164,20 @@ public sealed class MonthlyQualityService(TorqdDb db, IFileStore storage, Curren
         return await DetailAsync(report, ct);
     }
 
+    /// <summary>Finalize and Delete take turns, so a draft can't be deleted while any month whose trend uses it is being finalized.</summary>
+    Task LockFinalsAsync(CancellationToken ct) => db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7210391)", ct);
+
     public async Task<object?> FinalizeAsync(Guid id, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockFinalsAsync(ct);
         var report = await db.MonthlyQualityReports.FirstOrDefaultAsync(r => r.Id == id, ct);
         if (report is null) return null;
         if (report.Status == "Final") throw new AppException("This report is already final.");
         var me = await current.GetAsync();
         report.Status = "Final"; report.FinalizedAt = DateTime.UtcNow; report.FinalizedById = me?.Id; report.FinalizedByName = me?.DisplayName;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         await audit.RecordAsync("edit", Entity, report.Id.ToString(), $"Finalized {MonthlyReportLayout.Title(report.Year, report.Month)}.");
         return await DetailAsync(report, ct);
     }
@@ -188,6 +194,28 @@ public sealed class MonthlyQualityService(TorqdDb db, IFileStore storage, Curren
         await db.SaveChangesAsync(ct);
         await audit.RecordAsync("edit", Entity, report.Id.ToString(), $"Reopened {MonthlyReportLayout.Title(report.Year, report.Month)}. Reason: {report.ReopenReason}");
         return await DetailAsync(report, ct);
+    }
+
+    public async Task<object?> DeleteAsync(Guid id, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockFinalsAsync(ct);
+        var report = await db.MonthlyQualityReports.FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (report is null) return null;
+        if (report.Status == "Final") throw new AppException("A final report stays as the record for that month. Reopen it first to delete it.");
+        var finals = await db.MonthlyQualityReports.AsNoTracking().Where(r => r.Status == "Final").Select(r => new { r.Year, r.Month }).ToListAsync(ct);
+        if (finals.FirstOrDefault(f => MonthlyReportMath.Window(f.Year, f.Month).Contains((report.Year, report.Month))) is { } later)
+            throw new AppException($"The final {MonthlyReportLayout.Title(later.Year, later.Month)} uses this month in its trend. Reopen it first to delete this draft.");
+        var body = Read(report);
+        var keys = await db.MonthlyReportFiles.Where(f => f.ReportId == id).Select(f => f.StorageKey).ToListAsync(ct);
+        keys.AddRange(new[] { body.TrendImageKey, body.HighReturnImageKey, body.VehicleImageKey, body.EmailImageKey }.OfType<string>());
+        var title = MonthlyReportLayout.Title(report.Year, report.Month);
+        db.MonthlyQualityReports.Remove(report);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        foreach (var k in keys.Distinct()) { try { await storage.DeleteAsync(k, ct); } catch { /* the record is gone; a stray stored copy is harmless */ } }
+        await audit.RecordAsync("delete", Entity, id.ToString(), $"Deleted the draft {title}.");
+        return new { id };
     }
 
     public async Task<byte[]?> ImageAsync(Guid id, string slot, CancellationToken ct)
@@ -443,6 +471,7 @@ public static class MonthlyQualityEndpoints
         g.MapPost("", (MqrCreate r, MonthlyQualityService s, CancellationToken ct) => Run(async () => await s.CreateAsync(r.Year, r.Month, r.CopyText, ct))).RequireAny(Permissions.ReportsEdit);
         g.MapPut("/{id:guid}", (Guid id, MqrSave r, MonthlyQualityService s, CancellationToken ct) => Run(() => s.UpdateAsync(id, r.Body ?? new MonthlyReportBody(), r.FlatRate, ct))).RequireAny(Permissions.ReportsEdit);
         g.MapPost("/{id:guid}/finalize", (Guid id, MonthlyQualityService s, CancellationToken ct) => Run(() => s.FinalizeAsync(id, ct))).RequireAny(Permissions.ReportsEdit);
+        g.MapDelete("/{id:guid}", (Guid id, MonthlyQualityService s, CancellationToken ct) => Run(() => s.DeleteAsync(id, ct))).RequireAny(Permissions.ReportsDelete);
         g.MapPost("/{id:guid}/reopen", (Guid id, MqrReopen r, MonthlyQualityService s, CancellationToken ct) => Run(() => s.ReopenAsync(id, r.Reason, ct))).RequireAny(Permissions.ReportsEdit);
         g.MapPost("/{id:guid}/sources", async (Guid id, HttpRequest request, MonthlyQualityService s, CancellationToken ct) =>
         {

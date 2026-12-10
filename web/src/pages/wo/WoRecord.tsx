@@ -17,6 +17,7 @@ import { CrewSessions } from "../../components/CrewSessions";
 import { PauseButtons, clockChanged, usePriorities } from "../../lib/floor";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { DueTag } from "../../components/DueTag";
+import { Loading } from "../../components/Skeleton";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -53,7 +54,7 @@ export function WoRecord() {
   }, []);
   useEffect(() => { if (w && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
 
-  if (!w) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening work order…</div>}</section>;
+  if (!w) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening work order…" />}</section>;
   const open = ["New", "In work", "On hold"].includes(w.status);
   const mineRunning = w.card.running.some((r) => r.userId === me?.id);
   const onCrew = w.card.crew.some((c) => c.userId === me?.id);

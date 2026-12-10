@@ -6,6 +6,7 @@ import { hrs, money, scopeLabel, type CbRow } from "../../lib/projects";
 import { Hero, SubStrip } from "../../components/Hero";
 import { REPORT_TABS } from "../../lib/reports";
 import { fmtDate } from "../admin/AdminFrame";
+import { SkeletonRows } from "../../components/Skeleton";
 
 export function Reports() {
   const { can } = useAuth();
@@ -34,6 +35,7 @@ export function Reports() {
           <span className="spacer" />
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
         </div>
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <div className="empty-board">No chargeback reports match.</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table">
