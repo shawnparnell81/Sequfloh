@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
@@ -23,6 +24,10 @@ public static class MessageEndpoints
     public const string FileScopeMessage = "message";
     public const int MaxBody = 4000;
     public const long MaxFileBytes = 100L * 1024 * 1024;
+    public const int MaxPins = 20;
+    static readonly TimeSpan TypingFor = TimeSpan.FromSeconds(6);
+    /// <summary>Who is typing where. Kept in memory only: it is gone in seconds anyway.</summary>
+    static readonly ConcurrentDictionary<(Guid Conv, Guid User), (string Name, DateTime At)> Typing = new();
 
     public static void MapMessages(WebApplication app)
     {
@@ -98,9 +103,11 @@ public static class MessageEndpoints
             var files = await db.MessageAttachments.AsNoTracking()
                 .Join(db.Messages.Where(m => m.ConversationId == id && m.DeletedAt == null), a => a.MessageId, m => m.Id, (a, m) => new { a.Id, a.FileId, a.Name, a.Version, a.Size, m.SenderName, m.CreatedAt, messageId = m.Id })
                 .OrderByDescending(a => a.CreatedAt).ToListAsync();
+            var pinned = await db.Messages.AsNoTracking().Where(m => m.ConversationId == id && m.PinnedAt != null && m.DeletedAt == null)
+                .OrderByDescending(m => m.PinnedAt).Take(MaxPins).Select(m => new { m.Id, m.SenderName, m.Body, m.CreatedAt, m.PinnedAt, m.PinnedByName }).ToListAsync();
             return Results.Ok(new
             {
-                c.Id, c.Kind, name = await NameForAsync(db, c, me.Id), c.CreatedByName, c.CreatedAt, members, files,
+                c.Id, c.Kind, name = await NameForAsync(db, c, me.Id), c.CreatedByName, c.CreatedAt, members, files, pinned,
                 canManage = c.Kind == ConversationKind.Group && (members.Any(m => m.Id == me.Id && m.IsOwner) || await current.HasAsync(Permissions.MessagesGroups)),
                 canModerate = await current.HasAsync(Permissions.MessagesManage),
             });
@@ -170,9 +177,11 @@ public static class MessageEndpoints
             return Results.Ok(new
             {
                 more,
+                typing = TypingIn(id, me.Id),
                 messages = page.Select(m => new
                 {
                     m.Id, m.Kind, m.SenderId, m.SenderName, body = m.DeletedAt is null ? m.Body : "", m.CreatedAt, m.EditedAt, deleted = m.DeletedAt is not null, mine = m.SenderId == me.Id,
+                    m.PinnedAt, m.PinnedByName,
                     // Seen by everyone else (for your own messages).
                     seen = m.SenderId == me.Id && readers.Count > 0 && readers.All(r => r >= m.CreatedAt),
                     attachments = m.DeletedAt is null ? atts.Where(a => a.MessageId == m.Id).Select(a => new { a.Id, a.FileId, a.Name, a.Version, a.Size }) : [],
@@ -188,6 +197,15 @@ public static class MessageEndpoints
             if (m is null) return Results.NotFound();
             m.LastReadAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireAny(Permissions.MessagesUse);
+
+        // The composer says "I'm typing" every few seconds while someone types; others see it with the next refresh.
+        g.MapPost("/conversations/{id:guid}/typing", async (Guid id, TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            if (!await IsMemberAsync(db, id, me.Id)) return Results.NotFound();
+            Typing[(id, me.Id)] = (me.DisplayName, DateTime.UtcNow);
             return Results.NoContent();
         }).RequireAny(Permissions.MessagesUse);
 
@@ -225,6 +243,7 @@ public static class MessageEndpoints
             var mine = await db.ConversationMembers.FirstAsync(x => x.ConversationId == id && x.UserId == me.Id, ct);
             mine.LastReadAt = msg.CreatedAt;
             await db.SaveChangesAsync(ct);
+            Typing.TryRemove((id, me.Id), out _);
             return Results.Created($"/api/messages/conversations/{id}/messages", new { id = msg.Id });
         }).RequireAny(Permissions.MessagesUse);
 
@@ -251,7 +270,7 @@ public static class MessageEndpoints
             var moderator = m.SenderId != me.Id;
             if (moderator && !await current.HasAsync(Permissions.MessagesManage)) return Validate.Problem("You can only delete your own messages.", 403);
             var atts = await db.MessageAttachments.Where(a => a.MessageId == mid).ToListAsync(ct);
-            m.DeletedAt = DateTime.UtcNow; m.Body = "";
+            m.DeletedAt = DateTime.UtcNow; m.Body = ""; m.PinnedAt = null; m.PinnedByName = null;
             db.MessageAttachments.RemoveRange(atts);
             await db.MessageReactions.Where(r => r.MessageId == mid).ExecuteDeleteAsync(ct);
             await db.SaveChangesAsync(ct);
@@ -260,6 +279,24 @@ public static class MessageEndpoints
                     await files.DeleteFileAsync(f, ct);
             if (moderator) await audit.RecordAsync("delete", "message", mid.ToString(), $"Removed a message from {m.SenderName}");
             return Results.NoContent();
+        }).RequireAny(Permissions.MessagesUse);
+
+        // Pin or unpin a message for everyone in the conversation.
+        g.MapPost("/{mid:guid}/pin", async (Guid mid, TorqdDb db, CurrentUser current) =>
+        {
+            var me = (await current.GetAsync())!;
+            var m = await db.Messages.FirstOrDefaultAsync(x => x.Id == mid);
+            if (m is null || !await IsMemberAsync(db, m.ConversationId, me.Id)) return Results.NotFound();
+            if (m.DeletedAt is not null || m.Kind != MessageKind.Text) return Validate.Problem("That message can't be pinned.", 409);
+            if (m.PinnedAt is null)
+            {
+                if (await db.Messages.CountAsync(x => x.ConversationId == m.ConversationId && x.PinnedAt != null && x.DeletedAt == null) >= MaxPins)
+                    return Validate.Problem($"A conversation can have up to {MaxPins} pinned messages. Unpin one first.", 409);
+                m.PinnedAt = DateTime.UtcNow; m.PinnedByName = me.DisplayName;
+            }
+            else { m.PinnedAt = null; m.PinnedByName = null; }
+            await db.SaveChangesAsync();
+            return Results.Ok(new { pinned = m.PinnedAt is not null });
         }).RequireAny(Permissions.MessagesUse);
 
         g.MapPost("/{mid:guid}/reactions", async (Guid mid, ReactionToggle req, TorqdDb db, CurrentUser current) =>
@@ -313,6 +350,20 @@ public static class MessageEndpoints
 
     public static IQueryable<User> Messagers(TorqdDb db) => db.Users.AsNoTracking().Where(u => u.IsActive &&
         db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission == Permissions.MessagesUse)));
+
+    static string[] TypingIn(Guid conv, Guid me)
+    {
+        var cutoff = DateTime.UtcNow - TypingFor;
+        foreach (var k in Typing.Where(t => t.Value.At < cutoff).Select(t => t.Key).ToList()) Typing.TryRemove(k, out _);
+        return Typing.Where(t => t.Key.Conv == conv && t.Key.User != me).Select(t => t.Value.Name).OrderBy(n => n).ToArray();
+    }
+
+    /// <summary>Unread messages that @mention this person by name, in conversations they belong to.</summary>
+    public static IQueryable<Message> UnreadMentions(TorqdDb db, Guid me, string displayName)
+    {
+        var tag = "@" + displayName;
+        return UnreadQuery(db, me).Where(m => m.Body.Contains(tag));
+    }
 
     public static string DirectKey(Guid a, Guid b) => string.CompareOrdinal(a.ToString(), b.ToString()) < 0 ? $"{a}:{b}" : $"{b}:{a}";
 

@@ -210,4 +210,44 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/reports/{wo}")).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/reports/{wo}")).StatusCode);
     }
+
+    [Fact]
+    public async Task Mentions_ring_the_bell_pins_and_typing()
+    {
+        var admin = await app.SetupAdminAsync();
+        var (aId, a) = await Person(admin, "Test Ann", "ann@example.test", ["messages.use"]);
+        var (bId, b) = await Person(admin, "Test Bob", "bob@example.test", ["messages.use"]);
+        var conv = (await Json(await a.PostAsJsonAsync("/api/messages/direct", new { userId = bId }))).GetProperty("id").GetGuid();
+
+        async Task<string[]> Bell(HttpClient c) => (await Json(await c.GetAsync("/api/notifications"))).GetProperty("items").EnumerateArray()
+            .Where(n => n.GetProperty("kind").GetString() == "mention").Select(n => n.GetProperty("title").GetString()!).ToArray();
+
+        (await Send(a, conv, "Morning all")).EnsureSuccessStatusCode();
+        Assert.Empty(await Bell(b));
+        var mid = (await Json(await Send(a, conv, "@Test Bob can you check WO-1?"))).GetProperty("id").GetGuid();
+        Assert.Equal(["Test Ann mentioned you"], await Bell(b));
+        Assert.Empty(await Bell(a));
+        (await b.PostAsync($"/api/messages/conversations/{conv}/read", null)).EnsureSuccessStatusCode();
+        Assert.Empty(await Bell(b));
+
+        // Typing shows to the other member only, and stops once they send.
+        Assert.Equal(HttpStatusCode.NoContent, (await b.PostAsync($"/api/messages/conversations/{conv}/typing", null)).StatusCode);
+        Assert.Equal(["Test Bob"], (await Json(await a.GetAsync($"/api/messages/conversations/{conv}/messages"))).GetProperty("typing").EnumerateArray().Select(x => x.GetString()!).ToArray());
+        Assert.Empty((await Json(await b.GetAsync($"/api/messages/conversations/{conv}/messages"))).GetProperty("typing").EnumerateArray());
+        (await Send(b, conv, "On it")).EnsureSuccessStatusCode();
+        Assert.Empty((await Json(await a.GetAsync($"/api/messages/conversations/{conv}/messages"))).GetProperty("typing").EnumerateArray());
+
+        // Either member can pin; outsiders can't.
+        var (_, c) = await Person(admin, "Test Cal", "cal@example.test", ["messages.use"]);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/{mid}/pin", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/conversations/{conv}/typing", null)).StatusCode);
+        Assert.True((await Json(await b.PostAsync($"/api/messages/{mid}/pin", null))).GetProperty("pinned").GetBoolean());
+        var pinned = (await Json(await a.GetAsync($"/api/messages/conversations/{conv}"))).GetProperty("pinned").EnumerateArray().Single();
+        Assert.Equal("Test Bob", pinned.GetProperty("pinnedByName").GetString());
+        Assert.Equal("Test Ann", pinned.GetProperty("senderName").GetString());
+        // Deleting the message unpins it.
+        (await a.DeleteAsync($"/api/messages/{mid}")).EnsureSuccessStatusCode();
+        Assert.Empty((await Json(await a.GetAsync($"/api/messages/conversations/{conv}"))).GetProperty("pinned").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Conflict, (await a.PostAsync($"/api/messages/{mid}/pin", null)).StatusCode);
+    }
 }

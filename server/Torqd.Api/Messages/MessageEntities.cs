@@ -49,6 +49,9 @@ public class Message
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? EditedAt { get; set; }
     public DateTime? DeletedAt { get; set; }
+    /// <summary>Pinned to the top of the conversation, by any member.</summary>
+    public DateTime? PinnedAt { get; set; }
+    public string? PinnedByName { get; set; }
 }
 
 /// <summary>A file sent in a message. The file lives in Files storage under its exact name; a second file with the same name in the conversation becomes a new version.</summary>

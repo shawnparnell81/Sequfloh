@@ -5,7 +5,7 @@ import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { fmtSize } from "../../lib/files";
 import { saveToComputer } from "../../lib/save";
-import { dayLabel, EMOJI, groupsWith, initials, insertAt, isImage, listTime, onlyEmoji, QUICK_REACTIONS, timeShort, type Attachment, type ConvDetail, type ConvRow, type Msg, type Person } from "../../lib/messages";
+import { dayLabel, EMOJI, groupsWith, initials, insertAt, isImage, listTime, mentionAt, mentionParts, onlyEmoji, QUICK_REACTIONS, STICKERS, timeShort, typingLine, type Attachment, type ConvDetail, type ConvRow, type Msg, type Person } from "../../lib/messages";
 import { Hero } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { FolderPicker } from "../../components/FolderPicker";
@@ -92,7 +92,12 @@ function StartDialog({ kind, onClose, onStarted }: { kind: "direct" | "group"; o
 }
 
 function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; onGone: () => void }) {
-  const { can } = useAuth();
+  const { can, state } = useAuth();
+  const me = state.status === "signedIn" ? state.me : null;
+  const [typing, setTyping] = useState<string[]>([]);
+  const [mention, setMention] = useState<{ start: number; query: string; pick: number } | null>(null);
+  const [showPins, setShowPins] = useState(false);
+  const lastTyped = useRef(0);
   const [conv, setConv] = useState<ConvDetail | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [more, setMore] = useState(false);
@@ -100,7 +105,7 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
-  const [tray, setTray] = useState(false);
+  const [tray, setTray] = useState<"emoji" | "stickers" | null>(null);
   const [dragging, setDragging] = useState(false);
   const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
   const [panel, setPanel] = useState<"files" | "people" | null>(null);
@@ -116,8 +121,9 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
   const loadConv = useCallback(() => api<ConvDetail>(`/api/messages/conversations/${id}`).then(setConv).catch((e) => { if (e instanceof ApiError && e.status === 404) onGone(); else setError(e.message); }), [id, onGone]);
   const loadMsgs = useCallback(async () => {
     try {
-      const r = await api<{ more: boolean; messages: Msg[] }>(`/api/messages/conversations/${id}/messages?take=150`);
+      const r = await api<{ more: boolean; typing?: string[]; messages: Msg[] }>(`/api/messages/conversations/${id}/messages?take=150`);
       setMsgs((old) => (JSON.stringify(old) === JSON.stringify(r.messages) ? old : r.messages));
+      setTyping((old) => { const t = r.typing ?? []; return old.join("|") === t.join("|") ? old : t; });
       setMore(r.more);
       const newest = r.messages[r.messages.length - 1]?.id ?? "";
       if (newest !== lastSeen.current && document.visibilityState === "visible") {
@@ -136,17 +142,53 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
     const r = await api<{ more: boolean; messages: Msg[] }>(`/api/messages/conversations/${id}/messages?take=150&before=${encodeURIComponent(first.createdAt)}`);
     setMsgs([...r.messages, ...msgs]); setMore(r.more);
   };
-  const send = async () => {
-    if (sending || (!text.trim() && files.length === 0)) return;
+  const send = async (sticker?: string) => {
+    if (sending || (!sticker && !text.trim() && files.length === 0)) return;
     setSending(true);
     const form = new FormData();
-    form.append("body", text);
-    files.forEach((f) => form.append("file", f, f.name));
-    try { await upload(`/api/messages/conversations/${id}/messages`, form); setText(""); setFiles([]); setTray(false); await loadMsgs(); loadConv(); onChanged(); setError(""); }
+    form.append("body", sticker ?? text);
+    if (!sticker) files.forEach((f) => form.append("file", f, f.name));
+    try {
+      await upload(`/api/messages/conversations/${id}/messages`, form);
+      if (!sticker) { setText(""); setFiles([]); setMention(null); }
+      setTray(null); lastTyped.current = 0; await loadMsgs(); loadConv(); onChanged(); setError("");
+    }
     catch (e) { setError((e as Error).message); }
     finally { setSending(false); box.current?.focus(); }
   };
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } };
+  const others = useMemo(() => (conv?.members ?? []).filter((m) => m.isActive && m.id !== me?.id), [conv, me]);
+  const names = useMemo(() => (conv?.members ?? []).map((m) => m.displayName), [conv]);
+  const choices = mention ? others.filter((m) => m.displayName.toLowerCase().includes(mention.query.toLowerCase())).slice(0, 6) : [];
+  const onType = (value: string, cursor: number) => {
+    setText(value);
+    const m = mentionAt(value, cursor);
+    setMention(m ? { ...m, pick: 0 } : null);
+    if (value.trim() && Date.now() - lastTyped.current > 3000) {
+      lastTyped.current = Date.now();
+      api(`/api/messages/conversations/${id}/typing`, { method: "POST" }).catch(() => undefined);
+    }
+  };
+  const pickMention = (name: string) => {
+    if (!mention) return;
+    const el = box.current; const end = el?.selectionStart ?? text.length;
+    const r = insertAt(text, mention.start, end, `@${name} `);
+    setText(r.value); setMention(null);
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(r.cursor, r.cursor); });
+  };
+  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mention && choices.length > 0) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setMention({ ...mention, pick: (mention.pick + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length }); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(choices[Math.min(mention.pick, choices.length - 1)].displayName); return; }
+      if (e.key === "Escape") { e.preventDefault(); setMention(null); return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
+  };
+  const pin = (mid: string) => act(async () => { await api(`/api/messages/${mid}/pin`, { method: "POST" }); await loadConv(); });
+  const jumpTo = (mid: string) => {
+    const el = document.getElementById(`msg-${mid}`);
+    if (el) { el.scrollIntoView({ block: "center", behavior: "smooth" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
+    else setNote("That message is further back. Use Show earlier messages to find it.");
+  };
   const addEmoji = (em: string) => {
     const el = box.current; const r = insertAt(text, el?.selectionStart ?? text.length, el?.selectionEnd ?? text.length, em);
     setText(r.value);
@@ -173,6 +215,20 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
         <button className={`btn ghost${panel === "files" ? " on" : ""}`} onClick={() => setPanel(panel === "files" ? null : "files")}>Files ({conv.files.length})</button>
         {conv.kind === "group" && <button className={`btn ghost${panel === "people" ? " on" : ""}`} onClick={() => setPanel(panel === "people" ? null : "people")}>People</button>}
       </header>
+      {conv.pinned.length > 0 && (
+        <div className="pin-bar">
+          <span className="pin-ico" aria-hidden>📌</span>
+          <div className="pin-list">
+            {(showPins ? conv.pinned : conv.pinned.slice(0, 1)).map((p) => (
+              <div key={p.id} className="pin-item">
+                <button className="pin-text" onClick={() => jumpTo(p.id)} title={`Pinned by ${p.pinnedByName ?? "someone"}`}><b>{p.senderName}:</b> {p.body || "(file)"}</button>
+                <button className="mini ghost" onClick={() => pin(p.id)} aria-label="Unpin">Unpin</button>
+              </div>
+            ))}
+          </div>
+          {conv.pinned.length > 1 && <button className="mini ghost" onClick={() => setShowPins(!showPins)}>{showPins ? "Show less" : `+${conv.pinned.length - 1} more`}</button>}
+        </div>
+      )}
       {error && <div className="error" onClick={() => setError("")}>{error}</div>}
       {note && <div className="banner closed" onClick={() => setNote("")}>{note}</div>}
       <div className="thread-body">
@@ -187,7 +243,7 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
             return (
               <div key={m.id}>
                 {newDay && <div className="day-line"><span>{dayLabel(m.createdAt)}</span></div>}
-                <div className={`msg${m.mine ? " mine" : ""}${tight ? " tight" : ""}`}>
+                <div id={`msg-${m.id}`} className={`msg${m.mine ? " mine" : ""}${tight ? " tight" : ""}${m.pinnedAt ? " pinned" : ""}`}>
                   {!tight && <div className="msg-meta"><b>{m.mine ? "You" : m.senderName}</b><time title={fmtDate(m.createdAt)}>{timeShort(m.createdAt)}</time></div>}
                   <div className="msg-bubble-row">
                     {m.deleted ? <div className="bubble deleted">Message deleted</div> : editing?.id === m.id ? (
@@ -198,7 +254,8 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
                       </div>
                     ) : (
                       <div className={`bubble${onlyEmoji(m.body) && m.attachments.length === 0 ? " big-emoji" : ""}`}>
-                        {m.body && <div className="msg-text">{m.body}</div>}
+                        {m.pinnedAt && <small className="pin-tag">📌 Pinned{m.pinnedByName ? ` by ${m.pinnedByName}` : ""}</small>}
+                        {m.body && <div className="msg-text">{mentionParts(m.body, names).map((p, k) => p.name ? <mark key={k} className={`mention${p.name === me?.displayName ? " me" : ""}`}>{p.text}</mark> : p.text)}</div>}
                         {m.attachments.map((a) => (
                           <div key={a.id} className="att">
                             {isImage(a.name) && <a href={`/api/messages/attachments/${a.id}/content?inline=true`} target="_blank" rel="noreferrer"><img src={`/api/messages/attachments/${a.id}/content?inline=true`} alt={a.name} /></a>}
@@ -216,6 +273,7 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
                     {!m.deleted && editing?.id !== m.id && (
                       <div className="msg-tools">
                         <button title="React" onClick={() => setReactFor(reactFor === m.id ? null : m.id)}>☺</button>
+                        <button title={m.pinnedAt ? "Unpin" : "Pin for everyone"} aria-label={m.pinnedAt ? "Unpin" : "Pin"} onClick={() => pin(m.id)}>📌</button>
                         {m.mine && <button title="Edit" onClick={() => setEditing({ id: m.id, body: m.body })}>✎</button>}
                         {(m.mine || conv.canModerate) && <button title="Delete" onClick={() => { if (confirm(m.mine ? "Delete this message? Its files go too unless another message uses them." : `Remove ${m.senderName}'s message? This is recorded in the audit trail.`)) act(() => api(`/api/messages/${m.id}`, { method: "DELETE" })); }}>🗑</button>}
                         {reactFor === m.id && <div className="react-pop">{QUICK_REACTIONS.concat(EMOJI.filter((e) => !QUICK_REACTIONS.includes(e)).slice(0, 18)).map((e) => <button key={e} onClick={() => react(m.id, e)}>{e}</button>)}</div>}
@@ -236,15 +294,35 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
       </div>
       <div className="composer">
         {files.length > 0 && <div className="pending">{files.map((f, i) => <span key={i} className="chip">📎 {f.name} <small>{fmtSize(f.size)}</small><button onClick={() => setFiles(files.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`}>×</button></span>)}</div>}
-        {tray && <div className="emoji-tray" role="listbox" aria-label="Emoji">{EMOJI.map((e) => <button key={e} onClick={() => addEmoji(e)}>{e}</button>)}</div>}
+        {typing.length > 0 && <small className="typing-line" aria-live="polite">{typingLine(typing)}</small>}
+        {mention && choices.length > 0 && (
+          <div className="mention-pop" role="listbox" aria-label="Mention someone">
+            {choices.map((m, k) => (
+              <button key={m.id} role="option" aria-selected={k === mention.pick} className={k === mention.pick ? "on" : ""} onMouseDown={(e) => { e.preventDefault(); pickMention(m.displayName); }}>
+                <span className="avatar sm">{initials(m.displayName)}</span>{m.displayName}
+              </button>
+            ))}
+          </div>
+        )}
+        {tray && (
+          <div className="emoji-tray-wrap">
+            <div className="tray-tabs" role="tablist">
+              <button role="tab" aria-selected={tray === "emoji"} className={tray === "emoji" ? "on" : ""} onClick={() => setTray("emoji")}>Emoji</button>
+              <button role="tab" aria-selected={tray === "stickers"} className={tray === "stickers" ? "on" : ""} onClick={() => setTray("stickers")}>Stickers</button>
+            </div>
+            {tray === "emoji"
+              ? <div className="emoji-tray" role="listbox" aria-label="Emoji">{EMOJI.map((e) => <button key={e} onClick={() => addEmoji(e)}>{e}</button>)}</div>
+              : <div className="emoji-tray stickers" role="listbox" aria-label="Stickers: one tap sends">{STICKERS.map((s) => <button key={s} disabled={sending} onClick={() => send(s)}>{s}</button>)}</div>}
+          </div>
+        )}
         <div className="composer-row">
-          <button className={`icon-btn${tray ? " on" : ""}`} onClick={() => setTray(!tray)} aria-label="Emoji">☺</button>
+          <button className={`icon-btn${tray ? " on" : ""}`} onClick={() => setTray(tray ? null : "emoji")} aria-label="Emoji and stickers">☺</button>
           <button className="icon-btn" onClick={() => fileInput.current?.click()} aria-label="Attach files">📎</button>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => { if (e.target.files) setFiles([...files, ...Array.from(e.target.files)]); e.target.value = ""; }} />
-          <textarea ref={box} rows={1} placeholder={`Message ${conv.name}`} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} maxLength={4000} />
-          <button className="btn primary" disabled={sending || (!text.trim() && files.length === 0)} onClick={send}>{sending ? "Sending…" : "Send"}</button>
+          <textarea ref={box} rows={1} placeholder={`Message ${conv.name}`} value={text} onChange={(e) => onType(e.target.value, e.target.selectionStart ?? e.target.value.length)} onKeyDown={onKey} onBlur={() => setMention(null)} maxLength={4000} />
+          <button className="btn primary" disabled={sending || (!text.trim() && files.length === 0)} onClick={() => send()}>{sending ? "Sending…" : "Send"}</button>
         </div>
-        <small className="hint">Enter sends · Shift+Enter for a new line · drop files anywhere here. Files keep their exact names; the same name again becomes its next version.</small>
+        <small className="hint">Enter sends · Shift+Enter for a new line · @ to mention someone · drop files anywhere here. Files keep their exact names; the same name again becomes its next version.</small>
       </div>
       {dragging && <div className="drop-cover">Drop to attach. Names stay exactly as they are.</div>}
       {saving && <SaveToFiles att={saving} onClose={() => setSaving(null)} onDone={(m) => { setSaving(null); setNote(m); }} />}

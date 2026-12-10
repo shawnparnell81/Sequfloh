@@ -492,6 +492,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Kind).HasMaxLength(20);
             e.Property(x => x.SenderName).HasMaxLength(200);
             e.Property(x => x.Body).HasMaxLength(4000);
+            e.Property(x => x.PinnedByName).HasMaxLength(200);
             e.HasIndex(x => new { x.ConversationId, x.CreatedAt });
             e.HasOne<Conversation>().WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
         });
