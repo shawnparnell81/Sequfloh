@@ -131,7 +131,6 @@ public static class WorkInstructionEndpoints
             var name = Path.GetFileName(file.FileName);
             if (FileNames.Problem(name) is { } bad) return Validate.Problem(bad);
             var seq = (await db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == id).MaxAsync(r => (int?)r.Seq, ct) ?? 0) + 1;
-            if (seq > 1 && NoteOf(form) is null) return Validate.Problem("Say what changed in this revision.");
             var user = await current.GetAsync();
             var me = user?.DisplayName;
             var (sk, size) = await DrawingEndpoints.StoreAsync(store, file, ct);

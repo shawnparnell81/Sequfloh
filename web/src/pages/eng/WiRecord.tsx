@@ -125,12 +125,12 @@ function WiRevise({ id, onClose, onSaved }: { id: string; onClose: () => void; o
     } catch (e) { setError((e as Error).message); }
   };
   return (
-    <Modal title="Revise work instruction" onClose={onClose} actions={<button className="rb primary" disabled={!file || !revision.trim() || !note.trim()} onClick={send}>Add revision</button>}>
+    <Modal title="Revise work instruction" onClose={onClose} actions={<button className="rb primary" disabled={!file || !revision.trim()} onClick={send}>Add revision</button>}>
       {error && <div className="error">{error}</div>}
       <div className="fields">
         <label>File <small>kept exactly as named</small><input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
         <label>Revision<input value={revision} onChange={(e) => setRevision(e.target.value)} /></label>
-        <label>What changed <small>shown with this revision</small><textarea rows={2} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Added torque step 4" /></label>
+        <label>What changed <small>optional</small><textarea rows={2} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Added torque step 4" /></label>
       </div>
       <p className="muted">A new revision goes back to Draft and needs approval again. Earlier revisions show as Superseded.</p>
     </Modal>

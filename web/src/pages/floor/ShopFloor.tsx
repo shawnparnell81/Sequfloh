@@ -127,14 +127,16 @@ export function ShopFloor() {
     <div className="floor">
       <header className="floor-hero no-print">
         <div className="hazard" aria-hidden />
-        <div className="floor-hero-main">
+        <div className="floor-hero-top">
           <div className="kicker live"><i /> Live · {today}</div>
-          <h1 className="floor-title"><span>Shop</span><span className="outline">Floor</span></h1>
+          <div className="floor-actions">
+            {can("wo.create") && <button className="btn primary big" onClick={() => navigate("/work-orders/new")}>+ New work order</button>}
+            {can("projects.edit") && <button className="btn big" onClick={() => navigate("/projects/new")}>+ New project</button>}
+            <NewInspectionButton className="btn big" />
+          </div>
         </div>
-        <div className="floor-side">
-          {can("wo.create") && <button className="btn primary big" onClick={() => navigate("/work-orders/new")}>+ New work order</button>}
-          {can("projects.edit") && <button className="btn big" onClick={() => navigate("/projects/new")}>+ New project</button>}
-          <NewInspectionButton />
+        <div className="floor-hero-bottom">
+          <h1 className="floor-title"><span>Shop</span><span className="outline">Floor</span></h1>
           <div className="counters">
             <Counter n={board?.counts.inWork} label="In work now" tone="orange" />
             <Counter n={board?.counts.unclaimed} label="Unclaimed" tone="yellow" />

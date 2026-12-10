@@ -47,7 +47,7 @@ export function MyDayHome() {
   return (
     <>
       <Hero compact title="My Day" kicker={`${greeting(new Date(now).getHours())}${first ? `, ${first}` : ""} · ${date}`} />
-      <section className="content myday-home">
+      <section className="content fill myday-home">
         <div className="md-card md-clock">
           <h3>Clocked on</h3>
           {onJob ? (
