@@ -54,10 +54,12 @@ export function WorkOrders() {
     const summary = bulkSummary(verb, list.length, r);
     if (r.failed.length) setBulkMsg(summary);
     if (ok.length) toast(r.failed.length ? `${verb} ${ok.length} of ${list.length}.` : summary, {
-      undo: !undo || ok.some((o) => o.status === "On hold") ? undefined : (async () => {
-        const back = await runBulk(ok, (o) => o.number, undo);
+      // Held orders are left out: reopening would drop their hold.
+      undo: !undo || !ok.some((o) => o.status !== "On hold") ? undefined : (async () => {
+        const undoable = ok.filter((o) => o.status !== "On hold");
+        const back = await runBulk(undoable, (o) => o.number, undo);
         setReload((n) => n + 1);
-        if (back.failed.length) throw new Error(bulkSummary("Undid", ok.length, back));
+        if (back.failed.length) throw new Error(bulkSummary("Undid", undoable.length, back));
       }),
     });
     setBulkBusy(false); setReload((n) => n + 1);
