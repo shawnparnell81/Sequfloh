@@ -1190,6 +1190,29 @@ label.pick-row.person { cursor: pointer; }
 .share-bar .btn.ghost { color: #fff; border-color: #fff; background: transparent; box-shadow: none; }
 .props.asm .contents { display: contents; }
 .asm-edit .panel-acts { grid-column: 1 / -1; }
+.dwg-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dwg-title-row .record-title { margin: 0; }
+.src-badge { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; border: 1px solid transparent; background: var(--paper-2); color: var(--ink); }
+.src-jinbo { background: var(--sky); color: var(--sky-ink); }
+.src-sensen { background: var(--mint); color: var(--ok); }
+.src-other { border-color: var(--line); }
+.xref { margin: 0 20px 8px; display: grid; gap: 12px; }
+.xref h3 { margin: 4px 0 0; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); font-weight: 700; }
+.xref-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 16px; }
+.xref-item .k { display: block; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--ink-3); }
+.xref-item .v { font-family: var(--mono); color: var(--ink); word-break: break-word; }
+.xref-meta { font-size: 12px; }
+.xref-edit label { font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.vendor-choice { margin: 0 0 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.vendor-choice-head { font-weight: 700; margin-bottom: 10px; color: var(--ink); }
+.vendor-choice-head small { font-weight: 400; color: var(--ink-2); margin-left: 6px; }
+.vendor-choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.vendor-card { text-align: left; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; cursor: pointer; }
+.vendor-card:hover { border-color: var(--brand); }
+.vendor-card.on { border-color: var(--ok); background: var(--ok-tint); }
+.vendor-card b { font-size: 16px; }
+.vendor-card small { color: var(--ink-2); }
+.vendor-card em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--brand); }
 
 /* Monthly quality report */
 .mq-section { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 14px 16px; margin: 0 0 14px; }
@@ -1284,6 +1307,23 @@ label.pick-row.person { cursor: pointer; }
   html[data-theme="dark"] .type-chips button.on,
   html[data-theme="dark"] .df-node.on,
   html[data-theme="dark"] .fpick-list button.on { color: #f8fafc; }
+  /* Brand teal is a dark color. On a dark page it has to be lightened or the label disappears. */
+  html[data-theme="dark"] .vendor-card em,
+  html[data-theme="dark"] .doc-tile em,
+  html[data-theme="dark"] .dchip,
+  html[data-theme="dark"] .ask-float,
+  html[data-theme="dark"] .ask-head,
+  html[data-theme="dark"] .crumbs span:last-child a,
+  html[data-theme="dark"] .crumbs span:last-child button,
+  html[data-theme="dark"] .crumbs button.here,
+  html[data-theme="dark"] .scanbar .cam,
+  html[data-theme="dark"] .counter.t-orange b,
+  html[data-theme="dark"] .counter.t-blue b { color: color-mix(in srgb, var(--brand) 28%, white); }
+  html[data-theme="dark"] .dchip i { background: var(--surface); color: var(--ink); }
+  html[data-theme="dark"] .wo-clock span { color: color-mix(in srgb, var(--brand) 28%, white); }
+  html[data-theme="dark"] .rb.danger,
+  html[data-theme="dark"] .danger-text { color: var(--bad) !important; }
+  html[data-theme="dark"] .rb.danger.solid { background: var(--bad); color: #1a1212 !important; }
 }
 
 /* Personal look (account menu). Screen only, so printouts are unchanged. */

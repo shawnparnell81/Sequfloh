@@ -189,7 +189,9 @@ export const PREFILL: [string, string][] = [
   ["part.drawingNumber", "Part's drawing number"], ["drawing.number", "Drawing number"], ["drawing.title", "Drawing title"], ["drawing.rev", "Drawing current revision"],
   ["wo.number", "Work order number"], ["wo.title", "Work order title"], ["wo.type", "Work order type"],
   ["assembly.oreillyPn", "Assembly: O'Reilly PN"], ["assembly.napaPn", "Assembly: NAPA PN"], ["assembly.napaCaPn", "Assembly: NAPA CA PN"], ["assembly.nissanPn", "Assembly: Nissan PN"],
-  ["assembly.napaUsPn", "Assembly: NAPA US PN"], ["assembly.sensenNumber", "Assembly: SENSEN #"], ["assembly.topNutPn", "Assembly: top nut PN"], ["assembly.springPn", "Assembly: spring PN"],
+  ["assembly.napaUsPn", "Assembly: NAPA US PN"], ["assembly.sensenNumber", "Assembly: Sensen #"], ["assembly.jinboPn", "Assembly: Jinbo Part #"],
+  ["assembly.topNutPn", "Assembly: Top Nut PN / Size"], ["assembly.springPn", "Assembly: Coil Spring PN"],
+  ["assembly.springSeatPn", "Assembly: Spring Seat PN"], ["assembly.springRestPn", "Assembly: Spring Rest #"], ["assembly.topMountPn", "Assembly: Top Mount PN"],
 ];
 
 function TableEdit({ t, open, readOnly, onOpen, onChange, onRemove }: { t: TableDef; open: boolean; readOnly?: boolean; onOpen: () => void; onChange: (t: TableDef) => void; onRemove: () => void }) {

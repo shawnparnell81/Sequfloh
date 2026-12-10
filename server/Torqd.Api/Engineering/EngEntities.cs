@@ -64,6 +64,13 @@ public class Drawing
     /// <summary>Trimmed, upper-case copy: one drawing per number, and what Link drawings compares against.</summary>
     public string NumberKey { get; set; } = "";
     public string? Title { get; set; }
+    /// <summary>Who the drawing is from, when someone set it (Jinbo, Sensen, or another name). Blank stays blank.</summary>
+    public string? Vendor { get; set; }
+    /// <summary>
+    /// When the PDF already lives in <c>files</c> (a J project file), the drawing shows that file.
+    /// The bytes stay on the file; the drawing does not keep a second copy. Cleared if the file is deleted.
+    /// </summary>
+    public Guid? SourceFileId { get; set; }
     public Guid? ProductLineId { get; set; }
     /// <summary>The drawing folder a person moved it into (none until someone does). Moving never touches the number, revisions or files.</summary>
     public Guid? FolderId { get; set; }
@@ -259,6 +266,8 @@ public class PartAssembly
     public string? NapaUsPn { get; set; }
     /// <summary>For CSA the SENSEN # is the drawing number.</summary>
     public string? SensenNumber { get; set; }
+    /// <summary>Jinbo part number, or several separated by commas, exactly as written. Blank stays blank.</summary>
+    public string? JinboPn { get; set; }
     public string? TopNutPn { get; set; }
     public string? SpringPn { get; set; }
     public string? SpringSeatPn { get; set; }

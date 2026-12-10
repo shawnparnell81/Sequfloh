@@ -631,6 +631,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<Guid?>("ProductLineId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceFileId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourceId")
                         .HasColumnType("uuid");
 
@@ -644,6 +647,10 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<string>("UpdatedByName")
                         .HasColumnType("text");
 
+                    b.Property<string>("Vendor")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("FolderId");
@@ -651,6 +658,8 @@ namespace Torqd.Api.Data.Migrations
                     b.HasIndex("NumberKey");
 
                     b.HasIndex("ProductLineId");
+
+                    b.HasIndex("SourceFileId");
 
                     b.HasIndex("SourceId")
                         .IsUnique();
@@ -1240,6 +1249,10 @@ namespace Torqd.Api.Data.Migrations
                 {
                     b.Property<Guid>("PartId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("JinboPn")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
 
                     b.Property<string>("NapaCaPn")
                         .HasMaxLength(100)
@@ -4296,6 +4309,11 @@ namespace Torqd.Api.Data.Migrations
                     b.HasOne("Torqd.Api.Domain.ProductLine", null)
                         .WithMany()
                         .HasForeignKey("ProductLineId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Torqd.Api.Domain.StoredFile", null)
+                        .WithMany()
+                        .HasForeignKey("SourceFileId")
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../lib/api";
-import { withMatch, type DrawingPick, type FormPick, type PartPick, type WiPick } from "../../lib/wo";
+import { drawingSource, hasJinboAndSensen, withMatch, type DrawingPick, type FormPick, type PartPick, type WiPick } from "../../lib/wo";
 import { Modal } from "../../components/Modal";
+import { SourceBadge } from "../../components/SourceBadge";
 
 /** Type or scan a part number; the list shows matches from the Part Master with their linked drawing. */
 export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: (p: PartPick | null) => void }) {
@@ -35,7 +36,7 @@ export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: 
           {hits.map((h) => (
             <button type="button" key={h.id} onClick={() => { onPick(h); setOpen(false); }}>
               <b className="mono">{h.partNumber}</b><span>{h.description}</span>
-              <small>{h.lineName}{h.masterPartNumber && ` · matched on ${h.matchedOn} · Part Master ${h.masterPartNumber}`}{(h.drawings?.length ? h.drawings : h.drawing ? [h.drawing] : []).length ? ` · drawing ${(h.drawings?.length ? h.drawings : [h.drawing!]).map((d) => d.drawingNumber).join(", ")}` : " · no drawing linked"}</small>
+              <small>{h.lineName}{h.masterPartNumber && ` · matched on ${h.matchedOn} · Part Master ${h.masterPartNumber}`}{(h.drawings?.length ? h.drawings : h.drawing ? [h.drawing] : []).length ? ` · drawing ${(h.drawings?.length ? h.drawings : [h.drawing!]).map((d) => drawingSource(d) ? `${drawingSource(d)} ${d.drawingNumber}` : d.drawingNumber).join(", ")}` : " · no drawing linked"}</small>
             </button>
           ))}
         </div>
@@ -100,6 +101,7 @@ export function PickWoDrawing({ exclude, onClose, onPick }: { exclude?: Set<stri
         {list.map((d) => (
           <button type="button" key={d.id} className={`picker-row${picked?.id === d.id ? " on" : ""}`} onClick={() => setPicked(d)}>
             <span className="mono b">{d.drawingNumber}</span>
+            {drawingSource(d) && <SourceBadge source={drawingSource(d)} />}
             <span>{d.title ?? ""}</span>
             <span className="mono">{d.revision ? `Rev ${d.revision}` : "No revision"}</span>
             <span className={`state ${d.revisionStatus === "Released" ? "ok" : "off"}`}>{d.revisionStatus ?? ""}</span>
@@ -124,29 +126,66 @@ export function WoDrawingPicks({ partId, selected, onChange, excludeIds, hint }:
   }, [partId]);
   const have = new Set([...selected.map((d) => d.id), ...(excludeIds ?? [])]);
   const quick = suggest.filter((d) => !have.has(d.id));
+  const choose = hasJinboAndSensen(suggest);
   const add = (d: DrawingPick) => { if (!have.has(d.id)) onChange([...selected, d]); };
+  const useVendor = (d: DrawingPick) => {
+    const src = drawingSource(d)?.toLowerCase();
+    const next = selected.filter((x) => {
+      const s = drawingSource(x)?.toLowerCase();
+      if (src === "jinbo" && s === "sensen") return false;
+      if (src === "sensen" && s === "jinbo") return false;
+      return true;
+    });
+    if (!next.some((x) => x.id === d.id)) next.push(d);
+    onChange(next);
+  };
   return (
     <div className="field span2">
-      <span className="flabel">Drawings <small>{hint ?? "Optional · pick from the part or search. Nothing is added automatically."}</small></span>
-      {selected.length === 0 && !(excludeIds && excludeIds.length) && <div className="note-box">No drawing on this order yet.</div>}
+      <span className="flabel">Drawings <small>{choose ? "This part has Jinbo and Sensen drawings. Pick the one that matches the unit." : hint ?? "Optional · pick from the part or search. Nothing is added automatically."}</small></span>
+      {selected.length === 0 && !(excludeIds && excludeIds.length) && !choose && <div className="note-box">No drawing on this order yet.</div>}
       {selected.map((d) => (
         <div className="picked" key={d.id}>
+          <SourceBadge source={drawingSource(d)} />
           <b className="mono">{d.drawingNumber}</b>
           <span>{d.revision ? `Rev ${d.revision}` : "No revision file yet"}</span>
           <small>{[d.folderPath, d.revisionStatus ?? d.title].filter(Boolean).join(" · ")}</small>
           <button type="button" className="mini ghost" onClick={() => onChange(selected.filter((x) => x.id !== d.id))}>Remove</button>
         </div>
       ))}
-      {quick.length > 0 && (
+      {choose && <VendorChoice drawings={suggest} linkedIds={have} onPick={useVendor} />}
+      {!choose && quick.length > 0 && (
         <div className="wo-dwg-quick">
           <small className="hint">On the part, not yet on this order:</small>
           {quick.map((d) => (
-            <button type="button" key={d.id} className="btn" onClick={() => add(d)}>{d.drawingNumber}{d.revision ? ` · Rev ${d.revision}` : ""}{d.folderPath ? ` · ${d.folderPath}` : ""} — add</button>
+            <button type="button" key={d.id} className="btn" onClick={() => add(d)}>{drawingSource(d) ? `${drawingSource(d)} · ` : ""}{d.drawingNumber}{d.revision ? ` · Rev ${d.revision}` : ""}{d.folderPath ? ` · ${d.folderPath}` : ""} — add</button>
           ))}
         </div>
       )}
       <div className="panel-acts"><button type="button" className="btn" onClick={() => setPicking(true)}>Link a drawing</button></div>
       {picking && <PickWoDrawing exclude={have} onClose={() => setPicking(false)} onPick={(d) => { add(d); setPicking(false); }} />}
+    </div>
+  );
+}
+
+/** One click picks the Jinbo or Sensen drawing that matches the unit. The one already on the order is marked. */
+export function VendorChoice({ drawings, linkedIds, onPick }: { drawings: DrawingPick[]; linkedIds: Set<string>; onPick: (d: DrawingPick) => void }) {
+  return (
+    <div className="vendor-choice">
+      <div className="vendor-choice-head">Jinbo or Sensen? <small>Pick the drawing that matches the unit in front of you.</small></div>
+      <div className="vendor-choice-grid">
+        {drawings.map((d) => {
+          const src = drawingSource(d);
+          const on = linkedIds.has(d.id);
+          return (
+            <button type="button" key={d.id} className={`vendor-card${on ? " on" : ""}`} onClick={() => onPick(d)}>
+              <SourceBadge source={src} />
+              <b className="mono">{d.drawingNumber}</b>
+              <small>{[d.folderPath, d.title, d.revision ? `Rev ${d.revision}` : null].filter(Boolean).join(" · ") || "—"}</small>
+              <em>{on ? "On this order" : `Use ${src ?? "this drawing"}`}</em>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -30,7 +30,7 @@ public static class Prefill
             if (await db.PartAssemblies.AsNoTracking().FirstOrDefaultAsync(a => a.PartId == part.Id) is { } a)
             {
                 src["assembly.oreillyPn"] = a.OreillyPn; src["assembly.napaPn"] = a.NapaPn; src["assembly.napaCaPn"] = a.NapaCaPn; src["assembly.nissanPn"] = a.NissanPn;
-                src["assembly.napaUsPn"] = a.NapaUsPn; src["assembly.sensenNumber"] = a.SensenNumber; src["assembly.topNutPn"] = a.TopNutPn; src["assembly.springPn"] = a.SpringPn;
+                src["assembly.napaUsPn"] = a.NapaUsPn; src["assembly.sensenNumber"] = a.SensenNumber; src["assembly.jinboPn"] = a.JinboPn; src["assembly.topNutPn"] = a.TopNutPn; src["assembly.springPn"] = a.SpringPn;
                 src["assembly.springSeatPn"] = a.SpringSeatPn; src["assembly.springRestPn"] = a.SpringRestPn; src["assembly.topMountPn"] = a.TopMountPn;
             }
         }

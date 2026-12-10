@@ -13,7 +13,9 @@ import { fmtDate } from "../admin/AdminFrame";
 import { fmtYmd } from "../../lib/dates";
 import { TesterFilesPanel } from "./TesterFilesPanel";
 import { useWoActions } from "./actions";
-import { FormSelect, PartPicker, PickWoDrawing, WiSelect } from "./Pickers";
+import { FormSelect, PartPicker, PickWoDrawing, VendorChoice, WiSelect } from "./Pickers";
+import { SourceBadge } from "../../components/SourceBadge";
+import { drawingSource, hasJinboAndSensen } from "../../lib/wo";
 import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
 import { CrewSessions } from "../../components/CrewSessions";
 import { AssignSiteFields, PauseButtons, clockChanged, usePriorities } from "../../lib/floor";
@@ -194,33 +196,45 @@ export function WoRecord() {
       {(() => {
         const drawings: WoDrawing[] = w.drawings?.length ? w.drawings : w.drawing ? [w.drawing] : [];
         const have = new Set(drawings.map((d) => d.id));
-        const quick = (w.partDrawings ?? []).filter((d) => !have.has(d.id));
+        const partDrawings = w.partDrawings ?? [];
+        const choose = hasJinboAndSensen(partDrawings);
+        const quick = partDrawings.filter((d) => !have.has(d.id));
         const canLink = can("wo.edit") && open;
         const openDwg = (d: WoDrawing) => full(`/view/wo/${w.id}/drawing?drawingId=${d.id}`, `dwg-${w.id}-${d.id}`);
         const unlink = (d: WoDrawing) => { if (confirm(`Unlink drawing ${d.number} from this order? The drawing itself is not changed.`)) act(() => api(`/api/wo/${w.id}/drawings/${d.id}`, { method: "DELETE" })); };
+        const useVendor = (d: { id: string; source?: string | null; vendor?: string | null }) => act(async () => {
+          const src = drawingSource(d)?.toLowerCase();
+          const drop = drawings.filter((x) => {
+            const s = drawingSource(x)?.toLowerCase();
+            return (src === "jinbo" && s === "sensen") || (src === "sensen" && s === "jinbo");
+          });
+          for (const x of drop) await api(`/api/wo/${w.id}/drawings/${x.id}`, { method: "DELETE" });
+          if (!have.has(d.id)) await api(`/api/wo/${w.id}/drawings`, { method: "POST", body: { drawingId: d.id } });
+        });
         return (
         <>
           <div className="section-label">Linked documents <small>each opens full screen in its own window</small>
             {canLink && <button className="mini" onClick={() => setPickingDwg(true)}>Link a drawing</button>}</div>
+          {canLink && choose && <VendorChoice drawings={partDrawings} linkedIds={have} onPick={useVendor} />}
           <div className="doc-tiles">
             {drawings.map((d) => (
               d.revisionId
                 ? <div key={d.id} className="doc-tile-wrap">
                     <button className="doc-tile dwg" onClick={() => openDwg(d)}>
-                      <span className="dt-kind">Drawing</span><b className="mono">{d.number}</b><span>Rev {d.revision}{d.status && ` · ${d.status}`}</span>
+                      <span className="dt-kind">Drawing</span><SourceBadge source={drawingSource(d)} /><b className="mono">{d.number}</b><span>Rev {d.revision}{d.status && ` · ${d.status}`}</span>
                       <small>{[d.folderPath, d.fileName].filter(Boolean).join(" · ")}</small><em>Open full screen ↗</em></button>
                     {canLink && <button className="mini ghost" onClick={() => unlink(d)}>Unlink</button>}
                   </div>
-                : <div key={d.id} className="doc-tile empty"><span className="dt-kind">Drawing</span><b className="mono">{d.number}</b><small>{d.folderPath ? `${d.folderPath} · ` : ""}That drawing has no revision file yet.</small>
+                : <div key={d.id} className="doc-tile empty"><span className="dt-kind">Drawing</span><SourceBadge source={drawingSource(d)} /><b className="mono">{d.number}</b><small>{d.folderPath ? `${d.folderPath} · ` : ""}That drawing has no revision file yet.</small>
                     {canLink && <button className="mini ghost" onClick={() => unlink(d)}>Unlink</button>}</div>
             ))}
             {drawings.length === 0 && (
               <div className="doc-tile empty"><span className="dt-kind">Drawing</span><b>None linked</b>
-                <small>{canLink ? "Link one from the part's drawings or search the library. Nothing is added automatically." : "None was linked to this order."}</small></div>
+                <small>{canLink ? (choose ? "Pick Jinbo or Sensen above. Nothing is added until you do." : "Link one from the part's drawings or search the library. Nothing is added automatically.") : "None was linked to this order."}</small></div>
             )}
-            {canLink && quick.length > 0 && quick.map((d) => (
+            {canLink && !choose && quick.length > 0 && quick.map((d) => (
               <button key={d.id} type="button" className="doc-tile empty" onClick={() => act(() => api(`/api/wo/${w.id}/drawings`, { method: "POST", body: { drawingId: d.id } }))}>
-                <span className="dt-kind">On the part</span><b className="mono">{d.drawingNumber}</b>
+                <span className="dt-kind">On the part</span><SourceBadge source={drawingSource(d)} /><b className="mono">{d.drawingNumber}</b>
                 <span>{d.revision ? `Rev ${d.revision}` : "No revision file yet"}{d.folderPath ? ` · ${d.folderPath}` : ""}</span>
                 <em>Add to this order</em></button>
             ))}

@@ -13,6 +13,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { EditApproval } from "../../components/EditApproval";
 import { LinkByNumber } from "./LinkDialogs";
+import { SourceBadge } from "../../components/SourceBadge";
 import { MoveToFolder } from "./Drawings";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { ViewWord } from "../../components/ViewWord";
@@ -26,7 +27,7 @@ export function DrawingRecord() {
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState({ drawingNumber: "", title: "", productLineId: "" });
+  const [form, setForm] = useState({ drawingNumber: "", title: "", productLineId: "", vendor: "" });
   const [revId, setRevId] = useState<string | null>(null);
   const [marks, setMarks] = useState<MarkupRec[]>([]);
   const [tool, setTool] = useState<Tool>("none");
@@ -75,11 +76,11 @@ export function DrawingRecord() {
             <div className="record-head">
               <div>
                 <div className="record-kind">Drawing{d.lineName && ` · ${d.lineName}`} · {d.folderName ? `Folder: ${d.folderName}` : "No folder"}</div>
-                <h1 className="record-title mono">{d.drawingNumber}</h1>
+                <div className="dwg-title-row"><SourceBadge source={d.source ?? d.vendor} /><h1 className="record-title mono">{d.drawingNumber}</h1></div>
                 {d.title && <div className="record-sub">{d.title}</div>}
               </div>
               <RecordBar editing={editing} canEdit={can("drawings.edit") && !lockedByOther} canDelete={can("drawings.delete") && !lockedByOther} recordName={`drawing ${d.drawingNumber} with every revision and markup`}
-                onEdit={() => { setForm({ drawingNumber: d.drawingNumber, title: d.title ?? "", productLineId: d.productLineId ?? "" }); setEditing(true); }}
+                onEdit={() => { setForm({ drawingNumber: d.drawingNumber, title: d.title ?? "", productLineId: d.productLineId ?? "", vendor: d.vendor ?? "" }); setEditing(true); }}
                 onSave={() => act(async () => { await api(`/api/eng/drawings/${d.id}`, { method: "PUT", body: { ...form, productLineId: form.productLineId || null } }); setEditing(false); })}
                 onCancel={() => (editing ? setEditing(false) : navigate("/engineering/drawings"))}
                 onDelete={async () => { try { await api(`/api/eng/drawings/${d.id}`, { method: "DELETE" }); navigate("/engineering/drawings"); } catch (e) { setError((e as Error).message); } }} />
@@ -89,6 +90,7 @@ export function DrawingRecord() {
                 <label>Drawing number<input value={form.drawingNumber} onChange={(e) => setForm({ ...form, drawingNumber: e.target.value })} /></label>
                 <label>Title<input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
                 <label>Product line<select value={form.productLineId} onChange={(e) => setForm({ ...form, productLineId: e.target.value })}><option value="">None</option>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
+                <label>Source <small>Jinbo, Sensen, or leave blank</small><input value={form.vendor} maxLength={40} onChange={(e) => setForm({ ...form, vendor: e.target.value })} /></label>
               </div>
             )}
             <div className="file-actions no-print">

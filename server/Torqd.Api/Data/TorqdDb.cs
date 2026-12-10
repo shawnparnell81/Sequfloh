@@ -680,6 +680,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.DrawingNumber).HasMaxLength(100);
             e.Property(x => x.NumberKey).HasMaxLength(100);
             e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Vendor).HasMaxLength(40);
+            e.HasIndex(x => x.SourceFileId);
+            e.HasOne<StoredFile>().WithMany().HasForeignKey(x => x.SourceFileId).OnDelete(DeleteBehavior.SetNull);
             // The folder tree mirrors the drawing folders on disk, where the same file name can sit in two folders
             // (and, rarely, two files in one folder differ only by extension or a trailing space). Numbers are not unique.
             e.HasIndex(x => x.NumberKey);
@@ -768,7 +771,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
         {
             e.ToTable("part_assemblies");
             e.HasKey(x => x.PartId);
-            foreach (var n in PartAssemblyFields.Names) e.Property(n).HasMaxLength(100);
+            foreach (var n in PartAssemblyFields.Names) e.Property(n).HasMaxLength(n == nameof(PartAssembly.JinboPn) ? 500 : 100);
             e.HasOne<Part>().WithOne().HasForeignKey<PartAssembly>(x => x.PartId).OnDelete(DeleteBehavior.Cascade);
         });
         b.Entity<Markup>(e =>

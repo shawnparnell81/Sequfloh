@@ -8,7 +8,8 @@ using Torqd.Api.Services;
 
 namespace Torqd.Api.Engineering;
 
-public record DrawingSave(string DrawingNumber, string? Title, Guid? ProductLineId);
+public record DrawingSave(string DrawingNumber, string? Title, Guid? ProductLineId, string? Vendor = null);
+public record DrawingFromFile(Guid FileId, string DrawingNumber, string? Title, string? Vendor = null, Guid? ProductLineId = null, Guid? FolderId = null);
 public record StatusSave(string Status, string? Note = null, bool SupersedeOlder = false);
 public record MarkupSave(int Page, string Kind, JsonElement Geometry, string? Color, string? Text);
 public record DrawingFolderSave(string Name, Guid? ParentId = null);
@@ -53,7 +54,7 @@ public static class DrawingEndpoints
             }
             var rows = await ds.OrderBy(d => d.NumberKey).Select(d => new
             {
-                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, d.FolderId, d.CheckedOutByName, d.UpdatedAt,
+                d.Id, d.DrawingNumber, d.Title, d.Vendor, d.ProductLineId, d.FolderId, d.CheckedOutByName, d.UpdatedAt,
                 lineName = db.ProductLines.Where(x => x.Id == d.ProductLineId).Select(x => x.Name).FirstOrDefault(),
                 folderName = db.DrawingFolders.Where(x => x.Id == d.FolderId).Select(x => x.Name).FirstOrDefault(),
                 revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
@@ -61,7 +62,13 @@ public static class DrawingEndpoints
                 fileName = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.FileName).FirstOrDefault(),
                 parts = db.PartDrawingLinks.Count(k => k.DrawingId == d.Id),
             }).Take(3000).ToListAsync();
-            return Results.Ok(rows);
+            var paths = await Torqd.Api.Work.WorkOrderEndpoints.DrawingFolderPathsAsync(db);
+            return Results.Ok(rows.Select(d => new
+            {
+                d.Id, d.DrawingNumber, d.Title, d.Vendor, d.ProductLineId, d.FolderId, d.CheckedOutByName, d.UpdatedAt,
+                d.lineName, d.folderName, d.revision, d.status, d.fileName, d.parts,
+                source = DrawingMatch.Label(d.Vendor, d.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : d.folderName, d.Title),
+            }));
         }).RequireAny(Permissions.EngView);
 
         g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
@@ -78,9 +85,12 @@ public static class DrawingEndpoints
                                select new { p.Id, p.PartNumber, p.Description, line = l.Name, k.LinkedAt, k.LinkedByName, k.Method }).ToListAsync();
             var lineName = d.ProductLineId is { } lid ? await db.ProductLines.Where(x => x.Id == lid).Select(x => x.Name).FirstOrDefaultAsync() : null;
             var folderName = d.FolderId is { } fid ? await db.DrawingFolders.Where(x => x.Id == fid).Select(x => x.Name).FirstOrDefaultAsync() : null;
+            var paths = await Torqd.Api.Work.WorkOrderEndpoints.DrawingFolderPathsAsync(db);
+            var folderPath = d.FolderId is { } fid2 && paths.TryGetValue(fid2, out var path) ? path : folderName;
             return Results.Ok(new
             {
-                d.Id, d.DrawingNumber, d.Title, d.ProductLineId, lineName, d.FolderId, folderName, d.CheckedOutById, d.CheckedOutByName, d.CheckedOutAt,
+                d.Id, d.DrawingNumber, d.Title, d.Vendor, d.SourceFileId, source = DrawingMatch.Label(d.Vendor, folderPath, d.Title),
+                d.ProductLineId, lineName, d.FolderId, folderName, d.CheckedOutById, d.CheckedOutByName, d.CheckedOutAt,
                 d.CreatedAt, d.CreatedByName, d.UpdatedAt, d.UpdatedByName, revisions, parts,
             });
         }).RequireAny(Permissions.EngView);
@@ -128,12 +138,44 @@ public static class DrawingEndpoints
             return Results.Ok(new { added, results });
         }).RequireAny(Permissions.DrawingsAdd).ImportsOn();
 
+        // A drawing whose PDF already lives in files. The revision points at that file; the bytes are not copied.
+        g.MapPost("/from-file", async (DrawingFromFile req, TorqdDb db, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            if (Validate.Required(req.DrawingNumber, "Drawing number", 100) is { } err) return Validate.Problem(err);
+            if ((req.Title?.Trim().Length ?? 0) > 300) return Validate.Problem("Title is too long.");
+            if ((req.Vendor?.Trim().Length ?? 0) > 40) return Validate.Problem("Source is too long.");
+            var file = await db.Files.AsNoTracking().FirstOrDefaultAsync(f => f.Id == req.FileId, ct);
+            if (file is null) return Validate.Problem("That file doesn't exist.");
+            var ver = await db.FileVersions.AsNoTracking().FirstOrDefaultAsync(v => v.FileId == file.Id && v.Number == file.CurrentVersion, ct);
+            if (ver is null || string.IsNullOrWhiteSpace(ver.StorageKey)) return Validate.Problem("That file has nothing to show.");
+            if (req.ProductLineId is { } lineId && !await db.ProductLines.AnyAsync(l => l.Id == lineId, ct)) return Validate.Problem("That product line doesn't exist.");
+            if (req.FolderId is { } folderId && !await db.DrawingFolders.AnyAsync(f => f.Id == folderId, ct)) return Validate.Problem("That drawing folder doesn't exist.");
+            var me = (await current.GetAsync())?.DisplayName;
+            var number = req.DrawingNumber.Trim();
+            var d = new Drawing
+            {
+                DrawingNumber = number, NumberKey = DrawingKeys.Key(number), Title = Clean(req.Title), Vendor = Clean(req.Vendor),
+                ProductLineId = req.ProductLineId, FolderId = req.FolderId, SourceFileId = file.Id, CreatedByName = me, UpdatedByName = me,
+            };
+            var rev = new DrawingRevision
+            {
+                Seq = 1, Revision = "", Status = RevisionStatus.Released, FileName = file.Name, StorageKey = "",
+                ContentType = file.ContentType, Size = ver.Size, CreatedByName = me, StatusChangedAt = DateTime.UtcNow, StatusChangedByName = me,
+            };
+            d.Revisions.Add(rev);
+            db.Drawings.Add(d);
+            await db.SaveChangesAsync(ct);
+            await audit.RecordAsync("create", "drawing", d.Id.ToString(), $"Added drawing {d.DrawingNumber} from file {file.Name}");
+            return Results.Ok(new { id = d.Id, revisionId = rev.Id });
+        }).RequireAny(Permissions.DrawingsAdd);
+
         g.MapPut("/{id:guid}", async (Guid id, DrawingSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
             var d = await db.Drawings.FirstOrDefaultAsync(x => x.Id == id);
             if (d is null) return Results.NotFound();
             if (Validate.Required(req.DrawingNumber, "Drawing number", 100) is { } err) return Validate.Problem(err);
             if ((req.Title?.Length ?? 0) > 300) return Validate.Problem("Title is too long.");
+            if ((req.Vendor?.Trim().Length ?? 0) > 40) return Validate.Problem("Source is too long.");
             var me = await current.GetAsync();
             if (d.CheckedOutById is { } h && h != me!.Id) return Validate.Problem($"Checked out by {d.CheckedOutByName}.", 409);
             var key = DrawingKeys.Key(req.DrawingNumber);
@@ -141,7 +183,7 @@ public static class DrawingEndpoints
             // without changing its number is fine; only a changed number that another drawing already has is refused.
             if (key != d.NumberKey && await db.Drawings.AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("Another drawing already has that number.", 409);
             if (req.ProductLineId is { } l && !await db.ProductLines.AnyAsync(x => x.Id == l)) return Validate.Problem("That product line doesn't exist.");
-            d.DrawingNumber = req.DrawingNumber.Trim(); d.NumberKey = key; d.Title = Clean(req.Title); d.ProductLineId = req.ProductLineId;
+            d.DrawingNumber = req.DrawingNumber.Trim(); d.NumberKey = key; d.Title = Clean(req.Title); d.Vendor = Clean(req.Vendor); d.ProductLineId = req.ProductLineId;
             d.UpdatedAt = DateTime.UtcNow; d.UpdatedByName = me?.DisplayName;
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "drawing", id.ToString(), $"Edited drawing {d.DrawingNumber}");
@@ -152,10 +194,11 @@ public static class DrawingEndpoints
         {
             var d = await db.Drawings.Include(x => x.Revisions).FirstOrDefaultAsync(x => x.Id == id, ct);
             if (d is null) return Results.NotFound();
-            var keys = d.Revisions.Select(r => r.StorageKey).ToList();
+            var keys = d.Revisions.Select(r => r.StorageKey).Where(k => !string.IsNullOrWhiteSpace(k)).Distinct().ToList();
+            var shared = await db.FileVersions.Where(v => keys.Contains(v.StorageKey)).Select(v => v.StorageKey).ToListAsync(ct);
             db.Drawings.Remove(d);
             await db.SaveChangesAsync(ct);
-            foreach (var k in keys) { try { await store.DeleteAsync(k, ct); } catch { /* the record is gone; a stray stored copy is harmless */ } }
+            foreach (var k in keys.Where(k => !shared.Contains(k))) { try { await store.DeleteAsync(k, ct); } catch { /* the record is gone; a stray stored copy is harmless */ } }
             await audit.RecordAsync("delete", "drawing", id.ToString(), $"Deleted drawing {d.DrawingNumber}");
             return Results.NoContent();
         }).RequireAny(Permissions.DrawingsDelete);
@@ -352,13 +395,15 @@ public static class DrawingEndpoints
         {
             var r = await db.DrawingRevisions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == rid, ct);
             if (r is null) return Results.NotFound();
-            var s = await store.OpenReadAsync(r.StorageKey, ct);
-            if (inline == true && FileNames.Inline(r.FileName))
+            var loc = await DrawingFiles.LocateAsync(db, r, ct);
+            if (loc is null) return Results.NotFound();
+            var s = await store.OpenReadAsync(loc.StorageKey, ct);
+            if (inline == true && FileNames.Inline(loc.FileName))
             {
                 response.Headers["Content-Security-Policy"] = "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'";
-                return Results.File(s, r.ContentType, enableRangeProcessing: true);
+                return Results.File(s, loc.ContentType, enableRangeProcessing: true);
             }
-            return Results.File(s, r.ContentType, r.FileName);
+            return Results.File(s, loc.ContentType, loc.FileName);
         }).RequireAny(Permissions.EngView);
 
         // ---------- Markups: a separate layer; the drawing file is never changed ----------

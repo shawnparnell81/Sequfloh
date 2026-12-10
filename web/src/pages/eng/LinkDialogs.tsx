@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "../../lib/api";
 import type { DrawingRow, LinkPreview } from "../../lib/eng";
 import { Modal } from "../../components/Modal";
+import { SourceBadge } from "../../components/SourceBadge";
 
 /**
  * Link drawings (Part Master) / Link parts (Drawings). Runs only when the button is pressed.
@@ -22,7 +23,7 @@ export function LinkByNumber({ scope, title, onClose, onSaved }: {
 
   useEffect(() => {
     api<LinkPreview>("/api/eng/links/preview", { method: "POST", body: scope })
-      .then((x) => { setP(x); setPicked(new Set(x.matches.map((m) => m.partId))); })
+      .then((x) => { setP(x); setPicked(new Set(x.matches.map((m) => `${m.partId}:${m.drawingId}`))); })
       .catch((e) => setError(e.message));
   }, [scope.productLineId, scope.drawingId]);
 
@@ -30,7 +31,7 @@ export function LinkByNumber({ scope, title, onClose, onSaved }: {
     if (!p) return;
     setSaving(true);
     try {
-      const pairs = p.matches.filter((m) => picked.has(m.partId)).map((m) => ({ partId: m.partId, drawingId: m.drawingId }));
+      const pairs = p.matches.filter((m) => picked.has(`${m.partId}:${m.drawingId}`)).map((m) => ({ partId: m.partId, drawingId: m.drawingId }));
       setDone(await api("/api/eng/links/apply", { method: "POST", body: { pairs } }));
       onSaved();
     } catch (e) { setError((e as Error).message); }
@@ -47,11 +48,12 @@ export function LinkByNumber({ scope, title, onClose, onSaved }: {
     );
   }
 
+  const keyOf = (m: { partId: string; drawingId: string }) => `${m.partId}:${m.drawingId}`;
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   return (
     <Modal title={title} onClose={onClose} wide
       actions={p && <button className="rb primary" disabled={saving || picked.size === 0} onClick={save}>{saving ? "Saving…" : `Save ${picked.size} ${picked.size === 1 ? "link" : "links"}`}</button>}>
-      <p className="muted">Matches each part's <b>Drawing number</b> (from the parts file) to a drawing with the same number. Upper and lower case and outer spaces are ignored; nothing else is guessed. Nothing is saved until you press Save. Drawings themselves are never changed.</p>
+      <p className="muted">Matches a part's <b>Drawing number</b>, <b>Sensen #</b>, or <b>Jinbo part #</b>. Drawing number and Sensen # must be the same aside from case and outer spaces. A Jinbo part # also matches when a trailing -DP is ignored, or when the letter right after a dash differs (S0387-A0252L matches S0387-B0252L). OLD drawings are skipped. A part can match more than one drawing, and drawings already linked stay linked. Nothing is saved until you press Save.</p>
       {error && <div className="error">{error}</div>}
       {!p && !error && <div className="busy">Checking…</div>}
       {p && (
@@ -64,17 +66,18 @@ export function LinkByNumber({ scope, title, onClose, onSaved }: {
           </div>
           <div className="link-cols">
             <section>
-              <div className="col-head ok">Will link <button className="linkish" onClick={() => setPicked(picked.size === p.matches.length ? new Set() : new Set(p.matches.map((m) => m.partId)))}>{picked.size === p.matches.length ? "Clear all" : "Pick all"}</button></div>
+              <div className="col-head ok">Will link <button className="linkish" onClick={() => setPicked(picked.size === p.matches.length ? new Set() : new Set(p.matches.map(keyOf)))}>{picked.size === p.matches.length ? "Clear all" : "Pick all"}</button></div>
               {p.matches.length === 0 && <p className="muted pad">No new matches.</p>}
               <ul className="match-list">
                 {p.matches.map((m) => (
-                  <li key={m.partId}>
+                  <li key={keyOf(m)}>
                     <label className="check">
-                      <input type="checkbox" checked={picked.has(m.partId)} onChange={() => toggle(m.partId)} />
+                      <input type="checkbox" checked={picked.has(keyOf(m))} onChange={() => toggle(keyOf(m))} />
                       <span className="mono b">{m.partNumber}</span>
                       <span className="arrow">→</span>
+                      <SourceBadge source={m.source} />
                       <span className="dchip">{m.drawing}{m.revision ? <i>Rev {m.revision}</i> : null}</span>
-                      <small>{m.line}</small>
+                      <small>{m.line}{m.via ? ` · ${m.via}` : ""}</small>
                     </label>
                   </li>
                 ))}

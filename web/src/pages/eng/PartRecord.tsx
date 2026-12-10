@@ -4,7 +4,8 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import type { AssemblyValues, BrandRec, CustomerRec, Line, LinkedDrawing, PartDetail } from "../../lib/eng";
-import { assemblyFields, statusTone } from "../../lib/eng";
+import { assemblyFields, componentFields, crossRefFields, statusTone } from "../../lib/eng";
+import { SourceBadge } from "../../components/SourceBadge";
 import { RecordBar } from "../../components/RecordBar";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
@@ -25,7 +26,7 @@ export function PartRecord() {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const [saving, setSaving] = useState(false);
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<null | "add" | "replace">(null);
   const [error, setError] = useState("");
   const [asm, setAsm] = useState<AssemblyValues | null>(null);
   useTabTitle(p?.partNumber);
@@ -105,55 +106,79 @@ export function PartRecord() {
             <dt>Last change</dt><dd>{fmtDate(p.updatedAt)}{p.updatedByName && ` · ${p.updatedByName}`}</dd>
           </dl>
         )}
-        <div className="section-label inset">{all.length > 1 ? `Linked drawings · ${all.length}` : "Linked drawing"}</div>
+        <div className="section-label inset">{all.length > 1 ? `Linked drawings · ${all.length}` : "Linked drawing"}
+          {can("parts.link") && all.length > 0 && <button className="mini" onClick={() => setPicking("add")}>Link another drawing</button>}
+        </div>
         {all.length > 0 ? all.map((d) => (
           <div className="linked-box" key={d.id}>
-            <Link to={`/engineering/drawings/${d.id}`} className={`dchip big t-${statusTone(d.status)}`}>{d.drawingNumber}{d.revision ? <i>Rev {d.revision}</i> : null}</Link>
-            <div className="muted">{d.title}{d.status && ` · ${d.status}`} · linked {fmtDate(d.linkedAt)}{d.linkedByName && ` by ${d.linkedByName}`}{d.method === "drawing-number" ? " with Link drawings" : d.method === "import" ? " in the source data (carried over by the import)" : " by hand"}</div>
+            <div className="dwg-title-row">
+              <SourceBadge source={d.source ?? d.vendor} />
+              <Link to={`/engineering/drawings/${d.id}`} className={`dchip big t-${statusTone(d.status)}`}>{d.drawingNumber}{d.revision ? <i>Rev {d.revision}</i> : null}</Link>
+            </div>
+            <div className="muted">{[d.folderPath, d.title].filter(Boolean).join(" · ")}{(d.folderPath || d.title) && " · "}{d.status && `${d.status} · `}linked {fmtDate(d.linkedAt)}{d.linkedByName && ` by ${d.linkedByName}`}{d.method === "drawing-number" ? " with Link drawings" : d.method === "sensen" ? " by Sensen #" : d.method === "jinbo" ? " by Jinbo part #" : d.method === "import" ? " in the source data (carried over by the import)" : " by hand"}</div>
             <div className="panel-acts no-print">
               {d.revisionId && <a className="btn" href={`/api/eng/drawings/revisions/${d.revisionId}/file`}>Download {d.fileName}</a>}
-              {can("parts.link") && all.length === 1 && <button className="btn" onClick={() => setPicking(true)}>Change link</button>}
+              {can("parts.link") && all.length === 1 && <button className="btn" onClick={() => setPicking("replace")}>Change link</button>}
               {can("parts.link") && <button className="btn ghost" onClick={() => act(() => api(`/api/eng/parts/${p.id}/link?drawingId=${d.id}`, { method: "DELETE" }))}>Unlink</button>}
             </div>
           </div>
         )) : (
           <div className="linked-box">
             <span className="nodwg">No drawing linked</span>
-            {can("parts.link") && <button className="btn no-print" onClick={() => setPicking(true)}>Link a drawing</button>}
+            {can("parts.link") && <button className="btn no-print" onClick={() => setPicking("add")}>Link a drawing</button>}
           </div>
         )}
-        <div className="section-label inset">Assembly components</div>
-        {asm ? (
-          <div className="fields two asm-edit">
-            {assemblyFields.map(([k, label]) => <label key={k}>{label}<input className="mono" maxLength={100} value={asm[k] ?? ""} onChange={(e) => setAsm({ ...asm, [k]: e.target.value })} /></label>)}
-            <div className="panel-acts no-print">
-              <button className="btn primary" onClick={() => act(async () => { await api(`/api/eng/parts/${p.id}/assembly`, { method: "PUT", body: { values: asm } }); setAsm(null); })}>Save components</button>
-              <button className="btn ghost" onClick={() => setAsm(null)}>Cancel</button>
-            </div>
-          </div>
-        ) : p.assembly ? (
+        {(p.lineName.trim().toLowerCase() === "csa" || p.assembly) && (
           <>
-            <dl className="props asm">
-              {assemblyFields.map(([k, label]) => (
-                <span key={k} className="contents"><dt>{label}</dt><dd className="mono">{p.assembly!.values[k] ?? "—"}
-                  {k === "sensenNumber" && p.assembly!.sensenDrawing && <> <Link to={`/engineering/drawings/${p.assembly!.sensenDrawing.id}`} className="dchip">{p.assembly!.sensenDrawing.drawingNumber}</Link></>}</dd></span>
-              ))}
-              <dt>Last change</dt><dd>{fmtDate(p.assembly.updatedAt)}{p.assembly.updatedByName && ` · ${p.assembly.updatedByName}`}</dd>
-            </dl>
-            {can("parts.edit") && <div className="panel-acts no-print inset"><button className="btn" onClick={() => setAsm({ ...p.assembly!.values })}>Edit components</button>
-              <button className="btn ghost danger-text" onClick={() => { if (window.confirm(`Remove all assembly components from ${p.partNumber}? The part itself stays.`)) act(() => api(`/api/eng/parts/${p.id}/assembly`, { method: "PUT", body: { values: Object.fromEntries(assemblyFields.map(([k]) => [k, null])) } })); }}>Remove components</button></div>}
+            <div className="section-label inset">Cross-reference</div>
+            {asm ? (
+              <div className="xref">
+                <div className="fields row xref-edit">
+                  {crossRefFields.map(([k, label]) => <label key={k}>{label}<input className="mono" maxLength={k === "jinboPn" ? 500 : 100} value={asm[k] ?? ""} onChange={(e) => setAsm({ ...asm, [k]: e.target.value })} /></label>)}
+                </div>
+                <h3>Components</h3>
+                <div className="fields row xref-edit">
+                  {componentFields.map(([k, label]) => <label key={k}>{label}<input className="mono" maxLength={100} value={asm[k] ?? ""} onChange={(e) => setAsm({ ...asm, [k]: e.target.value })} /></label>)}
+                </div>
+                <div className="panel-acts no-print">
+                  <button className="btn primary" onClick={() => act(async () => { await api(`/api/eng/parts/${p.id}/assembly`, { method: "PUT", body: { values: asm } }); setAsm(null); })}>Save cross-reference</button>
+                  <button className="btn ghost" onClick={() => setAsm(null)}>Cancel</button>
+                </div>
+              </div>
+            ) : p.assembly ? (
+              <>
+                <div className="xref">
+                  <div className="xref-grid">
+                    {crossRefFields.filter(([k]) => k !== "napaPn" || p.assembly!.values.napaPn).map(([k, label]) => (
+                      <div className="xref-item" key={k}><span className="k">{label}</span><span className="v">{k === "sensenNumber" && p.assembly!.sensenDrawing
+                        ? <Link to={`/engineering/drawings/${p.assembly!.sensenDrawing.id}`} className="dchip">{p.assembly!.values[k]}</Link>
+                        : (p.assembly!.values[k] ?? "—")}</span></div>
+                    ))}
+                  </div>
+                  <h3>Components</h3>
+                  <div className="xref-grid">
+                    {componentFields.map(([k, label]) => (
+                      <div className="xref-item" key={k}><span className="k">{label}</span><span className="v">{p.assembly!.values[k] ?? "—"}</span></div>
+                    ))}
+                  </div>
+                  <div className="muted xref-meta">Last change {fmtDate(p.assembly.updatedAt)}{p.assembly.updatedByName && ` · ${p.assembly.updatedByName}`}</div>
+                </div>
+                {can("parts.edit") && <div className="panel-acts no-print inset"><button className="btn" onClick={() => setAsm({ ...p.assembly!.values })}>Edit cross-reference</button>
+                  <button className="btn ghost danger-text" onClick={() => { if (window.confirm(`Remove all cross-reference numbers from ${p.partNumber}? The part itself stays.`)) act(() => api(`/api/eng/parts/${p.id}/assembly`, { method: "PUT", body: { values: Object.fromEntries(assemblyFields.map(([k]) => [k, null])) } })); }}>Remove cross-reference</button></div>}
+              </>
+            ) : (
+              <div className="linked-box">
+                <span className="nodwg">No cross-reference numbers</span>
+                {can("parts.edit") && <button className="btn no-print" onClick={() => setAsm(Object.fromEntries(assemblyFields.map(([k]) => [k, null])) as AssemblyValues)}>Add cross-reference</button>}
+              </div>
+            )}
           </>
-        ) : (
-          <div className="linked-box">
-            <span className="nodwg">No assembly components</span>
-            {can("parts.edit") && <button className="btn no-print" onClick={() => setAsm(Object.fromEntries(assemblyFields.map(([k]) => [k, null])) as AssemblyValues)}>Add components</button>}
-          </div>
         )}
         <div className="section-label inset">Past issues</div>
         <PartHistory partId={p.id} />
       </article>
-      {picking && <PickDrawing partNumber={p.partNumber} onClose={() => setPicking(false)}
-        onPick={async (d) => { await act(() => api(`/api/eng/parts/${p.id}/link`, { method: "PUT", body: { drawingId: d.id } })); setPicking(false); }} />}
+      {picking && <PickDrawing partNumber={p.partNumber} onClose={() => setPicking(null)}
+        onPick={async (d) => { await act(() => api(`/api/eng/parts/${p.id}/link`, { method: "PUT", body: { drawingId: d.id, add: picking === "add" } })); setPicking(null); }} />}
       <ChangeHistory type="part" id={p.id} />
     </EngFrame>
   );
