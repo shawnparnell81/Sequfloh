@@ -9,6 +9,7 @@ import { Login } from "./pages/Login";
 import { Setup } from "./pages/Setup";
 import { ChangePassword } from "./pages/ChangePassword";
 import { Station } from "./pages/Station";
+import { Loading } from "./components/Skeleton";
 
 // Each page loads the first time it is opened, so the first visit downloads only the shell.
 // After a deploy the old build's page files are gone; reload once so the tab picks up the current build.
@@ -140,7 +141,7 @@ export function App() {
   return (
     <TabsProvider key={state.me.id} userId={state.me.id}>
       <Shell>
-        <Suspense fallback={<section className="content" />}>
+        <Suspense fallback={<section className="content"><Loading /></section>}>
         <Routes>
           {stations.filter((s) => s.phase).map((s) => <Route key={s.path} path={s.path} element={<Station station={s} />} />)}
           <Route path="/" element={can("wo.view") ? <ShopFloor /> : <section className="content"><div className="empty-board">You don't have access to the Shop Floor yet. An Admin can grant it.</div></section>} />

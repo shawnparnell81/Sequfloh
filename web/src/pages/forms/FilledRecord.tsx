@@ -12,6 +12,7 @@ import { FormsFrame } from "./FormsFrame";
 import { FillDialog } from "./Shared";
 import { SaveCompleted } from "./SaveCompleted";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { Loading } from "../../components/Skeleton";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for TORQ'D and click again.";
 
@@ -30,7 +31,7 @@ export function FilledRecord() {
   useTabTitle(d ? d.filled.reference ?? d.filled.templateTitle : undefined);
   const load = useCallback(() => api<FilledDetail>(`/api/forms/filled/${id}`).then((x) => { setD(x); setStale(false); }).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
-  if (!d) return <FormsFrame title="Filled Forms">{error ? <div className="error">{error}</div> : <div className="busy">Opening…</div>}</FormsFrame>;
+  if (!d) return <FormsFrame title="Filled Forms">{error ? <div className="error">{error}</div> : <Loading label="Opening…" />}</FormsFrame>;
   const f = d.filled;
   const locked = !!f.lockedAt;
   const draft = f.status === "Draft" && !locked;
