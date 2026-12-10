@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { api, type Me } from "./api";
+import { setPrefsOwner } from "./company";
 import { browserSessionStillOpen, clearSessionMark, markSessionOpen, startSessionKeepAlive } from "./sessionOpen";
 
 type AuthState =
@@ -46,6 +47,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })().catch(() => setState({ status: "signedOut" }));
     return stop;
   }, [refresh]);
+
+  const who = state.status === "signedIn" ? state.me.id : state.status === "loading" ? undefined : null;
+  useEffect(() => { if (who !== undefined) setPrefsOwner(who); }, [who]);
 
   const can = (p: string) => state.status === "signedIn" && state.me.permissions.includes(p);
   return <Ctx.Provider value={{ state, refresh, signOut, can }}>{children}</Ctx.Provider>;
