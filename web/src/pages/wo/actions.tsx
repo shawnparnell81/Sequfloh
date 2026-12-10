@@ -5,7 +5,7 @@ import { Modal } from "../../components/Modal";
 import { useAuth } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 
-type Target = { id: string; number: string; kind?: string };
+type Target = { id: string; number: string; kind?: string; status?: string };
 type Ask = { kind: "hold" | "close" | "cancel" | "delete" | "signoff" | "fai-concession" | "fai-reject"; wo: Target };
 
 /** The only concession reasons the person closing an FAI order may use. Anything else that fails goes to engineering review. */
@@ -44,9 +44,11 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
 
   const confirmDone = (k: Ask["kind"], wo: Target) => {
     const worker = can("wo.work") || can("wo.edit");
+    // Reopen puts an order back in work, so a held order would lose its hold; no Undo for those.
+    const reopenable = can("wo.close") && wo.status !== "On hold";
     if (k === "hold") toast(`Put ${wo.number} on hold.`, { undo: worker ? again(wo, "/resume") : undefined });
-    else if (k === "close") toast(`Closed ${wo.number}.`, { undo: can("wo.close") ? again(wo, "/reopen") : undefined });
-    else if (k === "cancel") toast(`Cancelled ${wo.number}.`, { undo: can("wo.close") ? again(wo, "/reopen") : undefined });
+    else if (k === "close") toast(`Closed ${wo.number}.`, { undo: reopenable ? again(wo, "/reopen") : undefined });
+    else if (k === "cancel") toast(`Cancelled ${wo.number}.`, { undo: reopenable ? again(wo, "/reopen") : undefined });
     else if (k === "signoff") toast(`Signed off ${wo.number}.`, { undo: can("wo.signoff") ? again(wo, "/signoff", "DELETE") : undefined });
     else if (k === "delete") toast(`Deleted ${wo.number}.`);
     else toast(k === "fai-concession" ? `${wo.number} passed with concession.` : `${wo.number} marked not accepted.`);
