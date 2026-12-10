@@ -192,18 +192,22 @@ public sealed class MonthlyQualityService(TorqdDb db, IFileStore storage, Curren
 
     public async Task<object?> DeleteAsync(Guid id, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Holds the row so a Finalize running at the same moment waits for this delete to finish or fail.
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM monthly_quality_reports WHERE \"Id\" = {id} FOR UPDATE", ct);
         var report = await db.MonthlyQualityReports.FirstOrDefaultAsync(r => r.Id == id, ct);
         if (report is null) return null;
         if (report.Status == "Final") throw new AppException("A final report stays as the record for that month. Reopen it first to delete it.");
+        var finals = await db.MonthlyQualityReports.AsNoTracking().Where(r => r.Status == "Final").Select(r => new { r.Year, r.Month }).ToListAsync(ct);
+        if (finals.FirstOrDefault(f => MonthlyReportMath.Window(f.Year, f.Month).Contains((report.Year, report.Month))) is { } later)
+            throw new AppException($"The final {MonthlyReportLayout.Title(later.Year, later.Month)} uses this month in its trend. Reopen it first to delete this draft.");
         var body = Read(report);
         var keys = await db.MonthlyReportFiles.Where(f => f.ReportId == id).Select(f => f.StorageKey).ToListAsync(ct);
         keys.AddRange(new[] { body.TrendImageKey, body.HighReturnImageKey, body.VehicleImageKey, body.EmailImageKey }.OfType<string>());
         var title = MonthlyReportLayout.Title(report.Year, report.Month);
-        var finals = await db.MonthlyQualityReports.AsNoTracking().Where(r => r.Status == "Final").Select(r => new { r.Year, r.Month }).ToListAsync(ct);
-        if (finals.FirstOrDefault(f => MonthlyReportMath.Window(f.Year, f.Month).Contains((report.Year, report.Month))) is { } later)
-            throw new AppException($"The final {MonthlyReportLayout.Title(later.Year, later.Month)} uses this month in its trend. Reopen it first to delete this draft.");
-        if (await db.MonthlyQualityReports.Where(r => r.Id == id && r.Status != "Final").ExecuteDeleteAsync(ct) == 0)
-            throw new AppException("This report was just finalized. Reopen it first to delete it.");
+        db.MonthlyQualityReports.Remove(report);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         foreach (var k in keys.Distinct()) { try { await storage.DeleteAsync(k, ct); } catch { /* the record is gone; a stray stored copy is harmless */ } }
         await audit.RecordAsync("delete", Entity, id.ToString(), $"Deleted the draft {title}.");
         return new { id };
