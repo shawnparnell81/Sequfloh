@@ -1346,6 +1346,10 @@ label.pick-row.person { cursor: pointer; }
 .qd-big small { font-family: var(--sans); font-size: 13px; color: var(--ink-3); font-weight: 600; }
 .qd-defects { font-size: 13px; margin: 10px 0 0; }
 
+/* Superseded revision banner */
+.banner.superseded { margin: 0 0 12px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; background: var(--sand); border-color: var(--orange); }
+.banner.superseded .mini { margin-left: auto; }
+
 /* Work order chat */
 .wo-chat { margin-top: 18px; }
 .wo-chat-closed { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 16px; border: 1px dashed var(--line-2); border-radius: var(--radius-lg); background: var(--surface); }
