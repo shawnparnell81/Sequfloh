@@ -22,6 +22,17 @@ describe("findScreens", () => {
     expect(findScreens("ncr", all).map((h) => h.path)).toContain("/m/ncr");
   });
 
+  it("checks the same permission as the screen's route", () => {
+    const reportsOnly = (p: string) => p === "reports.view";
+    expect(findScreens("work order", reportsOnly).map((h) => h.path)).toEqual(["/reports/work-orders"]);
+    expect(findScreens("files", reportsOnly)).toEqual([]);
+  });
+
+  it("lists each screen once", () => {
+    const paths = findScreens("inspection", all).map((h) => h.path);
+    expect(new Set(paths).size).toBe(paths.length);
+  });
+
   it("returns nothing for blank text", () => {
     expect(findScreens("  ", all)).toEqual([]);
   });

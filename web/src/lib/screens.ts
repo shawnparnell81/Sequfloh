@@ -1,13 +1,20 @@
 import { adminPages, stations } from "./stations";
 import type { SearchHit } from "./api";
 
+/** What the app's routes require for each top bar station (App.tsx gates the route on these). */
+const stationPerms: Record<string, string[]> = {
+  "/": ["wo.view"], "/work-orders": ["wo.view"], "/m/repair": ["wo.view"], "/m/fai": ["wo.view"],
+  "/m/inspection": ["inspections.view"], "/inspections": ["inspections.view"], "/m/ncr": ["ncr.view"],
+  "/projects": ["projects.view"], "/engineering": ["engineering.view"], "/files": ["files.view"],
+  "/forms": ["forms.view"], "/reports": ["chargebacks.view", "reports.view"], "/messages": ["messages.use"],
+};
+
 export type Screen = { path: string; label: string; perms?: string[]; words?: string };
 
 /** Screens Ctrl K can open by name. A screen shows only when the person has one of its permissions. */
 export const screens: Screen[] = [
-  ...stations.map((s) => ({ path: s.path, label: s.title, perms: s.needs ? [s.needs] : undefined, words: s.label })),
+  ...stations.map((s) => ({ path: s.path, label: s.title, perms: stationPerms[s.path] ?? (s.needs ? [s.needs] : undefined), words: s.label })),
   { path: "/work-orders/new", label: "New work order", perms: ["wo.create"], words: "create order wo add" },
-  { path: "/m/inspection", label: "New inspection request", perms: ["inspections.view"], words: "create inspection" },
   { path: "/engineering", label: "Part Master", perms: ["engineering.view"], words: "parts pm" },
   { path: "/engineering/drawings", label: "Drawings", perms: ["engineering.view"], words: "dwg prints" },
   { path: "/engineering/history", label: "Revision history", perms: ["engineering.view"], words: "revisions changes" },
@@ -36,7 +43,7 @@ export function findScreens(term: string, can: (perm: string) => boolean, limit 
   return screens
     .filter((s) => !s.perms || s.perms.some(can))
     .filter((s) => { const hay = `${s.label} ${s.words ?? ""}`.toLowerCase(); return words.every((w) => hay.includes(w)); })
-    .filter((s) => { const k = `${s.path}|${s.label}`; if (seen.has(k)) return false; seen.add(k); return true; })
+    .filter((s) => { if (seen.has(s.path)) return false; seen.add(s.path); return true; })
     .sort((a, b) => Number(!a.label.toLowerCase().startsWith(words[0])) - Number(!b.label.toLowerCase().startsWith(words[0])))
     .slice(0, limit)
     .map((s) => ({ kind: "page", title: s.label, detail: "Open screen", path: s.path, exact: false }));
