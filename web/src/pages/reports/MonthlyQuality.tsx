@@ -7,6 +7,7 @@ import { Hero, SubStrip } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { PrintButton } from "../../components/RecordBar";
+import { Loading, SkeletonRows } from "../../components/Skeleton";
 
 /** Monthly quality report (TMP-ENG-001): one per month, filled from the uploaded trackers and typed in where no file covers it. */
 const R = "/api/reports/quality";
@@ -99,6 +100,7 @@ export function MonthlyQualityList() {
       <SubStrip active={PATH} items={tabs} />
       <section className="content">
         {error && !open && <div className="error">{error}</div>}
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <div className="empty-board">No monthly quality reports yet.{can("reports.edit") && " Make one with the button above."}</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table">
@@ -137,7 +139,7 @@ export function MonthlyQualityRecord() {
   const [v, setV] = useState(0);
   const load = useCallback(() => api<Detail>(`${R}/${id}`).then((d) => { setDetail(d); setV((x) => x + 1); }).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
-  if (!detail) return <><Hero compact title="Monthly quality report" /><section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Loading…</div>}</section></>;
+  if (!detail) return <><Hero compact title="Monthly quality report" /><section className="content">{error ? <div className="error">{error}</div> : <Loading label="Loading…" />}</section></>;
   return detail.status !== "Final" && can("reports.edit") ? <Editor detail={detail} v={v} reload={load} /> : <Reader detail={detail} v={v} reload={load} canReopen={can("reports.edit")} />;
 }
 

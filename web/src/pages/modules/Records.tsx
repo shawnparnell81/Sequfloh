@@ -12,6 +12,7 @@ import { PartHistory } from "../../components/PartHistory";
 import { fmtDate } from "../admin/AdminFrame";
 import { ModuleFrame, useLines } from "./Frame";
 import { PrintButton } from "../../components/RecordBar";
+import { Loading, SkeletonRows } from "../../components/Skeleton";
 
 type NcrRow = { id: string; number: string; partNumber: string | null; quantityAffected: number | null; repairable: string | null; disposition: string | null; status: string; createdAt: string; found: string | null };
 type Ncr = NcrRow & { partId: string | null; partDescription: string | null; drawingId: string | null; drawing: { id: string; drawingNumber: string; title: string | null } | null; foundByName: string | null; dispositionReason: string | null; decidedByName: string | null; decidedAt: string | null; workOrderId: string | null; workOrderNumber: string | null; inspectionRequestId: string | null; createdByName: string; updatedAt: string };
@@ -45,6 +46,7 @@ export function NcrHome() {
           </table>
         )}
         <div className="section-label">All NCRs</div>
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <div className="empty-board">No NCRs yet.</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table">
@@ -131,7 +133,7 @@ export function NcrRecord() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (can("wo.create")) api<WoType[]>("/api/wo-types").then((t) => { const on = t.filter((x) => x.isActive && x.kind === "repair"); setTypes(on); setTypeId(on[0]?.id ?? ""); }).catch(() => undefined); }, [can]);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
-  if (!r) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening NCR…</div>}</section>;
+  if (!r) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening NCR…" />}</section>;
   const me = state.status === "signedIn" ? state.me.displayName : "";
   return (
     <section className="content">
@@ -279,7 +281,7 @@ export function DevelopmentRecord() {
     }).catch(() => undefined);
   }, []);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
-  if (!p) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening packet…</div>}</section>;
+  if (!p) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening packet…" />}</section>;
   return (
     <section className="content">
       <nav className="crumbs"><Link to="/m/development">Development</Link><span><i>/</i><a className="mono">{p.partNumber}</a></span></nav>
