@@ -230,7 +230,7 @@ public static class MessageEndpoints
         g.MapPost("/conversations/{id:guid}/read", async (Guid id, TorqdDb db, CurrentUser current) =>
         {
             var me = (await current.GetAsync())!;
-            var m = await db.ConversationMembers.FirstOrDefaultAsync(x => x.ConversationId == id && x.UserId == me.Id);
+            var m = await Memberships(db, me.Id).FirstOrDefaultAsync(x => x.ConversationId == id);
             if (m is null) return Results.NotFound();
             m.LastReadAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
@@ -396,7 +396,7 @@ public static class MessageEndpoints
         return Typing.Where(t => t.Key.Conv == conv && t.Key.User != me).Select(t => t.Value.Name).OrderBy(n => n).ToArray();
     }
 
-    /// <summary>Unread messages that @mention this person by name, in conversations they belong to.</summary>
+    /// <summary>Unread messages that may @mention this person by name; check each with <see cref="MentionedNames"/>, since "@Ann" is also in "@Ann Lee".</summary>
     public static IQueryable<Message> UnreadMentions(TorqdDb db, Guid me, string displayName)
     {
         var tag = "@" + displayName;
@@ -434,7 +434,10 @@ public static class MessageEndpoints
         var q = Messagers(db).Where(u => !have.Contains(u.Id));
         if (c.Kind == ConversationKind.WorkOrder)
             q = q.Where(u => db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission == Permissions.WoView)));
-        var named = (await q.Select(u => new { u.Id, u.DisplayName }).ToListAsync(ct)).Where(u => body.Contains("@" + u.DisplayName)).ToList();
+        var candidates = await q.Select(u => new { u.Id, u.DisplayName }).ToListAsync(ct);
+        var everyone = await Messagers(db).Select(u => u.DisplayName).ToListAsync(ct);
+        var mentioned = MentionedNames(body, everyone);
+        var named = candidates.Where(u => mentioned.Contains(u.DisplayName)).ToList();
         if (named.Count == 0) return;
         // A millisecond before the message, so the mention counts as unread for them.
         foreach (var u in named) db.ConversationMembers.Add(new ConversationMember { ConversationId = c.Id, UserId = u.Id, JoinedAt = at, LastReadAt = at.AddMilliseconds(-1) });
@@ -444,13 +447,38 @@ public static class MessageEndpoints
     public static string DirectKey(Guid a, Guid b) => string.CompareOrdinal(a.ToString(), b.ToString()) < 0 ? $"{a}:{b}" : $"{b}:{a}";
 
     public static Task<bool> IsMemberAsync(TorqdDb db, Guid conversationId, Guid userId) =>
-        db.ConversationMembers.AnyAsync(m => m.ConversationId == conversationId && m.UserId == userId);
+        Memberships(db, userId).AnyAsync(m => m.ConversationId == conversationId);
+
+    /// <summary>The conversations someone is in and may still read: work order chats drop out if they lose work order access.</summary>
+    public static IQueryable<ConversationMember> Memberships(TorqdDb db, Guid userId) =>
+        db.ConversationMembers.Where(m => m.UserId == userId &&
+            (db.Conversations.Any(c => c.Id == m.ConversationId && c.Kind != ConversationKind.WorkOrder) ||
+             db.UserRoles.Any(ur => ur.UserId == userId && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission == Permissions.WoView))));
+
+    /// <summary>Who a message @mentions, out of these names. The longest name wins, so "@Ann Lee" doesn't also mention Ann.</summary>
+    public static HashSet<string> MentionedNames(string body, IEnumerable<string> names)
+    {
+        var found = new HashSet<string>();
+        var taken = new bool[body.Length];
+        foreach (var name in names.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().OrderByDescending(n => n.Length))
+        {
+            var tag = "@" + name;
+            for (var i = body.IndexOf(tag, StringComparison.Ordinal); i >= 0; i = body.IndexOf(tag, i + 1, StringComparison.Ordinal))
+            {
+                var end = i + tag.Length;
+                if (taken[i] || (end < body.Length && char.IsLetterOrDigit(body[end]))) continue;
+                found.Add(name);
+                for (var k = i; k < end; k++) taken[k] = true;
+            }
+        }
+        return found;
+    }
 
     static async Task<bool> CanManageAsync(TorqdDb db, CurrentUser current, Conversation c, Guid me) =>
         c.Kind == ConversationKind.Group && (await db.ConversationMembers.AnyAsync(m => m.ConversationId == c.Id && m.UserId == me && m.IsOwner) || await current.HasAsync(Permissions.MessagesGroups));
 
     public static IQueryable<Message> UnreadQuery(TorqdDb db, Guid me) =>
-        db.ConversationMembers.Where(cm => cm.UserId == me)
+        Memberships(db, me)
             .Join(db.Messages, cm => cm.ConversationId, m => m.ConversationId, (cm, m) => new { cm, m })
             .Where(x => x.m.CreatedAt > x.cm.LastReadAt && x.m.SenderId != me && x.m.DeletedAt == null && x.m.Kind == MessageKind.Text)
             .Select(x => x.m);
@@ -468,7 +496,7 @@ public static class MessageEndpoints
 
     static async Task<object> ListAsync(TorqdDb db, Guid me)
     {
-        var convs = await db.ConversationMembers.AsNoTracking().Where(m => m.UserId == me)
+        var convs = await Memberships(db, me).AsNoTracking()
             .Join(db.Conversations, m => m.ConversationId, c => c.Id, (m, c) => new { c, m.LastReadAt }).ToListAsync();
         var ids = convs.Select(x => x.c.Id).ToList();
         var members = await db.ConversationMembers.AsNoTracking().Where(m => ids.Contains(m.ConversationId))

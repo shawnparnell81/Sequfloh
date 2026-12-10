@@ -1,3 +1,4 @@
+using Torqd.Api.Messages;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -301,6 +302,24 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/messages/conversations/{chan}/members/{(await Json(await c.GetAsync("/api/me"))).GetProperty("id").GetGuid()}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await a.DeleteAsync($"/api/messages/conversations/{chan}/members/{bId}")).StatusCode); // can't remove others
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/channels/{Guid.NewGuid()}/join", null)).StatusCode);
+
+        // Losing work order access shuts the order's chat, its unread count and its bell.
+        var bobRole = (await Json(await admin.GetAsync("/api/roles"))).EnumerateArray().Single(r => r.GetProperty("name").GetString() == "Test Bob role").GetProperty("id").GetGuid();
+        (await Send(a, chat, "@Test Bob one more")).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync($"/api/roles/{bobRole}", new { name = "Test Bob role", permissions = new[] { "messages.use" } })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}/messages")).StatusCode);
+        Assert.DoesNotContain((await Json(await b.GetAsync("/api/messages/conversations"))).EnumerateArray(), x => x.GetProperty("id").GetGuid() == chat);
         _ = aId;
+    }
+
+    [Fact]
+    public void The_longest_name_wins_a_mention()
+    {
+        string[] names = ["Ann", "Ann Lee", "Bo"];
+        Assert.Equal(["Ann Lee"], MessageEndpoints.MentionedNames("hi @Ann Lee!", names).ToArray());
+        Assert.Equal(new HashSet<string> { "Ann", "Ann Lee" }, MessageEndpoints.MentionedNames("@Ann and @Ann Lee", names));
+        Assert.Empty(MessageEndpoints.MentionedNames("@Bob and @Annie", names));
+        Assert.Equal(["Bo"], MessageEndpoints.MentionedNames("thanks @Bo.", names).ToArray());
     }
 }

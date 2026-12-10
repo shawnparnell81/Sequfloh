@@ -87,8 +87,10 @@ public static class NotificationEndpoints
 
             if (perms.Contains(Permissions.MessagesUse))
             {
-                var mentions = await MessageEndpoints.UnreadMentions(db, meId, me.DisplayName).OrderBy(m => m.CreatedAt).Take(PerKind)
-                    .Select(m => new { m.Id, m.ConversationId, m.SenderName, m.Body, m.CreatedAt }).ToListAsync();
+                var longer = await db.Users.Where(u => u.Id != meId && u.DisplayName.StartsWith(me.DisplayName)).Select(u => u.DisplayName).ToListAsync();
+                var mentions = (await MessageEndpoints.UnreadMentions(db, meId, me.DisplayName).OrderBy(m => m.CreatedAt).Take(PerKind * 5)
+                    .Select(m => new { m.Id, m.ConversationId, m.SenderName, m.Body, m.CreatedAt }).ToListAsync())
+                    .Where(m => MessageEndpoints.MentionedNames(m.Body, longer.Append(me.DisplayName)).Contains(me.DisplayName)).Take(PerKind).ToList();
                 list.AddRange(mentions.Select(m => new Notice($"mention:msg:{m.Id}", "mention", $"{m.SenderName} mentioned you",
                     m.Body.Length > 120 ? m.Body[..120] + "…" : m.Body, $"/messages/{m.ConversationId}", m.CreatedAt)));
             }

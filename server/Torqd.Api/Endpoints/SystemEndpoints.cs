@@ -177,7 +177,7 @@ public static class SystemEndpoints
             if (perms.Contains(Permissions.MessagesUse) && await current.GetAsync() is { } meU)
             {
                 var msgs = await db.Messages.AsNoTracking().Where(m => m.DeletedAt == null && m.Kind == MessageKind.Text && EF.Functions.ILike(m.Body, like, "\\")
-                        && db.ConversationMembers.Any(cm => cm.ConversationId == m.ConversationId && cm.UserId == meU.Id))
+                        && Torqd.Api.Messages.MessageEndpoints.Memberships(db, meU.Id).Any(cm => cm.ConversationId == m.ConversationId))
                     .OrderByDescending(m => m.CreatedAt).Take(20).Select(m => new { m.ConversationId, m.SenderName, m.Body, m.CreatedAt }).ToListAsync();
                 results.AddRange(msgs.Select(m => new SearchHit("message", m.SenderName, m.Body.Length > 120 ? m.Body[..120] + "…" : m.Body, $"/messages/{m.ConversationId}", false)));
             }
