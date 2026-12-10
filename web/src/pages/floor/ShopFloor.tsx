@@ -93,7 +93,7 @@ export function ShopFloor() {
   const worker = can("wo.work") || can("wo.edit");
   // A drop runs the same action, with the same confirm dialog, as the ticket's button would.
   const dropAction = (o: WoCard, lane: string): (() => void) | null => {
-    const m = floorMove(o.status, lane);
+    const m = floorMove(o.status, lane, o.crew.length > 0);
     if (m === "start" && !o.running.some((r) => r.userId === me?.id)) return () => post(o, "start");
     if (m === "resume" && worker) return () => post(o, "resume");
     if (m === "hold" && worker) return () => ask("hold", o);

@@ -9,6 +9,11 @@ describe("floor drag and drop", () => {
     expect(floorMove("New", "hold")).toBe("hold");
     expect(floorMove("On hold", "closed")).toBe("close");
   });
+  it("resumes a held order onto the lane it will really land in", () => {
+    expect(floorMove("On hold", "work", false)).toBeNull();
+    expect(floorMove("On hold", "new", false)).toBe("resume");
+    expect(floorMove("On hold", "new", true)).toBeNull();
+  });
   it("refuses moves the buttons don't offer", () => {
     expect(floorMove("In work", "work")).toBeNull();
     expect(floorMove("In work", "new")).toBeNull();
