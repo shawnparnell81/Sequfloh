@@ -59,7 +59,7 @@ a { color: inherit; }
 /* ---------- Account ---------- */
 .me-wrap { position: relative; }
 .me { width: 32px; height: 32px; border-radius: 50%; background: var(--brand-tint); color: var(--brand); border: 0; font-weight: 700; font-size: 12px; }
-.me-menu { position: absolute; right: 0; top: 42px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); min-width: 220px; z-index: 40; overflow: hidden; }
+.me-menu { position: absolute; right: 0; top: 42px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); min-width: 220px; z-index: 40; overflow: hidden auto; max-height: calc(100dvh - 170px); } /* room for the top bar and the phone dock, so Sign out is always reachable */
 .me-name { padding: 12px; font-weight: 600; border-bottom: 1px solid var(--rule); }
 .me-name small { display: block; font-family: var(--mono); font-weight: 400; color: var(--ink-2); font-size: 11.5px; }
 .me-menu button { width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; font-weight: 600; }
