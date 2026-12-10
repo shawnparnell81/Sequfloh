@@ -4,11 +4,15 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { clock, HAS_TIME, hours, initials, isOverdue, todayYmd, totalSeconds, type Board, type FaiReviewItem, type WoCard, type WoType } from "../../lib/wo";
+import { Face } from "../../components/Face";
 import { fmtDate } from "../admin/AdminFrame";
 import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
 import { DueTag } from "../../components/DueTag";
+import { floorMove } from "../../lib/floorMoves";
+import { useCountUp } from "../../components/CountUp";
+import { SkeletonBoard } from "../../components/Skeleton";
 
 const POLL_MS = 10_000;
 
@@ -27,6 +31,9 @@ export function ShopFloor() {
   const [types, setTypes] = useState<WoType[]>([]);
   const [filter, setFilter] = useState<string>("all");
   const [sel, setSel] = useState<string | null>(null);
+  const [drag, setDrag] = useState<WoCard | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ o: WoCard; x: number; y: number } | null>(null);
   const [error, setError] = useState("");
   const [now, setNow] = useState(Date.now());
   const skew = useRef(0);
@@ -86,6 +93,34 @@ export function ShopFloor() {
     { key: "closed", label: "Closed", sub: "today", items: orders.filter((o) => o.status === "Closed") },
   ];
   const activeTypes = types.filter((t) => t.isActive);
+  const worker = can("wo.work") || can("wo.edit");
+  // A drop runs the same action, with the same confirm dialog, as the ticket's button would.
+  const dropAction = (o: WoCard, lane: string): (() => void) | null => {
+    const m = floorMove(o.status, lane, o.crew.length > 0);
+    if (m === "start" && !o.running.some((r) => r.userId === me?.id)) return () => post(o, "start");
+    if (m === "resume" && worker) return () => post(o, "resume");
+    if (m === "hold" && worker) return () => ask("hold", o);
+    if (m === "close" && can("wo.close")) return () => ask("close", o);
+    return null;
+  };
+  const ticketActions = (o: WoCard): MenuItem[] => {
+    const mineRunning = o.running.some((r) => r.userId === me?.id);
+    const onCrew = o.crew.some((c) => c.userId === me?.id);
+    const open = ["New", "In work"].includes(o.status);
+    const items: (MenuItem | false)[] = [
+      open && !mineRunning && { label: o.crew.length === 0 || onCrew ? "Clock on job" : "Join", run: () => post(o, "start"), tone: "go" },
+      mineRunning && { label: "Clock off job", run: () => post(o, "stop"), tone: "stop" },
+      o.status === "On hold" && worker && { label: "Resume", run: () => post(o, "resume"), tone: "go" },
+      open && worker && { label: "Hold…", run: () => ask("hold", o) },
+      can("wo.close") && ["New", "In work", "On hold"].includes(o.status) && { label: "Close…", run: () => ask("close", o), tone: "close" },
+      { label: "Open", run: () => navigate(`/work-orders/${o.id}`) },
+      { label: "Print traveler", run: () => window.open(`/view/wo/${o.id}/traveler`, `trav-${o.id}`) },
+      can("wo.edit") && { label: "Edit", run: () => navigate(`/work-orders/${o.id}?edit=1`) },
+      can("wo.cancel") && o.status !== "Closed" && { label: "Cancel…", run: () => ask("cancel", o), tone: "del" },
+      can("wo.delete") && !o.hasTime && { label: "Delete…", run: () => ask("delete", o), tone: "del" },
+    ];
+    return items.filter((i): i is MenuItem => !!i);
+  };
   const today = fmtWeekdayDay(new Date());
 
   return (
@@ -120,7 +155,7 @@ export function ShopFloor() {
             <button className={filter === "overdue" ? "on" : ""} onClick={() => setFilter("overdue")}>Overdue{overdue > 0 ? ` (${overdue})` : ""}</button>
             <button className="ghost" onClick={() => window.print()}>Print board</button>
           </div>
-          {!board && <div className="busy">Loading the floor…</div>}
+          {!board && <SkeletonBoard label="Loading the floor…" />}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
           )}
@@ -205,8 +240,11 @@ export function ShopFloor() {
               </div>
             </div>
           )}
-          {board && lanes.map((lane) => (lane.items.length > 0 || lane.key !== "hold") && (
-            <div className="lane" key={lane.key}>
+          {board && lanes.map((lane) => (lane.items.length > 0 || lane.key !== "hold" || !!drag) && (
+            <div key={lane.key} className={`lane${drag ? (dropAction(drag, lane.key) ? " drop-ok" : " drop-no") : ""}${over === lane.key ? " drop-over" : ""}`}
+              onDragOver={(e) => { if (drag && dropAction(drag, lane.key)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setOver(lane.key); } }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((k) => (k === lane.key ? null : k)); }}
+              onDrop={(e) => { e.preventDefault(); const run = drag && dropAction(drag, lane.key); setDrag(null); setOver(null); run?.(); }}>
               <div className="lane-label"><b>{lane.label}</b><small>{lane.sub}</small><span className="lane-n">{lane.items.length}</span></div>
               <div className="lane-cards">
                 {lane.items.length === 0 && <div className="lane-empty">Nothing {lane.key === "closed" ? "closed yet today" : lane.key === "new" ? "waiting" : "here"}.</div>}
@@ -215,8 +253,12 @@ export function ShopFloor() {
                   const onCrew = o.crew.some((c) => c.userId === me?.id);
                   const open = ["New", "In work"].includes(o.status);
                   return (
-                    <div key={o.id} className={`ticket c-${o.typeColor}${sel === o.id ? " sel" : ""}${o.status === "Closed" ? " done" : ""}`}
-                      onClick={() => setSel(sel === o.id ? null : o.id)} onDoubleClick={() => navigate(`/work-orders/${o.id}`)}>
+                    <div key={o.id} className={`ticket c-${o.typeColor}${sel === o.id ? " sel" : ""}${o.status === "Closed" ? " done" : ""}${drag?.id === o.id ? " dragging" : ""}`}
+                      onClick={() => setSel(sel === o.id ? null : o.id)} onDoubleClick={() => navigate(`/work-orders/${o.id}`)}
+                      draggable={o.status !== "Closed"}
+                      onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", o.number); setSel(null); setMenu(null); setDrag(o); }}
+                      onDragEnd={() => { setDrag(null); setOver(null); }}
+                      onContextMenu={(e) => { e.preventDefault(); setMenu({ o, x: e.clientX, y: e.clientY }); }}>
                       <div className="t-head">
                         <span className="t-num mono">{o.number}</span>
                         <span className="t-stamp">{o.typeName}</span>
@@ -224,7 +266,7 @@ export function ShopFloor() {
                       <div className="t-title">{o.title}</div>
                       <div className="t-state">
                         {o.status === "New" && <span className="unclaimed">Unclaimed{can("wo.work") && " · tap to claim"}</span>}
-                        {o.crew.length > 0 && <span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName} className={o.running.some((r) => r.userId === c.userId) ? "live" : ""}>{initials(c.userName)}</i>)}{o.crew.length > 4 && <i>+{o.crew.length - 4}</i>}</span>}
+                        {o.crew.length > 0 && <span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName} className={o.running.some((r) => r.userId === c.userId) ? "live" : ""}><Face id={c.userId} name={c.userName} /></i>)}{o.crew.length > 4 && <i>+{o.crew.length - 4}</i>}</span>}
                         {o.status === "In work" && <span className={`timer${o.running.length ? " on" : ""}`}><i />{clock(totalSeconds(o, at))}</span>}
                         {o.status === "On hold" && <span className="held">Hold: {o.holdReason}</span>}
                         {o.status === "Closed" && <span className="closed-by">✓ Closed by {o.closedByName ? initials(o.closedByName) : "—"} · {hours(o.loggedSeconds)}</span>}
@@ -267,7 +309,7 @@ export function ShopFloor() {
           {board?.onFloor.length === 0 && <div className="aside-empty">Nobody is clocked in.</div>}
           {board?.onFloor.map((p) => (
             <div key={p.userId} className="who" onClick={() => p.workOrderId && navigate(`/work-orders/${p.workOrderId}`)}>
-              <i>{initials(p.userName)}</i>
+              <i><Face id={p.userId} name={p.userName} /></i>
               <div><b>{p.userName}</b><small className="mono">{p.workOrderNumber ?? p.activity ?? "General work"}</small></div>
               <span className="mono">{clock((at - Date.parse(p.startedAt)) / 1000).replace(/^00:/, "")}</span>
             </div>
@@ -276,10 +318,37 @@ export function ShopFloor() {
         </aside>
       </div>
       {dialog}
+      {menu && <TicketMenu title={menu.o.number} x={menu.x} y={menu.y} items={ticketActions(menu.o)} onClose={() => setMenu(null)} />}
     </div>
   );
 }
 
 function Counter({ n, label, tone }: { n: number | undefined; label: string; tone: string }) {
-  return <div className={`counter t-${tone}`}><b>{n === undefined ? "–" : String(n).padStart(2, "0")}</b><small>{label}</small></div>;
+  const v = useCountUp(n);
+  return <div className={`counter t-${tone}`}><b>{v === undefined ? "–" : String(v).padStart(2, "0")}</b><small>{label}</small></div>;
+}
+
+type MenuItem = { label: string; run: () => void; tone?: string };
+
+/** The right-click menu on a Floor ticket: the same actions as its buttons, at the pointer. */
+function TicketMenu({ title, x, y, items, onClose }: { title: string; x: number; y: number; items: MenuItem[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector("button")?.focus(); }, []);
+  useEffect(() => {
+    const away = (e: Event) => { if (!ref.current?.contains(e.target as Node)) onClose(); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", key);
+    window.addEventListener("scroll", onClose, true);
+    window.addEventListener("resize", onClose);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", key); window.removeEventListener("scroll", onClose, true); window.removeEventListener("resize", onClose); };
+  }, [onClose]);
+  const left = Math.max(8, Math.min(x, window.innerWidth - 228));
+  const top = Math.max(8, Math.min(y, window.innerHeight - (items.length * 36 + 48)));
+  return (
+    <div ref={ref} className="tmenu no-print" role="menu" aria-label={`${title} actions`} style={{ left, top }} onContextMenu={(e) => e.preventDefault()}>
+      <div className="tmenu-head mono">{title}</div>
+      {items.map((i) => <button key={i.label} type="button" role="menuitem" className={i.tone} onClick={() => { onClose(); i.run(); }}>{i.label}</button>)}
+    </div>
+  );
 }

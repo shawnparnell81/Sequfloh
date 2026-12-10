@@ -1,12 +1,14 @@
-export type Station = { path: string; label: string; title: string; phase?: number; blurb: string; needs?: string };
+export type Station = { path: string; label: string; title: string; phase?: number; blurb: string; needs?: string | string[] };
 
 // The station rail. Stations that are not built yet say which phase builds them and show no data.
 export const stations: Station[] = [
+  { path: "/quality", label: "Quality", title: "Quality Dashboard", blurb: "Open NCRs, late work, FAI results and the parts NCRs keep landing on.", needs: ["ncr.view", "inspections.view", "wo.view"] },
   { path: "/m/inspection", label: "Inspection", title: "Inspection", blurb: "Inspection requests, AQL sampling and inspection reports." },
   { path: "/m/repair", label: "Repair", title: "Repair", blurb: "Open repair work and an optional repair profile per part." },
   { path: "/m/ncr", label: "NCR", title: "NCR", blurb: "Non-conformance records and what is waiting for a decision.", needs: "ncr.view" },
   { path: "/m/fai", label: "FAI", title: "FAI", blurb: "FAI work orders. Failed results still go to engineering review." },
   { path: "/m/development", label: "Development", title: "Development", blurb: "One packet per new part number, until it is released." },
+  { path: "/my-day", label: "My Day", title: "My Day", blurb: "Your job clock, what needs you, your open orders and unread messages." },
   { path: "/", label: "Floor", title: "Shop Floor", blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
   { path: "/work-orders", label: "Work Orders", title: "Work Orders", blurb: "Every work order type, with optional sign-off, repair parts lists and FAI links." },
   { path: "/inspections", label: "Inspections", title: "Inspection Requests", blurb: "Requests to have parts inspected, highest priority first." },
@@ -23,15 +25,17 @@ export const stations: Station[] = [
 // It is not a menu item. Inspection at /m/inspection is the one in the menu.
 const hiddenMenuPaths = new Set(["/inspections"]);
 
-/** Top bar items. Shop Floor (labeled Floor) is first. The older Inspections item stays hidden. */
+const frontPaths = ["/", "/my-day"];
+
+/** Top bar items. Shop Floor (labeled Floor) is first, then My Day. The older Inspections item stays hidden. */
 export function menuStations(): Station[] {
   const visible = stations.filter((s) => !hiddenMenuPaths.has(s.path));
-  const floor = visible.filter((s) => s.path === "/");
-  const rest = visible.filter((s) => s.path !== "/");
-  return [...floor, ...rest];
+  const front = frontPaths.map((p) => visible.find((s) => s.path === p)!);
+  const rest = visible.filter((s) => !frontPaths.includes(s.path));
+  return [...front, ...rest];
 }
 
-export type RailEntry = { path: string; label: string; needs?: string };
+export type RailEntry = { path: string; label: string; needs?: string | string[] };
 
 /** Usual top bar, Shop Floor first. Admin stays last when this person can open it. */
 export function defaultRail(includeAdmin: boolean): RailEntry[] {

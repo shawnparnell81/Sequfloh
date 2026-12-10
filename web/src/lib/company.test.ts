@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorVars, logoUrl, NO_COMPANY } from "./company";
+import { colorVars, effectiveMode, logoUrl, NO_COMPANY } from "./company";
 
 describe("company settings", () => {
   it("sets no colors when none is picked, so the app looks as it does now", () => {
@@ -13,5 +13,12 @@ describe("company settings", () => {
   it("has no logo address until a logo is uploaded", () => {
     expect(logoUrl(NO_COMPANY)).toBeNull();
     expect(logoUrl({ ...NO_COMPANY, logo: "123" })).toBe("/api/company/logo?v=123");
+  });
+  it("uses the person's own light or dark choice over the company default", () => {
+    const dark = { ...NO_COMPANY, mode: "dark" as const };
+    expect(effectiveMode(NO_COMPANY, "")).toBe("light");
+    expect(effectiveMode(dark, "")).toBe("dark");
+    expect(effectiveMode(NO_COMPANY, "dark")).toBe("dark");
+    expect(effectiveMode(dark, "light")).toBe("light");
   });
 });
