@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useDropdown } from "../../lib/dropdowns";
+import { AssignSiteFields } from "../../lib/floor";
 import { useTabTitle } from "../../lib/tabsContext";
 import { PartPicker } from "../wo/Pickers";
 import { typeIdsNamed, type PartPick, type WoType } from "../../lib/wo";
@@ -126,6 +127,8 @@ export function NcrRecord() {
   const [reason, setReason] = useState("");
   const [types, setTypes] = useState<WoType[]>([]);
   const [typeId, setTypeId] = useState("");
+  const [assignTo, setAssignTo] = useState("");
+  const [siteId, setSiteId] = useState("");
   useTabTitle(r?.number);
   const load = useCallback(() => {
     api<Ncr>(`/api/ncr/${id}`).then((n) => { setR(n); setAnswer(n.repairable ?? ""); setDisposition(n.disposition ?? ""); setReason(n.dispositionReason ?? ""); }).catch((e) => setError(e.message));
@@ -170,9 +173,11 @@ export function NcrRecord() {
           </>}
           <button className="btn primary" disabled={!answer || (answer === "No" && (!disposition || !reason.trim()))} onClick={() => act(() => api(`/api/ncr/${r.id}/decision`, { method: "POST", body: { repairable: answer, disposition: answer === "No" ? disposition : null, reason: answer === "No" ? reason.trim() : null } }))}>Save decision</button>
           {r.repairable === "Yes" && !r.workOrderId && can("wo.create") && types.length > 0 && (
-            <label>Repair type<select value={typeId} onChange={(e) => setTypeId(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
-              <button className="btn" disabled={!typeId} onClick={() => act(async () => { const w = await api<{ id: string }>(`/api/ncr/${r.id}/repair`, { method: "POST", body: { typeId } }); navigate(`/work-orders/${w.id}`); })}>Create repair order</button>
-            </label>
+            <>
+              <label>Repair type<select value={typeId} onChange={(e) => setTypeId(e.target.value)}>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+              <AssignSiteFields assignTo={assignTo} siteId={siteId} onAssign={setAssignTo} onSite={setSiteId} />
+              <button className="btn" disabled={!typeId} onClick={() => act(async () => { const w = await api<{ id: string }>(`/api/ncr/${r.id}/repair`, { method: "POST", body: { typeId, assignedUserId: assignTo || null, siteId: siteId || null } }); navigate(`/work-orders/${w.id}`); })}>Create repair order</button>
+            </>
           )}
         </div>
       )}

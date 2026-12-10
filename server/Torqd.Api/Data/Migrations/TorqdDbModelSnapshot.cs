@@ -2568,6 +2568,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<string>("SignedOffByName")
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("SiteId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -2624,6 +2627,8 @@ namespace Torqd.Api.Data.Migrations
                     b.HasIndex("ProductLineId");
 
                     b.HasIndex("ProjectId");
+
+                    b.HasIndex("SiteId");
 
                     b.HasIndex("Status");
 
@@ -3965,6 +3970,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<int?>("SampleSize")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("SiteId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -3989,6 +3997,8 @@ namespace Torqd.Api.Data.Migrations
 
                     b.HasIndex("NumberKey")
                         .IsUnique();
+
+                    b.HasIndex("SiteId");
 
                     b.ToTable("inspection_requests", (string)null);
                 });
@@ -4655,6 +4665,11 @@ namespace Torqd.Api.Data.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Torqd.Api.Work.Site", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Torqd.Api.Domain.WorkOrderType", null)
                         .WithMany()
                         .HasForeignKey("TypeId")
@@ -4855,6 +4870,14 @@ namespace Torqd.Api.Data.Migrations
                         .HasForeignKey("InspectionRequestId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Work.InspectionRequest", b =>
+                {
+                    b.HasOne("Torqd.Api.Work.Site", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Torqd.Api.Work.NcrRecord", b =>

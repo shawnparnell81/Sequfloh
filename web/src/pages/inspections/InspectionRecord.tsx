@@ -209,6 +209,7 @@ export function InspectionRecord() {
           <dt>Project</dt><dd>{r.project ? (can("projects.view") ? <Link to={`/projects/${r.project.id}`}>{r.project.name}</Link> : r.project.name) : "—"}</dd>
           <dt>8D Report</dt><dd>{r.include8D ? "Included" : "No"}</dd>
           <dt>Assigned to</dt><dd>{r.assignedUserName ?? "—"}</dd>
+          <dt>Site</dt><dd>{r.siteName ?? "—"}</dd>
           <dt>Requested</dt><dd>{fmtDate(r.createdAt)} · {r.requestedByName}</dd>
           {r.updatedByName && <><dt>Last change</dt><dd>{fmtDate(r.updatedAt)} · {r.updatedByName}</dd></>}
         </dl>
@@ -219,7 +220,7 @@ export function InspectionRecord() {
       {convert && (
         <Modal title={`Turn ${r.number} into a work order`} onClose={() => setConvert(null)}
           actions={<button className="rb primary" disabled={!typeId} onClick={() => act(async () => { const w = await api<{ id: string }>(`/api/inspections/${r.id}/convert`, { method: "POST", body: { typeId } }); setConvert(null); navigate(`/work-orders/${w.id}`); })}>Create work order</button>}>
-          <p className="muted">The part, quantity, work instruction, project, priority and 8D choice carry over.</p>
+          <p className="muted">The part, quantity, work instruction, project, priority, site, assignee and 8D choice carry over.</p>
           {convert.length === 0 && <div className="note-box">No Inspection request work order type is turned on. {can("wo.types") ? "Add it in Admin → Work order types." : "Ask an Admin to turn it on."}</div>}
           <div className="fields"><label>Work order type<select value={typeId} onChange={(e) => setTypeId(e.target.value)}>{convert.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label></div>
         </Modal>

@@ -19,7 +19,7 @@ export function Sites() {
   return (
     <AdminFrame title="Sites">
       {error && <div className="error" onClick={() => setError("")}>{error}</div>}
-      <p className="muted">Add the site names yourself. Assigning a site to a person does not change what they can open. Nothing else is tagged with a site.</p>
+      <p className="muted">Add the site names yourself. Assigning a site to a person or a work order does not change what they can open.</p>
       {rows && rows.length === 0 && <div className="empty-board">No sites yet.</div>}
       {rows && rows.length > 0 && (
         <table className="grid-table">

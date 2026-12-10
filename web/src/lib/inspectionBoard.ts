@@ -9,6 +9,7 @@ export type OpenInspectionRequest = {
   inspectionResult: string | null;
   productLineId?: string | null;
   lineName?: string | null;
+  siteName?: string | null;
   status: string;
   workOrderId?: string | null;
   createdAt: string;
@@ -22,6 +23,7 @@ export type OpenInspectionOrder = {
   partNumber: string | null;
   productLineId: string | null;
   lineName: string | null;
+  siteName?: string | null;
   status: string;
   createdAt: string;
 };
@@ -35,6 +37,7 @@ export type InspectionBoardRow = {
   inspectionResult: string | null;
   productLineId: string | null;
   lineName: string | null;
+  siteName: string | null;
   status: string;
   createdAt: string;
   href: string;
@@ -69,6 +72,7 @@ export function inspectionBoardRows(requests: OpenInspectionRequest[], orders: O
       inspectionResult: req?.inspectionResult ?? null,
       productLineId: o.productLineId ?? req?.productLineId ?? null,
       lineName: o.lineName ?? req?.lineName ?? null,
+      siteName: o.siteName ?? req?.siteName ?? null,
       status: o.status,
       createdAt: o.createdAt,
       href: `/work-orders/${o.id}`,
@@ -83,6 +87,7 @@ export function inspectionBoardRows(requests: OpenInspectionRequest[], orders: O
     inspectionResult: r.inspectionResult,
     productLineId: r.productLineId ?? null,
     lineName: r.lineName ?? null,
+    siteName: r.siteName ?? null,
     status: r.status,
     createdAt: r.createdAt,
     href: `/inspections/${r.id}`,

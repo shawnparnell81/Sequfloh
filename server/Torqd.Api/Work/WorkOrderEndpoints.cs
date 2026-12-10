@@ -17,9 +17,10 @@ public record WoPartLine(string PartNumber, string? Description, decimal Quantit
 /// Part Master number, as in QualGuard IQ. Left out, or not one of the part's numbers, the Part Master number is used.</summary>
 public record WoCreate(Guid TypeId, string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
     Guid? WorkInstructionId, Guid? ValidationFormId, List<WoPartLine>? Parts, bool StartNow = false, Guid? ProjectId = null, string? PartNumber = null,
-    string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, List<Guid>? DrawingIds = null, DateOnly? DueDate = null);
+    string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, List<Guid>? DrawingIds = null, DateOnly? DueDate = null,
+    Guid? AssignedUserId = null, Guid? SiteId = null);
 public record WoSave(string Title, Guid? PartId, string? Customer, int? Quantity, string? Notes, bool SignOffRequired,
-    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, DateOnly? DueDate = null);
+    Guid? WorkInstructionId, Guid? ValidationFormId, string? PartNumber = null, string? Priority = null, string? Findings = null, string? WorkCompleted = null, bool Include8D = false, WoFound? Found = null, DateOnly? DueDate = null, Guid? SiteId = null);
 public record WoNumber(string? Number);
 public record WoReason(string? Reason);
 /// <summary>Closing an order. For an FAI order, FaiResult ("Pass" or "Fail") is required; ConcessionReason only goes with a Fail.</summary>
@@ -135,7 +136,7 @@ public static class WorkOrderEndpoints
         }).RequireAny(Permissions.WoView);
 
         g.MapGet("/people", async (TorqdDb db) => Results.Ok(await db.Users.AsNoTracking().Where(u => u.IsActive).OrderBy(u => u.DisplayName)
-            .Select(u => new { u.Id, u.DisplayName }).ToListAsync())).RequireAny(Permissions.WoEdit, Permissions.TimeManage);
+            .Select(u => new { u.Id, u.DisplayName }).ToListAsync())).RequireAny(Permissions.WoEdit, Permissions.WoCreate, Permissions.TimeManage, Permissions.InspCreate, Permissions.InspManage);
 
         // Drawings the order form can pick, without needing Engineering access. The files themselves are never changed.
         // Same drawing number can exist in more than one folder; each match is returned with its folder path.
@@ -187,13 +188,16 @@ public static class WorkOrderEndpoints
             var now = DateTime.UtcNow;
             var mins = (await db.TimeEntries.AsNoTracking().Where(x => x.WorkOrderId != null && ids.Contains(x.WorkOrderId.Value)).ToListAsync())
                 .GroupBy(x => x.WorkOrderId!.Value).ToDictionary(g2 => g2.Key, g2 => g2.Sum(e => WorkClock.Minutes(e, now)));
-            string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Due date", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by"];
+            var siteIds = list.Where(x => x.SiteId != null).Select(x => x.SiteId!.Value).Distinct().ToList();
+            var sites = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
+            string[] head = ["Number", "Type", "Description", "Status", "Part number", "Product line", "Customer", "Quantity", "Due date", "Sign-off", "Crew", "Hours", "Created (UTC)", "Created by", "Closed (UTC)", "Closed by", "Site"];
             var data = list.Select(x => new object?[]
             {
                 x.Number, types[x.TypeId], x.Title, x.Status, x.PartNumber, x.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null, x.Customer, x.Quantity, x.DueDate,
                 x.SignedOffAt is not null ? (x.SignOffRequired ? $"Signed by {x.SignedOffByName}" : $"Completed by {x.SignedOffByName}") : x.SignOffRequired ? "Needed" : "",
                 string.Join("; ", crew[x.Id].Select(c => c.UserName)), Math.Round((mins.TryGetValue(x.Id, out var m) ? m : 0) / 60, 2),
                 x.CreatedAt, x.CreatedByName, x.ClosedAt, x.ClosedByName,
+                x.SiteId is { } sid && sites.TryGetValue(sid, out var sn) ? sn : null,
             }).ToList();
             if (format == "xlsx")
             {
@@ -233,9 +237,11 @@ public static class WorkOrderEndpoints
                 if (proj is null) return Validate.Problem("That project doesn't exist.");
                 if (proj.Status != ProjectStatus.Open) return Validate.Problem("That project isn't open, so orders can't be made under it.", 409);
             }
+            var (assignee, assignErr) = await AssigneeAsync(db, req.AssignedUserId);
+            if (assignErr is not null) return Validate.Problem(assignErr);
             var me = (await current.GetAsync())!;
             var w = new WorkOrder { TypeId = type.Id, ProjectId = req.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.WorkCompleted, req.Include8D, req.Found, req.DueDate), true) is { } aerr)
+            if (await ApplyAsync(db, w, type, new WoSave(req.Title, req.PartId, req.Customer, req.Quantity, req.Notes, req.SignOffRequired, req.WorkInstructionId, req.ValidationFormId, req.PartNumber, req.Priority, req.Findings, req.WorkCompleted, req.Include8D, req.Found, req.DueDate, req.SiteId), true) is { } aerr)
                 return Validate.Problem(aerr);
             var drawingIds = (req.DrawingIds ?? []).Distinct().ToList();
             if (drawingIds.Count > 0 && await db.Drawings.CountAsync(d => drawingIds.Contains(d.Id)) != drawingIds.Count)
@@ -244,6 +250,7 @@ public static class WorkOrderEndpoints
             await using var tx = await db.Database.BeginTransactionAsync();
             await NumberAsync(db, w, type);
             db.WorkOrders.Add(w);
+            if (assignee is not null) Assign(db, w, assignee);
             if (type.Kind == WoKind.Repair && req.Parts is { Count: > 0 })
                 for (var i = 0; i < req.Parts.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, req.Parts[i]));
             await db.SaveChangesAsync();
@@ -251,6 +258,7 @@ public static class WorkOrderEndpoints
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             await audit.RecordAsync("create", "work-order", w.Id.ToString(), $"Created work order {w.Number}");
+            if (assignee is not null) await audit.RecordAsync("edit", "work-order", w.Id.ToString(), $"Assigned {assignee.DisplayName} to {w.Number}");
             if (req.StartNow && await current.HasAsync(Permissions.WoWork)) await StartAsync(db, w.Id, me, "claimed");
             return Results.Created($"/api/wo/{w.Id}", new { id = w.Id, number = w.Number });
         }).RequireAny(Permissions.WoCreate);
@@ -840,9 +848,11 @@ public static class WorkOrderEndpoints
         w.Quantity = r.Quantity; w.Notes = Clean(r.Notes); w.SignOffRequired = r.SignOffRequired;
         w.Priority = string.IsNullOrWhiteSpace(r.Priority) ? "Normal" : r.Priority.Trim();
         w.DueDate = r.DueDate;
-        w.Findings = Clean(r.Findings);
-        w.WorkCompleted = Clean(r.WorkCompleted);
-        w.Include8D = type.Kind != WoKind.Fai && r.Include8D;
+            w.Findings = Clean(r.Findings);
+            w.WorkCompleted = Clean(r.WorkCompleted);
+            w.Include8D = type.Kind != WoKind.Fai && r.Include8D;
+            if (await SiteEndpoints.CheckAsync(db, r.SiteId) is { } siteErr) return siteErr;
+            w.SiteId = r.SiteId;
         if (r.Found is { } fd)
         {
             if (fd.QtyAffected is < 0 or > 100_000_000) return "Quantity affected has to be between 0 and 100,000,000.";
@@ -876,22 +886,36 @@ public static class WorkOrderEndpoints
 
     /// <summary>Makes an order the same way the New work order page does (used when an inspection request becomes a work order).</summary>
     public static async Task<(WorkOrder? Order, string? Error)> CreateAsync(TorqdDb db, User me, Guid typeId, string title, Guid? partId, int? quantity, string? notes,
-        Guid? workInstructionId, Guid? projectId, string? priority, bool include8D, string? partNumber, DateOnly? dueDate = null)
+        Guid? workInstructionId, Guid? projectId, string? priority, bool include8D, string? partNumber, DateOnly? dueDate = null, Guid? siteId = null, Guid? assignedUserId = null)
     {
         var type = await db.WorkOrderTypes.FirstOrDefaultAsync(t => t.Id == typeId);
         if (type is null || !type.IsActive) return (null, "Pick a work order type that is turned on.");
         if (projectId is { } pid && !await db.Projects.AnyAsync(p => p.Id == pid && p.Status == ProjectStatus.Open)) projectId = null;
+        var (assignee, assignErr) = await AssigneeAsync(db, assignedUserId);
+        if (assignErr is not null) return (null, assignErr);
         var w = new WorkOrder { TypeId = type.Id, ProjectId = projectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-        if (await ApplyAsync(db, w, type, new WoSave(title, partId, null, quantity, notes, false, workInstructionId, null, partNumber, priority, null, null, include8D, DueDate: dueDate), true) is { } err) return (null, err);
+        if (await ApplyAsync(db, w, type, new WoSave(title, partId, null, quantity, notes, false, workInstructionId, null, partNumber, priority, null, null, include8D, DueDate: dueDate, SiteId: siteId), true) is { } err) return (null, err);
         await using var tx = await db.Database.BeginTransactionAsync();
         await NumberAsync(db, w, type);
         db.WorkOrders.Add(w);
+        if (assignee is not null) Assign(db, w, assignee);
         await db.SaveChangesAsync();
         await PersistDrawingLinksAsync(db, w, me.DisplayName);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return (w, null);
     }
+
+    /// <summary>The person picked in Assign to, or nobody. Blank stays unassigned. Only an active user can be picked.</summary>
+    static async Task<(User? User, string? Error)> AssigneeAsync(TorqdDb db, Guid? userId)
+    {
+        if (userId is null) return (null, null);
+        var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == userId && x.IsActive);
+        return u is null ? (null, "Pick an active user.") : (u, null);
+    }
+
+    static void Assign(TorqdDb db, WorkOrder w, User u) =>
+        db.WorkOrderCrew.Add(new WorkOrderCrew { WorkOrderId = w.Id, UserId = u.Id, UserName = u.DisplayName, How = "assigned" });
 
     /// <summary>The numbers a picker can put on an order, in the order they are preferred when several match. NAPA PN, NAPA US # and NAPA CA # count as one NAPA number.</summary>
     static readonly (string Key, string Label)[] PickNumbers = [("orNumber", "OR #"), ("napaPn", "NAPA"), ("napaUs", "NAPA"), ("napaCa", "NAPA"), ("nissanVa", "Nissan VA #"), ("dmaPn", "DMA PN"), ("cross", "Cross"), ("jhPn", "JH PN")];
@@ -1007,7 +1031,7 @@ public static class WorkOrderEndpoints
     {
         var me = (await current.GetAsync())!;
         var w = new WorkOrder { TypeId = type.Id, ProjectId = src.ProjectId, CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName };
-        var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFormId, src.PartNumber);
+        var save = new WoSave(src.Title, src.PartId, src.Customer, src.Quantity, src.Notes, src.SignOffRequired, src.WorkInstructionId, src.ValidationFormId, src.PartNumber, SiteId: src.SiteId);
         if (await ApplyAsync(db, w, type, save, true) is { } err) return Validate.Problem(err);
         await using var tx = await db.Database.BeginTransactionAsync();
         await NumberAsync(db, w, type);
@@ -1032,6 +1056,8 @@ public static class WorkOrderEndpoints
         var crew = (await db.WorkOrderCrew.AsNoTracking().Where(c => ids.Contains(c.WorkOrderId)).OrderBy(c => c.JoinedAt).ToListAsync()).ToLookup(c => c.WorkOrderId);
         var time = (await db.TimeEntries.AsNoTracking().Where(t => t.WorkOrderId != null && ids.Contains(t.WorkOrderId.Value)).ToListAsync()).ToLookup(t => t.WorkOrderId!.Value);
         var crewTime = (await db.CrewSessions.AsNoTracking().Where(c => c.WorkOrderId != null && ids.Contains(c.WorkOrderId.Value)).Select(c => c.WorkOrderId!.Value).ToListAsync()).ToHashSet();
+        var siteIds = list.Where(w => w.SiteId != null).Select(w => w.SiteId!.Value).Distinct().ToList();
+        var sites = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
         return list.Select(w =>
         {
             var t = types[w.TypeId];
@@ -1040,6 +1066,7 @@ public static class WorkOrderEndpoints
             {
                 w.Id, w.Number, w.Title, w.Status, w.Priority, w.DueDate, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
                 w.PartNumber, w.Customer, w.ProductLineId, lineName = w.ProductLineId is { } l && lines.TryGetValue(l, out var ln) ? ln : null,
+                w.SiteId, siteName = w.SiteId is { } sid && sites.TryGetValue(sid, out var sn) ? sn : null,
                 w.SignOffRequired, signedOff = w.SignedOffAt != null, w.HoldReason, w.CreatedAt, w.CreatedByName, w.ClosedAt, w.ClosedByName, w.CancelledAt,
                 crew = crew[w.Id].Select(c => new { c.UserId, c.UserName }),
                 loggedSeconds = (long)entries.Where(e => e.EndedAt != null).Sum(e => (e.EndedAt!.Value - e.StartedAt).TotalSeconds),
@@ -1092,7 +1119,9 @@ public static class WorkOrderEndpoints
         return new
         {
             card, typeName = type.Name, kind = type.Kind, typeColor = type.Color,
-            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.DueDate, w.Findings, w.WorkCompleted, w.Include8D, w.DateDiscovered, w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
+            w.Id, w.Number, w.Title, w.Status, w.Customer, w.Quantity, w.Notes, w.Priority, w.DueDate, w.SiteId,
+            siteName = w.SiteId is { } siteId ? await db.Sites.AsNoTracking().Where(s => s.Id == siteId).Select(s => s.Name).FirstOrDefaultAsync() : null,
+            w.Findings, w.WorkCompleted, w.Include8D, w.DateDiscovered, w.DiscoveredBy, w.PurchaseOrder, w.QtyAffected, w.WarrantyClaim, w.RecallNumber, w.RepairMethod, w.PartId, w.PartNumber, w.PartDescription, w.ProductLineId,
             drawing, drawings, partDrawings,
             workInstruction = wi, validationForm = blank, filledForm = filled,
             w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,

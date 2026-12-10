@@ -111,7 +111,7 @@ export function WorkOrders() {
         {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Priority</th><th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
+            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Site</th><th>Priority</th><th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
             <tbody>{rows.map((o) => (
               <tr key={o.id} className={picked.has(o.id) ? "row-picked" : undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
@@ -120,6 +120,7 @@ export function WorkOrders() {
                 <td className="wo-desc">{o.title}</td>
                 <td className="mono">{o.partNumber ?? "—"}</td>
                 <td>{o.lineName ?? "—"}</td>
+                <td>{o.siteName ?? ""}</td>
                 <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>
                 <td>{o.dueDate ? <DueTag item={o} today={today} /> : "—"}</td>
                 <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>

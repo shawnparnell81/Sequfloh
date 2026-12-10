@@ -621,6 +621,8 @@ ul.plain { margin: 0; padding-left: 18px; }
 .due.late { color: var(--bad); background: var(--bad-tint); padding: 1px 6px; border-radius: 4px; }
 .counter.t-red { background: var(--bad-tint); border-color: color-mix(in srgb, var(--bad) 30%, transparent); } .counter.t-red b { color: var(--bad); }
 .counter-btn { all: unset; cursor: pointer; display: flex; }
+.t-site { padding: 0 12px 8px; font-size: 12px; font-weight: 700; color: var(--ink); }
+.t-site small { display: block; font-size: 9px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); font-weight: 600; }
 .t-foot { display: grid; grid-template-columns: 1fr 1fr 1fr; border-top: 1px solid var(--line); }
 .t-foot div { padding: 6px 10px; font-size: 12px; font-weight: 700; border-right: 1px solid var(--rule); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-foot div:last-child { border-right: 0; }

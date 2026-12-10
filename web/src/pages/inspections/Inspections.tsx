@@ -11,7 +11,7 @@ import { SkeletonRows } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
 
 type Row = { id: string; number: string; partNumber: string | null; partDescription: string | null; quantity: number | null; reason: string | null; priority: string; status: string;
-  requestedByName: string; assignedUserName: string | null; workOrderNumber: string | null; createdAt: string; requestedDate: string | null };
+  requestedByName: string; assignedUserName: string | null; siteName: string | null; workOrderNumber: string | null; createdAt: string; requestedDate: string | null };
 const STATUSES = [["open", "Open"], ["Done", "Done"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
 export function Inspections() {
@@ -43,7 +43,7 @@ export function Inspections() {
         {rows && rows.length === 0 && <EmptyState icon="search" title="No inspection requests match" hint={q || status !== "open" ? "Try a different search or status." : "Nothing waiting for inspection."} action={(q || status !== "open") ? <button className="btn ghost" onClick={() => { setQ(""); setStatus("open"); }}>Clear filters</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th>Number</th><th>Part</th><th className="num">Qty</th><th>Reason</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Work order</th><th>Needed by</th><th>Requested</th></tr></thead>
+            <thead><tr><th>Number</th><th>Part</th><th className="num">Qty</th><th>Reason</th><th>Priority</th><th>Status</th><th>Assigned</th><th>Site</th><th>Work order</th><th>Needed by</th><th>Requested</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.id} onClick={() => navigate(`/inspections/${r.id}`)}>
                 <td className="strong mono">{r.number}</td>
@@ -53,6 +53,7 @@ export function Inspections() {
                 <td><span className={`prio p-${r.priority.toLowerCase()}`}>{r.priority}</span></td>
                 <td><span className={`wstat s-${r.status.replace(" ", "-").toLowerCase()}`}>{r.status}</span></td>
                 <td>{r.assignedUserName ?? "—"}</td>
+                <td>{r.siteName ?? ""}</td>
                 <td className="mono">{r.workOrderNumber ?? "—"}</td>
                 <td>{r.requestedDate ? <DueTag item={{ status: r.status, dueDate: r.requestedDate }} today={today} /> : "—"}</td>
                 <td>{fmtDate(r.createdAt)} · {r.requestedByName}</td>

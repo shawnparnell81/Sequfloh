@@ -179,6 +179,7 @@ export function ShopFloor() {
                     </div>
                     {o.faiResultNote && <div className="t-title">Failed by {o.faiResultByName}: {o.faiResultNote}</div>}
                     {o.status === "FAI not accepted" && o.faiDecisionNote && <div className="t-title">Not accepted by {o.faiDecidedByName}{o.faiDecidedAt && ` · ${fmtDate(o.faiDecidedAt)}`}: {o.faiDecisionNote}</div>}
+                    {o.card.siteName && <div className="t-site"><small>Site</small>{o.card.siteName}</div>}
                     <div className="t-foot">
                       <div><small>Line</small>{o.card.lineName ?? "—"}</div>
                       <div><small>Part</small><span className="mono">{o.partNumber ?? "—"}</span></div>
@@ -266,6 +267,7 @@ export function ShopFloor() {
                         <span className="t-stamp">{o.typeName}</span>
                       </div>
                       <div className="t-title">{o.title}</div>
+                      {o.siteName && <div className="t-site"><small>Site</small>{o.siteName}</div>}
                       <div className="t-state">
                         {o.status === "New" && <span className="unclaimed">Unclaimed{can("wo.work") && " · tap to claim"}</span>}
                         {o.crew.length > 0 && <span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName} className={o.running.some((r) => r.userId === c.userId) ? "live" : ""}><Face id={c.userId} name={c.userName} /></i>)}{o.crew.length > 4 && <i>+{o.crew.length - 4}</i>}</span>}
