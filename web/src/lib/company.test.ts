@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorVars, effectiveMode, logoUrl, mainColor, NO_COMPANY, NO_LOOK, parseLook } from "./company";
+import { accentCss, colorVars, effectiveMode, logoUrl, mainColor, NO_COMPANY, NO_LOOK, parseLook } from "./company";
 
 describe("company settings", () => {
   it("sets no colors when none is picked, so the app looks as it does now", () => {
@@ -35,5 +35,14 @@ describe("personal look", () => {
     expect(mainColor(co, NO_LOOK)).toBe("#aa0000");
     expect(mainColor(co, { ...NO_LOOK, accent: "#2563eb" })).toBe("#2563eb");
     expect(mainColor(NO_COMPANY, NO_LOOK)).toBeNull();
+  });
+});
+
+describe("accentCss", () => {
+  it("overrides the brand on screen only, and is empty with no accent", () => {
+    const css = accentCss(colorVars("#7c3aed"));
+    expect(css.startsWith("@media screen { :root {")).toBe(true);
+    expect(css).toContain("--brand: #7c3aed !important;");
+    expect(accentCss({})).toBe("");
   });
 });

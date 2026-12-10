@@ -62,7 +62,7 @@ export function look(): Look {
   try { return parseLook(localStorage.getItem(LOOK_KEY)); } catch { return NO_LOOK; }
 }
 
-/** The main color on screen: the person's accent, else the company color, else the stylesheet's own. */
+/** The main color on screen: the person's accent, else the company color, else the stylesheet's own. Printouts use the company color. */
 export const mainColor = (c: Company, l: Look) => l.accent ?? c.color;
 
 export function setLook(change: Partial<Look>) {
@@ -72,13 +72,26 @@ export function setLook(change: Partial<Look>) {
   lookListeners.forEach((l) => l(next));
 }
 
+/** The personal accent applies on screen only; printouts keep the company color. */
+export const accentCss = (vars: Record<string, string>) => {
+  const body = Object.entries(vars).map(([k, v]) => `${k}: ${v} !important;`).join(" ");
+  return body ? `@media screen { :root { ${body} } }` : "";
+};
+
+function accentStyle(vars: Record<string, string>) {
+  let el = document.getElementById("torqd-accent");
+  if (!el) { el = document.createElement("style"); el.id = "torqd-accent"; document.head.append(el); }
+  el.textContent = accentCss(vars);
+}
+
 export function applyCompany(c: Company) {
   current = c;
   const root = document.documentElement;
   const dark = effectiveMode(c) === "dark";
   const l = look();
   for (const v of VARS) root.style.removeProperty(v);
-  for (const [k, v] of Object.entries(colorVars(mainColor(c, l), dark))) root.style.setProperty(k, v);
+  for (const [k, v] of Object.entries(colorVars(c.color, dark))) root.style.setProperty(k, v);
+  accentStyle(l.accent ? colorVars(l.accent, dark) : {});
   if (dark) root.dataset.theme = "dark"; else delete root.dataset.theme;
   if (l.contrast) root.dataset.contrast = "high"; else delete root.dataset.contrast;
   if (l.soft) root.dataset.cards = "soft"; else delete root.dataset.cards;
