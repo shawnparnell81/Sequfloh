@@ -91,7 +91,7 @@ export function WorkOrders() {
           <table className="grid-table wo-table">
             <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Priority</th><th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
             <tbody>{rows.map((o) => (
-              <tr key={o.id} className={picked.has(o.id) ? "picked" : undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
+              <tr key={o.id} className={picked.has(o.id) ? "row-picked" : undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
                 <td className="strong mono">{o.number}</td>
                 <td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>

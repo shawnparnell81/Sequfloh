@@ -121,7 +121,7 @@ a { color: inherit; }
 .count { font-family: var(--mono); font-weight: 600; color: var(--ink-2); }
 .bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--sky); }
 .wo-table th.pick, .wo-table td.pick { width: 32px; text-align: center; }
-.wo-table tr.picked td { background: var(--sky); }
+.wo-table tr.row-picked td { background: var(--sky); }
 .traveler + .traveler { margin-top: 24px; }
 .mod-home { display: grid; grid-template-columns: 200px 1fr; gap: 16px; align-items: start; }
 .mod-lines { display: flex; flex-direction: column; gap: 2px; }
