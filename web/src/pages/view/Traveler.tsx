@@ -4,11 +4,14 @@ import { api } from "../../lib/api";
 import type { WoDetail } from "../../lib/wo";
 import { Barcode } from "../../components/Barcode";
 import { fmtDate } from "../admin/AdminFrame";
+import { QrCode } from "../../components/QrCode";
+import { useControlledCopy } from "../../lib/printStamp";
 
 /** The paper traveler that rides with the job. Scanning its barcode into the search bar opens the order. */
 export function Traveler() {
   const { id } = useParams();
   const [w, setW] = useState<WoDetail | null>(null);
+  useControlledCopy();
   const [error, setError] = useState("");
   useEffect(() => { api<WoDetail>(`/api/wo/${id}`).then((d) => { setW(d); document.title = `${d.number} traveler`; }).catch((e) => setError(e.message)); }, [id]);
   if (error) return <div className="fv-msg error">{error}</div>;
@@ -26,6 +29,7 @@ export function Travelers() {
   const [params] = useSearchParams();
   const ids = (params.get("ids") ?? "").split(",").filter(Boolean);
   const [list, setList] = useState<WoDetail[] | null>(null);
+  useControlledCopy();
   const [error, setError] = useState("");
   const key = ids.join(",");
   useEffect(() => {
@@ -47,7 +51,10 @@ function TravelerDoc({ w }: { w: WoDetail }) {
   <article className={`traveler c-${w.typeColor}`}>
     <header>
       <div><div className="trav-type">{w.typeName}</div><h1 className="mono">{w.number}</h1><p>{w.title}</p></div>
-      <Barcode value={w.number} height={64} />
+      <div className="trav-codes">
+        <Barcode value={w.number} height={64} />
+        <figure className="trav-qr"><QrCode value={`${window.location.origin}/work-orders/${w.id}`} size={84} label={`QR code: open ${w.number}`} /><figcaption>Scan for live record</figcaption></figure>
+      </div>
     </header>
     <dl className="trav-grid">
       <dt>Part</dt><dd className="mono">{w.partNumber ?? "—"}</dd>

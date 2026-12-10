@@ -16,6 +16,7 @@ import { ArrangeTopBar } from "./ArrangeTopBar";
 import { useAppSettings } from "../lib/appSettings";
 import { logoUrl, setThemePref, useCompany, useThemePref, type ThemePref } from "../lib/company";
 import { Toaster } from "../lib/toast";
+import { PrintStamp } from "./PrintStamp";
 
 const phonePins = ["/", "/work-orders", "/files", "/messages"];
 
@@ -109,6 +110,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="app">
+      <PrintStamp />
       <div className="rail no-print">
         <Link to="/" className="logo" aria-label="TORQ'D home">{logo ? <img className="company-logo" src={logo} alt={company.name ?? "Company logo"} /> : <><span className="stamp">T</span><span className="word">TORQ'D</span></>}</Link>
         <nav className="stations" aria-label="Stations">
