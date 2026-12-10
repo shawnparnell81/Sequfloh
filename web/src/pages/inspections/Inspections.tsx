@@ -6,6 +6,7 @@ import { Hero } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
 import { DueTag } from "../../components/DueTag";
 import { todayYmd } from "../../lib/wo";
+import { SkeletonRows } from "../../components/Skeleton";
 
 type Row = { id: string; number: string; partNumber: string | null; partDescription: string | null; quantity: number | null; reason: string | null; priority: string; status: string;
   requestedByName: string; assignedUserName: string | null; workOrderNumber: string | null; createdAt: string; requestedDate: string | null };
@@ -35,6 +36,7 @@ export function Inspections() {
           <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
           <span className="count">{rows?.length ?? 0} requests</span>
         </div>
+        {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <div className="empty-board">No inspection requests match.</div>}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">

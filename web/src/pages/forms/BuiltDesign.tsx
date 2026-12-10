@@ -10,6 +10,7 @@ import { FormsFrame } from "./FormsFrame";
 import { BuiltDesigner } from "./BuiltDesigner";
 import { FormSheet } from "./FormSheet";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { Loading } from "../../components/Skeleton";
 
 /** One built form: its controlled header, the designer, its released revisions and the records filled from it. */
 export function BuiltDesign() {
@@ -36,7 +37,7 @@ export function BuiltDesign() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  if (!d || !def) return <FormsFrame title="Built forms">{error ? <div className="error">{error}</div> : <div className="busy">Opening…</div>}</FormsFrame>;
+  if (!d || !def) return <FormsFrame title="Built forms">{error ? <div className="error">{error}</div> : <Loading label="Opening…" />}</FormsFrame>;
   const x = d.design;
   const retired = x.status === "Retired";
 

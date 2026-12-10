@@ -12,6 +12,7 @@ import { LinkByNumber, PickDrawing } from "./LinkDialogs";
 import { PartsImport } from "./PartsImport";
 import { AssemblyImport } from "./AssemblyImport";
 import { useImportsOn } from "../../lib/imports";
+import { SkeletonRows } from "../../components/Skeleton";
 
 type Draft = { partNumber: string; description: string; drawingNumber: string; customer: string; upc: string };
 const blank: Draft = { partNumber: "", description: "", drawingNumber: "", customer: "", upc: "" };
@@ -208,6 +209,7 @@ export function PartMaster() {
                   ))}
                 </tbody>
               </table>
+              {!data && <SkeletonRows rows={8} label="Loading parts…" />}
               {data && data.rows.length === 0 && editId !== "new" && (
                 <div className="drop-empty"><b>{q || filter !== "all" ? "Nothing matches" : "No parts in this line yet"}</b>
                   {can("parts.edit") && !q && filter === "all" && <span>Drop an Excel or CSV parts file here, or use Add part.</span>}</div>

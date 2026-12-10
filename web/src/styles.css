@@ -263,6 +263,21 @@ select:focus { border-color: var(--brand-2); box-shadow: 0 0 0 3px rgba(45, 106,
 .inline-edit input, .inline-edit select { min-width: 260px; }
 .busy { background: var(--sky); color: var(--sky-ink); font-family: var(--mono); font-weight: 600; padding: 10px 14px; margin-bottom: 12px; border-left: 3px solid var(--brand); border-radius: var(--radius); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { border-left-color: var(--orange); } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skel { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--line) 0%, var(--line-2) 50%, var(--line) 100%); background-size: 200% 100%; animation: skel 1.3s ease-in-out infinite; }
+@keyframes skel { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.skel-list { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+.skel-row { display: flex; gap: 18px; align-items: center; padding: 13px 14px; border-bottom: 1px solid var(--line); }
+.skel-row:last-child { border-bottom: 0; }
+.skel-record { display: grid; gap: 18px; padding: 6px 0; }
+.skel-title { height: 22px; width: 34%; }
+.skel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px 24px; }
+.skel-block { height: 160px; border-radius: var(--radius); }
+.skel-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.skel-lane { display: grid; gap: 10px; align-content: start; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.skel-card { height: 64px; border-radius: var(--radius); }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+@media (forced-colors: active) { .skel { background: GrayText; forced-color-adjust: none; animation: none; } }
 .results { background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-md); margin-bottom: 16px; }
 .results-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .results-head b { margin-right: auto; font-family: var(--display); font-weight: 700; text-transform: uppercase; }

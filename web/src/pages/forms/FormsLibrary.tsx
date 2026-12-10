@@ -8,6 +8,7 @@ import { PrintButton } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { FormsFrame } from "./FormsFrame";
 import { useImportsOn } from "../../lib/imports";
+import { SkeletonRows } from "../../components/Skeleton";
 
 /** The blank forms library: the company's blanks grouped by its own categories, drag to reorder, add, import and export packages. */
 export function FormsLibrary() {
@@ -50,7 +51,8 @@ export function FormsLibrary() {
         {manage && <a className="btn" href="/api/forms/export">Export package</a>}<PrintButton />
       </div>
 
-      {rows && rows.length === 0 && (
+      {!rows && <SkeletonRows />}
+        {rows && rows.length === 0 && (
         <div className="drop-empty"><b>{filters ? "No blanks match" : "No blank forms yet"}</b>
           {manage && !filters && <span>Add a blank (Excel, Word, PDF or CSV) or import a forms package. File names stay exactly as they are.</span>}</div>
       )}

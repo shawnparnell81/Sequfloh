@@ -10,6 +10,7 @@ import { Modal } from "../../components/Modal";
 import { CrewSessions } from "../../components/CrewSessions";
 import { fmtDate } from "../admin/AdminFrame";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { Loading } from "../../components/Skeleton";
 
 type Form = { name: string; reference: string; customer: string; description: string; notes: string };
 const blank: Form = { name: "", reference: "", customer: "", description: "", notes: "" };
@@ -69,7 +70,7 @@ export function ProjectRecord() {
   useEffect(() => { load(); loadRunning(); }, [load, loadRunning]);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); loadRunning(); } catch (e) { setError((e as Error).message); } };
 
-  if (!p) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening project…</div>}</section>;
+  if (!p) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening project…" />}</section>;
   const open = p.status === "Open";
   const onIt = running?.projectId === p.id;
   const hasWork = p.orders.length > 0 || p.time.length > 0 || p.totals.crewHours > 0;
