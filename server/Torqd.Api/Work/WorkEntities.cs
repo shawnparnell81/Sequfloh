@@ -164,6 +164,31 @@ public class WorkOrderCrew
     public string How { get; set; } = "joined";
 }
 
+/// <summary>A saved starting point for a new work order: type, description, part and the usual settings. Starting from one only fills the New order form.</summary>
+public class WorkOrderTemplate
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public Guid TypeId { get; set; }
+    public string Title { get; set; } = "";
+    public Guid? PartId { get; set; }
+    public string? PartNumber { get; set; }
+    public string? Customer { get; set; }
+    public int? Quantity { get; set; }
+    public string? Notes { get; set; }
+    public string Priority { get; set; } = "Normal";
+    public bool SignOffRequired { get; set; }
+    public bool Include8D { get; set; }
+    public Guid? WorkInstructionId { get; set; }
+    public Guid? ValidationFormId { get; set; }
+    /// <summary>Repair parts list lines as JSON, or null.</summary>
+    public string? PartsJson { get; set; }
+    public Guid? CreatedById { get; set; }
+    public string? CreatedByName { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 /// <summary>A line on a repair order's parts list. Not tied to inventory; the ERP owns that.</summary>
 public class WorkOrderPart
 {

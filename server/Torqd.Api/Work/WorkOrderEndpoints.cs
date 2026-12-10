@@ -965,7 +965,7 @@ public static class WorkOrderEndpoints
     }
 
 
-    private static string? CheckLines(List<WoPartLine>? lines)
+    internal static string? CheckLines(List<WoPartLine>? lines)
     {
         if (lines is null) return null;
         if (lines.Count > 500) return "A parts list can have up to 500 lines.";
