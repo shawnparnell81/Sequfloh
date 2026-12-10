@@ -10,6 +10,8 @@ import { FormsFrame } from "./FormsFrame";
 import { BuiltDesigner } from "./BuiltDesigner";
 import { FormSheet } from "./FormSheet";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { PrintButton } from "../../components/RecordBar";
+import { Loading } from "../../components/Skeleton";
 
 /** One built form: its controlled header, the designer, its released revisions and the records filled from it. */
 export function BuiltDesign() {
@@ -36,7 +38,7 @@ export function BuiltDesign() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  if (!d || !def) return <FormsFrame title="Built forms">{error ? <div className="error">{error}</div> : <div className="busy">Opening…</div>}</FormsFrame>;
+  if (!d || !def) return <FormsFrame title="Built forms">{error ? <div className="error">{error}</div> : <Loading label="Opening…" />}</FormsFrame>;
   const x = d.design;
   const retired = x.status === "Retired";
 
@@ -72,6 +74,7 @@ export function BuiltDesign() {
             {manage && !retired && <button className="btn" onClick={() => setReleasing(true)} disabled={dirty}>{x.currentVersion ? "Release again" : "Release"}</button>}
             {manage && !editing && <button className="btn" onClick={() => { setMeta({ title: x.title, documentId: x.documentId ?? "", category: x.category ?? "", description: x.description ?? "", recordPrefix: x.recordPrefix ?? "" }); setEditing(true); }}>Edit details</button>}
             {manage && (retired ? <button className="btn" onClick={() => act("/restore")}>Restore</button> : <button className="btn" onClick={() => act("/retire")}>Retire</button>)}
+            <PrintButton />
             {manage && x.entries === 0 && <button className="btn danger" onClick={() => confirm(`Delete ${x.title}? This can't be undone.`) && act("", "DELETE")}>Delete</button>}
           </div>
         </div>

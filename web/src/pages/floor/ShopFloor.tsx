@@ -10,6 +10,8 @@ import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
 import { DueTag } from "../../components/DueTag";
+import { useCountUp } from "../../components/CountUp";
+import { SkeletonBoard } from "../../components/Skeleton";
 
 const POLL_MS = 10_000;
 
@@ -121,7 +123,7 @@ export function ShopFloor() {
             <button className={filter === "overdue" ? "on" : ""} onClick={() => setFilter("overdue")}>Overdue{overdue > 0 ? ` (${overdue})` : ""}</button>
             <button className="ghost" onClick={() => window.print()}>Print board</button>
           </div>
-          {!board && <div className="busy">Loading the floor…</div>}
+          {!board && <SkeletonBoard label="Loading the floor…" />}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
           )}
@@ -282,5 +284,6 @@ export function ShopFloor() {
 }
 
 function Counter({ n, label, tone }: { n: number | undefined; label: string; tone: string }) {
-  return <div className={`counter t-${tone}`}><b>{n === undefined ? "–" : String(n).padStart(2, "0")}</b><small>{label}</small></div>;
+  const v = useCountUp(n);
+  return <div className={`counter t-${tone}`}><b>{v === undefined ? "–" : String(v).padStart(2, "0")}</b><small>{label}</small></div>;
 }

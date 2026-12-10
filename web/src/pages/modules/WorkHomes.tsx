@@ -8,6 +8,8 @@ import { PartPicker, WiSelect } from "../wo/Pickers";
 import { PartsListEditor, PartsListView, cleanLines } from "../wo/PartsList";
 import { fmtDate } from "../admin/AdminFrame";
 import { ModuleFrame } from "./Frame";
+import { Loading } from "../../components/Skeleton";
+import { EmptyState } from "../../components/EmptyState";
 
 type Insp = { id: string; number: string; partNumber: string | null; quantity: number | null; reason: string | null; priority: string; status: string; inspectionType: string | null; inspectionResult: string | null; productLineId?: string | null; lineName?: string | null; createdAt: string };
 type WiFolder = { id: string; name: string; instructions: { id: string; number: string; title: string; status: string; instructionType: string | null }[] };
@@ -35,7 +37,7 @@ export function InspectionHome() {
       </div>
       {view === "requests" && <>
         <div className="chips-filter">{[["", "All"], ...types.map((t) => [t, t] as [string, string])].map(([k, l]) => <button key={l} className={type === k ? "on" : ""} onClick={() => setType(k)}>{l}</button>)}</div>
-        {shown.length === 0 && <div className="empty-board">No open inspection requests{type ? ` for ${type}` : ""}.</div>}
+        {shown.length === 0 && <EmptyState icon="check" title={`No open inspection requests${type ? ` for ${type}` : ""}`} hint="All caught up." />}
         {shown.length > 0 && (
           <table className="grid-table">
             <thead><tr><th>Number</th><th>Type</th><th>Part</th><th>Line</th><th>Result</th><th>Status</th></tr></thead>
@@ -90,7 +92,7 @@ export function RepairHome() {
     <ModuleFrame title="Repair" kicker="Open repair work, oldest first" lineId={lineId} onLine={setLineId}
       actions={<Link className="btn primary" to="/work-orders/new?kind=repair">+ New repair order</Link>}>
       {error && <div className="error">{error}</div>}
-      {shown.length === 0 && <div className="empty-board">No open repair orders.</div>}
+      {shown.length === 0 && <EmptyState icon="check" title="No open repair orders" hint="All caught up." />}
       {shown.length > 0 && (
         <table className="grid-table">
           <thead><tr><th>Number</th><th>Title</th><th>Part</th><th>Line</th><th>Status</th><th>Opened</th></tr></thead>
@@ -144,7 +146,7 @@ export function RepairProfilePage() {
       setMsg("Saved."); setError("");
     } catch (e) { setError((e as Error).message); setMsg(""); }
   };
-  if (!data) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening profile…</div>}</section>;
+  if (!data) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening profile…" />}</section>;
   return (
     <section className="content">
       <nav className="crumbs"><Link to="/m/repair">Repair</Link><span><i>/</i><a>{data.part.partNumber}</a></span></nav>
@@ -195,7 +197,7 @@ export function FaiHome() {
         </table>
       )}
       <div className="section-label">FAI orders</div>
-      {shown.length === 0 && <div className="empty-board">No FAI orders.</div>}
+      {shown.length === 0 && <EmptyState icon="clipboard" title="No FAI orders" />}
       {shown.length > 0 && (
         <table className="grid-table">
           <thead><tr><th>Number</th><th>Title</th><th>Part</th><th>Line</th><th>Status</th></tr></thead>

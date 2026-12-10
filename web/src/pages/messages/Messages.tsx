@@ -11,6 +11,8 @@ import { Hero } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { FolderPicker } from "../../components/FolderPicker";
 import { fmtDate } from "../admin/AdminFrame";
+import { Loading } from "../../components/Skeleton";
+import { EmptyState } from "../../components/EmptyState";
 
 export const UNREAD_EVENT = "torqd:unread";
 const ping = () => window.dispatchEvent(new Event(UNREAD_EVENT));
@@ -40,7 +42,7 @@ export function Messages() {
         {error && <div className="error" onClick={() => setError("")}>{error}</div>}
         <aside className="msg-list">
           <input className="pm-search" type="search" placeholder="Find a conversation" value={filter} onChange={(e) => setFilter(e.target.value)} />
-          {convs && convs.length === 0 && <div className="msg-empty">No conversations yet. Start one with + New message.</div>}
+          {convs && convs.length === 0 && <EmptyState icon="chat" title="No conversations yet" hint="Start one with + New message. Emojis welcome." />}
           {shown.map((c) => (
             <button key={c.id} className={`conv-row${c.id === id ? " on" : ""}${c.unread > 0 ? " unread" : ""}`} onClick={() => navigate(`/messages/${c.id}`)}>
               <span className={`avatar${c.kind === "group" ? " group" : ""}`}>{c.kind === "group" ? "#" : <Face id={c.peerId} name={c.name} />}</span>
@@ -164,7 +166,7 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
     } catch (e) { setError((e as Error).message); }
   };
 
-  if (!conv) return <div className="msg-pane"><div className="busy">{error || "Opening…"}</div></div>;
+  if (!conv) return <div className="msg-pane">{error ? <div className="error">{error}</div> : <Loading label="Opening conversation…" />}</div>;
   return (
     <div className={`msg-pane${dragging ? " dragging" : ""}`} onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }} onDrop={onDrop}>
       <header className="thread-head">
@@ -180,7 +182,7 @@ function Thread({ id, onChanged, onGone }: { id: string; onChanged: () => void; 
       <div className="thread-body">
         <div className="thread-scroll" ref={scroller}>
           {more && <button className="mini ghost older" onClick={older}>Show earlier messages</button>}
-          {msgs.length === 0 && <div className="msg-empty">No messages yet. Say hello, or drop a file here.</div>}
+          {msgs.length === 0 && <EmptyState icon="chat" title="No messages yet" hint="Say hello 👋 or drop a file here." />}
           {msgs.map((m, i) => {
             const prev = msgs[i - 1];
             const newDay = !prev || dayLabel(prev.createdAt) !== dayLabel(m.createdAt);

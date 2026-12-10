@@ -90,6 +90,7 @@ export function ProcedureFile() {
         )}
         <EditApproval area="policies-procedures" fileId={f.id} name={f.name} />
         <span className="spacer" /><PrintButton />
+        {can("files.delete") && <button className="btn ghost danger-text" onClick={async () => { if (!confirm(`Delete ${f.name}? It is removed from the File Room too.`)) return; try { await api(`/api/files/${f.id}`, { method: "DELETE" }); navigate("/engineering/procedures"); } catch (e) { setError((e as Error).message); } }}>Delete</button>}
       </div>
       <div className="muted small">{kindName(f.extension)} · {fmtSize(f.size)} · v{f.version} · Last saved {fmtDate(f.updatedAt)}{f.updatedByName && ` · ${f.updatedByName}`}</div>
       <div className="section-label">Preview</div>

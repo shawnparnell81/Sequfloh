@@ -199,6 +199,7 @@ app.MapDayClock();
 app.MapWorkOrderTemplates();
 app.MapNotifications();
 app.MapPartHistory();
+app.MapQualityDashboard();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
 Torqd.Api.Forms.Built.BuiltFormEndpoints.MapBuiltForms(app);
 Torqd.Api.Projects.ProjectEndpoints.MapProjects(app);
