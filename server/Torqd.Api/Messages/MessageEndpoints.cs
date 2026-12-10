@@ -435,7 +435,8 @@ public static class MessageEndpoints
         if (c.Kind == ConversationKind.WorkOrder)
             q = q.Where(u => db.UserRoles.Any(ur => ur.UserId == u.Id && db.RolePermissions.Any(rp => rp.RoleId == ur.RoleId && rp.Permission == Permissions.WoView)));
         var candidates = await q.Select(u => new { u.Id, u.DisplayName }).ToListAsync(ct);
-        var everyone = await Messagers(db).Select(u => u.DisplayName).ToListAsync(ct);
+        // Every account's name, active or not, so "@Ann Lee" never enrolls "Ann" (the bell matches the same way).
+        var everyone = await db.Users.Select(u => u.DisplayName).ToListAsync(ct);
         var mentioned = MentionedNames(body, everyone);
         var named = candidates.Where(u => mentioned.Contains(u.DisplayName)).ToList();
         if (named.Count == 0) return;
