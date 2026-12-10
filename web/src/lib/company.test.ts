@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { colorVars, effectiveMode, logoUrl, NO_COMPANY } from "./company";
+import { colorVars, effectiveMode, logoUrl, mainColor, NO_COMPANY, NO_LOOK, parseLook } from "./company";
 
 describe("company settings", () => {
   it("sets no colors when none is picked, so the app looks as it does now", () => {
@@ -20,5 +20,20 @@ describe("company settings", () => {
     expect(effectiveMode(dark, "")).toBe("dark");
     expect(effectiveMode(NO_COMPANY, "dark")).toBe("dark");
     expect(effectiveMode(dark, "light")).toBe("light");
+  });
+});
+
+describe("personal look", () => {
+  it("reads saved choices and ignores anything malformed", () => {
+    expect(parseLook(null)).toEqual(NO_LOOK);
+    expect(parseLook("not json")).toEqual(NO_LOOK);
+    expect(parseLook('{"accent":"#7c3aed","contrast":true,"soft":true}')).toEqual({ accent: "#7c3aed", contrast: true, soft: true });
+    expect(parseLook('{"accent":"red;--x:1","contrast":"yes"}')).toEqual(NO_LOOK);
+  });
+  it("uses the person's accent over the company color, and the company color when none is picked", () => {
+    const co = { ...NO_COMPANY, color: "#aa0000" };
+    expect(mainColor(co, NO_LOOK)).toBe("#aa0000");
+    expect(mainColor(co, { ...NO_LOOK, accent: "#2563eb" })).toBe("#2563eb");
+    expect(mainColor(NO_COMPANY, NO_LOOK)).toBeNull();
   });
 });

@@ -14,7 +14,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { BackButton } from "./BackButton";
 import { ArrangeTopBar } from "./ArrangeTopBar";
 import { useAppSettings } from "../lib/appSettings";
-import { logoUrl, setThemePref, useCompany, useThemePref, type ThemePref } from "../lib/company";
+import { ACCENTS, logoUrl, setLook, setThemePref, useCompany, useLook, useThemePref, type ThemePref } from "../lib/company";
 import { Toaster } from "../lib/toast";
 
 const phonePins = ["/", "/work-orders", "/files", "/messages"];
@@ -77,6 +77,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const badge = (path: string) => path === "/messages" && unread > 0 ? <span className="rail-badge" aria-label={`${unread} unread messages`}>{unread > 99 ? "99+" : unread}</span> : null;
   const company = useCompany();
   const theme = useThemePref();
+  const myLook = useLook();
   useAppSettings();
   const logo = logoUrl(company);
   const myFace = useFace(me?.id);
@@ -136,6 +137,18 @@ export function Shell({ children }: { children: ReactNode }) {
                 {([["light", "Light"], ["dark", "Dark"], ["", `Company (${company.mode === "dark" ? "dark" : "light"})`]] as [ThemePref, string][]).map(([v, label]) => (
                   <button key={v || "company"} type="button" role="radio" aria-checked={theme === v} className={theme === v ? "on" : ""} onClick={() => setThemePref(v)}>{label}</button>
                 ))}
+              </div>
+              <div className="me-theme me-accent" role="radiogroup" aria-label="Accent color">
+                <span>Accent</span>
+                <button type="button" role="radio" aria-checked={!myLook.accent} className={`swatch company${!myLook.accent ? " on" : ""}`} style={company.color ? { background: company.color } : undefined} title="Company color" aria-label="Company color" onClick={() => setLook({ accent: null })} />
+                {ACCENTS.map(([hex, label]) => (
+                  <button key={hex} type="button" role="radio" aria-checked={myLook.accent === hex} className={`swatch${myLook.accent === hex ? " on" : ""}`} style={{ background: hex }} title={label} aria-label={label} onClick={() => setLook({ accent: hex })} />
+                ))}
+              </div>
+              <div className="me-theme">
+                <span>Look</span>
+                <button type="button" aria-pressed={myLook.contrast} className={myLook.contrast ? "on" : ""} onClick={() => setLook({ contrast: !myLook.contrast })}>High contrast</button>
+                <button type="button" aria-pressed={myLook.soft} className={myLook.soft ? "on" : ""} onClick={() => setLook({ soft: !myLook.soft })}>Soft cards</button>
               </div>
               <button type="button" onClick={() => { setMenu(false); setArrange(true); }}>Arrange the top bar</button>
               <button type="button" onClick={async () => { await signOut(); navigate("/"); }}>Sign out</button>
