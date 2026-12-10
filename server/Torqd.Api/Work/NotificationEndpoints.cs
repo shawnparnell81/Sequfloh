@@ -18,6 +18,8 @@ public static class NotificationEndpoints
 {
     public const int PerKind = 50;
     private static readonly string[] OpenInspections = [InspStatus.Open, InspStatus.InProgress];
+    /// <summary>How many unread messages containing "@your name" are checked for a real mention of you.</summary>
+    private const int MentionScan = 2000;
     private static readonly Dictionary<string, int> KindOrder = new() { ["overdue"] = 0, ["decision"] = 1, ["mention"] = 2, ["signoff"] = 3, ["approval"] = 4, ["assigned"] = 5 };
 
     public static void MapNotifications(this WebApplication app)
@@ -88,7 +90,7 @@ public static class NotificationEndpoints
             if (perms.Contains(Permissions.MessagesUse))
             {
                 var longer = await db.Users.Where(u => u.Id != meId && u.IsActive && u.DisplayName.StartsWith(me.DisplayName)).Select(u => u.DisplayName).ToListAsync();
-                var mentions = (await MessageEndpoints.UnreadMentions(db, meId, me.DisplayName).OrderBy(m => m.CreatedAt).Take(PerKind * 5)
+                var mentions = (await MessageEndpoints.UnreadMentions(db, meId, me.DisplayName).OrderBy(m => m.CreatedAt).Take(MentionScan)
                     .Select(m => new { m.Id, m.ConversationId, m.SenderName, m.Body, m.CreatedAt }).ToListAsync())
                     .Where(m => MessageEndpoints.MentionedNames(m.Body, longer.Append(me.DisplayName)).Contains(me.DisplayName)).Take(PerKind).ToList();
                 list.AddRange(mentions.Select(m => new Notice($"mention:msg:{m.Id}", "mention", $"{m.SenderName} mentioned you",
