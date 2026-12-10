@@ -63,8 +63,15 @@ export function NewWorkOrder() {
   const picked = usable.find((t) => t.id === templateId);
 
   const applyTemplate = async (id: string) => {
+    const hadTemplate = !!templateId;
     setTemplateId(id); setSavedNote("");
-    if (!id) return;
+    if (!id) {
+      if (hadTemplate) {
+        setTitle(""); setPart(null); setCustomer(""); setQuantity(""); setNotes(""); setPriority("Normal");
+        setSignOff(false); setInclude8D(false); setWi(""); setForm(""); setLines([]);
+      }
+      return;
+    }
     try {
       const t = await api<TemplateDetail>(`/api/wo-templates/${id}`);
       setTypeId(t.typeId); setTitle(t.title); setPart(t.part); setCustomer(t.customer ?? ""); setQuantity(t.quantity?.toString() ?? "");
