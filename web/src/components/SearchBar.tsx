@@ -5,6 +5,12 @@ import { ScanDetector } from "../lib/scanner";
 import { findScreens } from "../lib/screens";
 import { useAuth } from "../lib/auth";
 import { CameraScan } from "./CameraScan";
+import { parseCommand, verbFits, VERB_LABEL, type WoVerb } from "../lib/commands";
+import { useWoActions } from "../pages/wo/actions";
+import { clockChanged } from "../lib/floor";
+import type { WoDetail } from "../lib/wo";
+
+type Hit = SearchHit & { run?: () => void };
 
 function isEditable(el: Element | null) {
   if (!el) return false;
@@ -15,18 +21,45 @@ function isEditable(el: Element | null) {
 /** One bar for typing or scanning. Ctrl K focuses it; a scanner works from anywhere on the page. */
 export function SearchBar() {
   const [q, setQ] = useState("");
-  const [hits, setHits] = useState<SearchHit[]>([]);
+  const [hits, setHits] = useState<Hit[]>([]);
   const [open, setOpen] = useState(false);
   const [camera, setCamera] = useState(false);
   const [note, setNote] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const { can } = useAuth();
+  const fail = (m: string) => { setNote(m); setHits([]); setOpen(true); };
+  const { ask, post, dialog } = useWoActions(() => clockChanged(), fail);
+
+  const doVerb = async (verb: WoVerb, h: SearchHit) => {
+    const id = h.path.split("/").pop()!;
+    setOpen(false); setQ("");
+    if (verb === "print") { window.open(`/view/wo/${id}/traveler`, `trav-${id}`); return; }
+    if (verb === "edit") { navigate(`/work-orders/${id}?edit=1`); return; }
+    if (verb === "start" || verb === "stop" || verb === "resume") { await post({ id, number: h.title }, verb); return; }
+    try {
+      const wo = await api<WoDetail>(`/api/wo/${id}`);
+      ask(verb, { id, number: wo.number, kind: wo.kind });
+    } catch (e) { fail((e as Error).message); }
+  };
+
+  /** "close WO-1234": the matching orders this person may do that to, best match first. */
+  const commandHits = async (term: string): Promise<Hit[]> => {
+    const cmd = parseCommand(term);
+    if (!cmd || !can("wo.view")) return [];
+    const found = await api<SearchHit[]>(`/api/search?q=${encodeURIComponent(cmd.target)}`).catch(() => [] as SearchHit[]);
+    return found.filter((h) => h.kind === "wo" && verbFits(cmd.verb, h.detail.split(" · ")[0], can))
+      .sort((a, b) => Number(b.exact) - Number(a.exact)).slice(0, 4)
+      .map((h) => ({ ...h, kind: "action", title: `${VERB_LABEL[cmd.verb]} ${h.title}`, exact: false, run: () => doVerb(cmd.verb, h) }));
+  };
 
   const run = async (term: string, fromScan = false) => {
     const t = term.trim();
     if (!t) { setHits([]); return; }
-    const found = await api<SearchHit[]>(`/api/search?q=${encodeURIComponent(t)}`).catch(() => [] as SearchHit[]);
+    const [found, actions] = await Promise.all([
+      api<SearchHit[]>(`/api/search?q=${encodeURIComponent(t)}`).catch(() => [] as SearchHit[]),
+      fromScan ? Promise.resolve([] as Hit[]) : commandHits(t),
+    ]);
     const exact = found.filter((h) => h.exact);
     if (fromScan && exact.length === 1) {
       navigate(exact[0].path);
@@ -34,7 +67,7 @@ export function SearchBar() {
       setQ("");
       return;
     }
-    setHits(fromScan ? found : [...findScreens(t, can, 3), ...found.filter((h) => h.kind !== "page"), ...findScreens(t, can).slice(3)]);
+    setHits(fromScan ? found : [...actions, ...findScreens(t, can, 3), ...found.filter((h) => h.kind !== "page"), ...findScreens(t, can).slice(3)]);
     setNote(fromScan && found.length === 0 ? `Nothing matches scan "${t}".` : "");
     setOpen(true);
   };
@@ -63,12 +96,12 @@ export function SearchBar() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const go = (h: SearchHit) => { navigate(h.path); setOpen(false); setQ(""); };
+  const go = (h: Hit) => { if (h.run) { h.run(); return; } navigate(h.path); setOpen(false); setQ(""); };
 
   return (
     <div className="scanbar">
       <span className="bc" aria-hidden><i /><i /><i /><i /><i /><i /><i /></span>
-      <input ref={input} type="search" value={q} placeholder="Scan, search records or open a screen" aria-label="Scan or search"
+      <input ref={input} type="search" value={q} placeholder="Search, scan, or type “close WO-…”" aria-label="Scan or search"
         onChange={(e) => setQ(e.target.value)} onFocus={() => q && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => {
@@ -94,6 +127,7 @@ export function SearchBar() {
           ))}
         </div>
       )}
+      {dialog}
       {camera && <CameraScan onClose={() => setCamera(false)} onCode={(c) => { setCamera(false); setQ(c); run(c, true); }} />}
     </div>
   );
