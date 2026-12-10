@@ -28,6 +28,11 @@ describe("findScreens", () => {
     expect(findScreens("files", reportsOnly)).toEqual([]);
   });
 
+  it("offers the Quality Dashboard to anyone who can view NCRs, inspections or work orders", () => {
+    expect(findScreens("quality dash", (p) => p === "inspections.view").map((h) => h.path)).toEqual(["/quality"]);
+    expect(findScreens("quality dash", (p) => p === "reports.view")).toEqual([]);
+  });
+
   it("lists each screen once", () => {
     const paths = findScreens("inspection", all).map((h) => h.path);
     expect(new Set(paths).size).toBe(paths.length);

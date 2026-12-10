@@ -76,7 +76,7 @@ export function Shell({ children }: { children: ReactNode }) {
   useAppSettings();
   const logo = logoUrl(company);
   const initials = me ? me.displayName.split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase() : "";
-  const usual = defaultRail(showAdmin).filter((s) => !s.needs || can(s.needs));
+  const usual = defaultRail(showAdmin).filter((s) => !s.needs || [s.needs].flat().some(can));
   const nav = applyRailOrder(usual, saved);
 
   const storeOrder = (paths: string[]) => {
