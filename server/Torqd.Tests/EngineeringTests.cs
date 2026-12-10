@@ -210,15 +210,17 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         var id = (await ImportDrawings(admin, "Released", ("Test R.pdf", "TEST-R", "A", Text("rev a"))))
             .GetProperty("results")[0].GetProperty("id").GetGuid();
 
-        MultipartFormDataContent Rev(string rev, string status) => new()
+        MultipartFormDataContent Rev(string rev, string status, string note = "Test: radius changed", bool supersede = false) => new()
         {
             { new ByteArrayContent(Text("rev " + rev)), "file", "Test R new.pdf" }, { new StringContent(rev), "revision" }, { new StringContent(status), "status" },
+            { new StringContent(note), "note" }, { new StringContent(supersede ? "true" : "false"), "supersede" },
         };
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("", "Released"))).StatusCode);
 
         var eng = await UserWith(admin, "eng@example.test", "engineering.view", "drawings.edit", "drawings.revise");
         Assert.Equal(HttpStatusCode.OK, (await eng.PostAsync($"/api/eng/drawings/{id}/checkout", null)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("B", "Released"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await eng.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("B", "Released", note: " "))).StatusCode); // releasing needs "what changed"
         Assert.Equal(HttpStatusCode.OK, (await eng.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("B", "Released"))).StatusCode);
 
         var d = await Json(await admin.GetAsync($"/api/eng/drawings/{id}"));
@@ -228,6 +230,17 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Released", revs[1].GetProperty("status").GetString());
         var oldRev = revs[1].GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.OK, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{oldRev}/status", new { status = "Superseded" })).StatusCode);
+
+        // A draft released later needs its note then; releasing can supersede the earlier released ones.
+        Assert.Equal(HttpStatusCode.OK, (await eng.PostAsync($"/api/eng/drawings/{id}/revisions", Rev("C", "Draft", note: ""))).StatusCode);
+        var revC = (await Json(await admin.GetAsync($"/api/eng/drawings/{id}"))).GetProperty("revisions")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.BadRequest, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{revC}/status", new { status = "Released" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{revC}/status", new { status = "Released", note = "Test: added chamfer", supersedeOlder = true })).StatusCode);
+        var after = (await Json(await admin.GetAsync($"/api/eng/drawings/{id}"))).GetProperty("revisions");
+        Assert.Equal(new[] { "Released", "Superseded", "Superseded" }, after.EnumerateArray().Select(r => r.GetProperty("status").GetString()));
+        Assert.Equal("Test: added chamfer", after[0].GetProperty("note").GetString());
+        // Going back and forth keeps the note; a later release doesn't ask again.
+        Assert.Equal(HttpStatusCode.OK, (await eng.PutAsJsonAsync($"/api/eng/drawings/{id}/revisions/{revC}/status", new { status = "Released" })).StatusCode);
 
         var newRev = revs[0].GetProperty("id").GetGuid();
         Assert.Equal(HttpStatusCode.BadRequest, (await eng.PostAsJsonAsync($"/api/eng/drawings/revisions/{newRev}/markups", new { page = 1, kind = "box", geometry = new[] { 0.1, 0.2, 1.5, 0.4 } })).StatusCode);
@@ -269,7 +282,9 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
         Assert.Equal("Approved for release", w.GetProperty("approvalMeaning").GetString());
         Assert.Equal("A", w.GetProperty("approvedRevision").GetString());
 
-        var rev = new MultipartFormDataContent { { new StringContent("B"), "revision" }, { new ByteArrayContent(Text("wi b")), "file", "Test WI-001 B.docx" } };
+        var noNote = new MultipartFormDataContent { { new StringContent("B"), "revision" }, { new ByteArrayContent(Text("wi b")), "file", "Test WI-001 B.docx" } };
+        Assert.Equal(HttpStatusCode.BadRequest, (await editor.PostAsync($"/api/eng/wi/{id}/revisions", noNote)).StatusCode);
+        var rev = new MultipartFormDataContent { { new StringContent("B"), "revision" }, { new StringContent("Test: new torque step"), "note" }, { new ByteArrayContent(Text("wi b")), "file", "Test WI-001 B.docx" } };
         Assert.Equal(HttpStatusCode.OK, (await editor.PostAsync($"/api/eng/wi/{id}/revisions", rev)).StatusCode);
         w = await Json(await admin.GetAsync($"/api/eng/wi/{id}"));
         Assert.Equal("Draft", w.GetProperty("status").GetString());

@@ -34,6 +34,7 @@ export function DrawingRecord() {
   const [revising, setRevising] = useState(false);
   const [linking, setLinking] = useState(false);
   const [moving, setMoving] = useState<DrawingFolder[] | null>(null);
+  const [releasing, setReleasing] = useState(false);
   useTabTitle(d?.drawingNumber);
 
   const load = useCallback(() => api<DrawingDetail>(`/api/eng/drawings/${id}`).then(setD).catch((e) => setError(e.message)), [id]);
@@ -50,11 +51,25 @@ export function DrawingRecord() {
   const kind = ext === "pdf" ? "pdf" : ["png", "jpg", "jpeg", "gif", "webp"].includes(ext) ? "image" : "none";
   const fileUrl = rev ? `/api/eng/drawings/revisions/${rev.id}/file` : "";
   const selected = marks.find((m) => m.id === selMark);
+  const current = d.revisions.find((r) => r.status === "Released");
+  const setStatus = (s: string) => {
+    if (!rev) return;
+    const olderReleased = d.revisions.some((r) => r.seq < rev.seq && r.status === "Released");
+    const needsNote = !rev.note?.trim() && d.revisions.length > 1;
+    if (s === "Released" && rev.status !== "Released" && (needsNote || olderReleased)) { setReleasing(true); return; }
+    act(() => api(`/api/eng/drawings/${d.id}/revisions/${rev.id}/status`, { method: "PUT", body: { status: s } }));
+  };
 
   return (
     <EngFrame title="Drawings" wide>
       <nav className="crumbs no-print"><Link to="/engineering/drawings">Drawings</Link><span><i>/</i><a>{d.drawingNumber}</a></span></nav>
       {error && <div className="error">{error}</div>}
+      {rev?.status === "Superseded" && (
+        <div className="banner superseded">
+          <span>Superseded: {rev.revision ? `Rev ${rev.revision}` : "this revision"} is not the current revision.</span>
+          {current && current.id !== rev.id ? <button className="mini no-print" onClick={() => setRevId(current.id)}>Open current Rev {current.revision || "—"}</button> : <span className="muted">No revision is released.</span>}
+        </div>
+      )}
       <div className="dwg-layout">
         <div>
           <article className="record full">
@@ -117,7 +132,7 @@ export function DrawingRecord() {
                   <button className="v-pick" onClick={() => setRevId(r.id)}>
                     <b>{r.revision || "—"}</b><span className={`cur t-${statusTone(r.status)}`}>{r.status}</span>
                     <small>{fmtDate(r.createdAt)}{r.createdByName && ` · ${r.createdByName}`} · {fmtSize(r.size)}{r.markups > 0 && ` · ${r.markups} marks`}</small>
-                    {r.note && <em>{r.note}</em>}
+                    {r.note && <em><b>What changed:</b> {r.note}</em>}
                   </button>
                   <a className="v-dl" href={`/api/eng/drawings/revisions/${r.id}/file`} title="Download">↓</a>
                 </li>
@@ -126,7 +141,7 @@ export function DrawingRecord() {
             {can("drawings.revise") && rev && (
               <div className="rev-status no-print">
                 <span>Set {rev.revision ? `Rev ${rev.revision}` : "this revision"}:</span>
-                {REV_STATUSES.map((s) => <button key={s} className={rev.status === s ? "on" : ""} onClick={() => act(() => api(`/api/eng/drawings/${d.id}/revisions/${rev.id}/status`, { method: "PUT", body: { status: s } }))}>{s}</button>)}
+                {REV_STATUSES.map((s) => <button key={s} className={rev.status === s ? "on" : ""} onClick={() => setStatus(s)}>{s}</button>)}
               </div>
             )}
           </section>
@@ -159,6 +174,7 @@ export function DrawingRecord() {
         </aside>
       </div>
 
+      {releasing && rev && <Release drawing={d} rev={rev} onClose={() => setReleasing(false)} onSaved={async () => { setReleasing(false); await load(); }} />}
       {revising && <Revise drawing={d} onClose={() => setRevising(false)} onSaved={async () => { setRevising(false); setRevId(null); await load(); }} />}
       {moving && <MoveToFolder ids={[d.id]} folders={moving} current={d.folderId} onClose={() => setMoving(null)} onSaved={async () => { setMoving(null); await load(); }} />}
       {linking && <LinkByNumber title={`Link parts · ${d.drawingNumber}`} scope={{ drawingId: d.id }} onClose={() => setLinking(false)} onSaved={load} />}
@@ -173,13 +189,16 @@ function Revise({ drawing, onClose, onSaved }: { drawing: DrawingDetail; onClose
   const [revision, setRevision] = useState("");
   const [status, setStatus] = useState("");
   const [note, setNote] = useState("");
+  const [supersede, setSupersede] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const releasing = status === "Released";
+  const needsNote = releasing && drawing.revisions.length > 0;
   const send = async () => {
     setBusy(true);
     try {
       const f = new FormData();
-      f.append("file", file!); f.append("revision", revision); f.append("status", status); f.append("note", note);
+      f.append("file", file!); f.append("revision", revision); f.append("status", status); f.append("note", note); f.append("supersede", String(releasing && supersede));
       await upload(`/api/eng/drawings/${drawing.id}/revisions`, f);
       onSaved();
     } catch (e) { setError((e as Error).message); }
@@ -187,15 +206,41 @@ function Revise({ drawing, onClose, onSaved }: { drawing: DrawingDetail; onClose
   };
   return (
     <Modal title={`Revise ${drawing.drawingNumber}`} onClose={onClose}
-      actions={<button className="rb primary" disabled={busy || !file || !revision.trim() || !status} onClick={send}>{busy ? "Saving…" : "Add revision"}</button>}>
+      actions={<button className="rb primary" disabled={busy || !file || !revision.trim() || !status || (needsNote && !note.trim())} onClick={send}>{busy ? "Saving…" : "Add revision"}</button>}>
       {error && <div className="error">{error}</div>}
       <div className="fields">
         <label>Drawing file <small>kept exactly as named</small><input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
         <label>Revision <small>as on the drawing</small><input value={revision} onChange={(e) => setRevision(e.target.value)} /></label>
         <label>Status<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Pick one…</option>{REV_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
-        <label>Note <small>optional</small><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <label>What changed <small>{needsNote ? "needed to release" : "optional"}</small><textarea rows={2} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Hole Ø changed from 6.0 to 6.5" /></label>
       </div>
-      <p className="muted">Earlier revisions keep their own status. Set them Superseded yourself if they are.</p>
+      {releasing && drawing.revisions.some((r) => r.status === "Released")
+        ? <label className="check"><input type="checkbox" checked={supersede} onChange={(e) => setSupersede(e.target.checked)} /> Mark the earlier released revisions Superseded</label>
+        : <p className="muted">Earlier revisions keep their own status.</p>}
+    </Modal>
+  );
+}
+
+type Rev = DrawingDetail["revisions"][number];
+/** Releasing a revision: say what changed (once), and optionally supersede the earlier released ones. */
+function Release({ drawing, rev, onClose, onSaved }: { drawing: DrawingDetail; rev: Rev; onClose: () => void; onSaved: () => void }) {
+  const [note, setNote] = useState(rev.note ?? "");
+  const older = drawing.revisions.filter((r) => r.seq < rev.seq && r.status === "Released");
+  const [supersede, setSupersede] = useState(true);
+  const [error, setError] = useState("");
+  const needsNote = drawing.revisions.length > 1;
+  const send = async () => {
+    try { await api(`/api/eng/drawings/${drawing.id}/revisions/${rev.id}/status`, { method: "PUT", body: { status: "Released", note, supersedeOlder: older.length > 0 && supersede } }); onSaved(); }
+    catch (e) { setError((e as Error).message); }
+  };
+  return (
+    <Modal title={`Release ${drawing.drawingNumber} Rev ${rev.revision || "—"}`} onClose={onClose}
+      actions={<button className="rb primary" disabled={needsNote && !note.trim()} onClick={send}>Release</button>}>
+      {error && <div className="error">{error}</div>}
+      <div className="fields">
+        <label>What changed <small>{needsNote ? "shown with this revision" : "optional"}</small><textarea rows={3} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Hole Ø changed from 6.0 to 6.5" /></label>
+      </div>
+      {older.length > 0 && <label className="check"><input type="checkbox" checked={supersede} onChange={(e) => setSupersede(e.target.checked)} /> Mark {older.map((r) => `Rev ${r.revision || "—"}`).join(", ")} Superseded</label>}
     </Modal>
   );
 }

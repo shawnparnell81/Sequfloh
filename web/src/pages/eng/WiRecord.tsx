@@ -90,10 +90,10 @@ export function WiRecord() {
 
       <div className="section-label">Revisions</div>
       <table className="grid-table">
-        <thead><tr><th>Rev</th><th>File</th><th className="num">Size</th><th>Added</th><th>Note</th><th /></tr></thead>
+        <thead><tr><th>Rev</th><th>File</th><th className="num">Size</th><th>Added</th><th>What changed</th><th /></tr></thead>
         <tbody>{w.revisions.map((r) => (
           <tr key={r.id} className="static">
-            <td className="mono b">{r.revision}</td><td className="mono small">{r.fileName}</td><td className="num mono">{fmtSize(r.size)}</td>
+            <td className="mono b">{r.revision}{r.id !== cur?.id && <> <span className="stat t-off">Superseded</span></>}</td><td className="mono small">{r.fileName}</td><td className="num mono">{fmtSize(r.size)}</td>
             <td>{fmtDate(r.createdAt)}{r.createdByName && ` · ${r.createdByName}`}</td><td>{r.note}</td>
             <td><a className="mini" href={`/api/eng/wi/revisions/${r.id}/file`}>Download</a>{r.fileName.toLowerCase().endsWith(".pdf") && <> <a className="mini ghost" href={`/api/eng/wi/revisions/${r.id}/file?inline=true`} target="_blank" rel="noreferrer">View</a></>}{isWordDoc(r.fileName) && <> <Link className="mini ghost" to={`/engineering/wi/revisions/${r.id}/view`}>View</Link></>}</td>
           </tr>))}</tbody>
@@ -125,14 +125,14 @@ function WiRevise({ id, onClose, onSaved }: { id: string; onClose: () => void; o
     } catch (e) { setError((e as Error).message); }
   };
   return (
-    <Modal title="Revise work instruction" onClose={onClose} actions={<button className="rb primary" disabled={!file || !revision.trim()} onClick={send}>Add revision</button>}>
+    <Modal title="Revise work instruction" onClose={onClose} actions={<button className="rb primary" disabled={!file || !revision.trim() || !note.trim()} onClick={send}>Add revision</button>}>
       {error && <div className="error">{error}</div>}
       <div className="fields">
         <label>File <small>kept exactly as named</small><input type="file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
         <label>Revision<input value={revision} onChange={(e) => setRevision(e.target.value)} /></label>
-        <label>Note <small>optional</small><input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        <label>What changed <small>shown with this revision</small><textarea rows={2} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Added torque step 4" /></label>
       </div>
-      <p className="muted">A new revision goes back to Draft and needs approval again.</p>
+      <p className="muted">A new revision goes back to Draft and needs approval again. Earlier revisions show as Superseded.</p>
     </Modal>
   );
 }

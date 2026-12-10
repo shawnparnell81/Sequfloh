@@ -9,7 +9,7 @@ using Torqd.Api.Services;
 namespace Torqd.Api.Engineering;
 
 public record DrawingSave(string DrawingNumber, string? Title, Guid? ProductLineId);
-public record StatusSave(string Status);
+public record StatusSave(string Status, string? Note = null, bool SupersedeOlder = false);
 public record MarkupSave(int Page, string Kind, JsonElement Geometry, string? Color, string? Text);
 public record DrawingFolderSave(string Name, Guid? ParentId = null);
 public record DrawingMove(List<Guid> DrawingIds, Guid? FolderId);
@@ -21,6 +21,15 @@ public static class DrawingEndpoints
     static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
     /// <summary>Stores a file exactly as uploaded under an internal key. The name is kept as given.</summary>
+
+    const string WhatChanged = "Say what changed in this revision before releasing it.";
+
+    /// <summary>Releasing a revision can mark the earlier released ones Superseded, so only one is current.</summary>
+    static async Task SupersedeOlderAsync(TorqdDb db, Guid drawingId, int seq, string? who, CancellationToken ct)
+    {
+        foreach (var old in await db.DrawingRevisions.Where(x => x.DrawingId == drawingId && x.Seq < seq && x.Status == RevisionStatus.Released).ToListAsync(ct))
+        { old.Status = RevisionStatus.Superseded; old.StatusChangedAt = DateTime.UtcNow; old.StatusChangedByName = who; }
+    }
     public static async Task<(string Key, long Size)> StoreAsync(IFileStore store, IFormFile file, CancellationToken ct)
     {
         var key = StorageKeys.New();
@@ -283,10 +292,13 @@ public static class DrawingEndpoints
             if (rev.Length == 0) return Validate.Problem("Enter the revision.");
             if (rev.Length > 20 || note.Length > 400) return Validate.Problem("Revision or note is too long.");
             if (!RevisionStatus.All.Contains(status)) return Validate.Problem("Pick a status.");
+            var hasEarlier = await db.DrawingRevisions.AnyAsync(r => r.DrawingId == id, ct);
+            if (status == RevisionStatus.Released && hasEarlier && note.Length == 0) return Validate.Problem(WhatChanged);
             var name = Path.GetFileName(file.FileName);
             if (FileNames.Problem(name) is { } bad) return Validate.Problem(bad);
             var seq = (await db.DrawingRevisions.Where(r => r.DrawingId == id).MaxAsync(r => (int?)r.Seq, ct) ?? 0) + 1;
             var (sk, size) = await StoreAsync(store, file, ct);
+            if (status == RevisionStatus.Released && form["supersede"] == "true") await SupersedeOlderAsync(db, id, seq, me.DisplayName, ct);
             db.DrawingRevisions.Add(new DrawingRevision { DrawingId = id, Seq = seq, Revision = rev, Status = status, FileName = name, StorageKey = sk, ContentType = FileNames.ContentType(name), Size = size, Note = note.Length > 0 ? note : null, CreatedByName = me.DisplayName, StatusChangedAt = DateTime.UtcNow, StatusChangedByName = me.DisplayName });
             if (d.CheckedOutById == me.Id) { d.CheckedOutById = null; d.CheckedOutByName = null; d.CheckedOutAt = null; }
             d.UpdatedAt = DateTime.UtcNow; d.UpdatedByName = me.DisplayName;
@@ -301,7 +313,16 @@ public static class DrawingEndpoints
             var r = await db.DrawingRevisions.FirstOrDefaultAsync(x => x.Id == rid && x.DrawingId == id);
             if (r is null) return Results.NotFound();
             if (!RevisionStatus.All.Contains(req.Status)) return Validate.Problem("Pick Draft, Released or Superseded.");
-            r.Status = req.Status; r.StatusChangedAt = DateTime.UtcNow; r.StatusChangedByName = (await current.GetAsync())?.DisplayName;
+            var who = (await current.GetAsync())?.DisplayName;
+            if (req.Status == RevisionStatus.Released)
+            {
+                var note = (req.Note ?? "").Trim();
+                if (note.Length > 400) return Validate.Problem("The note is too long.");
+                if (note.Length > 0) r.Note = note;
+                if (string.IsNullOrWhiteSpace(r.Note) && await db.DrawingRevisions.AnyAsync(x => x.DrawingId == id && x.Id != rid)) return Validate.Problem(WhatChanged);
+                if (req.SupersedeOlder) await SupersedeOlderAsync(db, id, r.Seq, who, default);
+            }
+            r.Status = req.Status; r.StatusChangedAt = DateTime.UtcNow; r.StatusChangedByName = who;
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "drawing", id.ToString(), $"Set revision {r.Revision} to {r.Status}");
             return Results.Ok(new { id });
