@@ -87,7 +87,7 @@ public static class NotificationEndpoints
 
             if (perms.Contains(Permissions.MessagesUse))
             {
-                var longer = await db.Users.Where(u => u.Id != meId && u.DisplayName.StartsWith(me.DisplayName)).Select(u => u.DisplayName).ToListAsync();
+                var longer = await db.Users.Where(u => u.Id != meId && u.IsActive && u.DisplayName.StartsWith(me.DisplayName)).Select(u => u.DisplayName).ToListAsync();
                 var mentions = (await MessageEndpoints.UnreadMentions(db, meId, me.DisplayName).OrderBy(m => m.CreatedAt).Take(PerKind * 5)
                     .Select(m => new { m.Id, m.ConversationId, m.SenderName, m.Body, m.CreatedAt }).ToListAsync())
                     .Where(m => MessageEndpoints.MentionedNames(m.Body, longer.Append(me.DisplayName)).Contains(me.DisplayName)).Take(PerKind).ToList();
