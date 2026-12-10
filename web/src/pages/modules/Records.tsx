@@ -8,6 +8,7 @@ import { PartPicker } from "../wo/Pickers";
 import { typeIdsNamed, type PartPick, type WoType } from "../../lib/wo";
 import { Modal } from "../../components/Modal";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { PartHistory } from "../../components/PartHistory";
 import { fmtDate } from "../admin/AdminFrame";
 import { ModuleFrame, useLines } from "./Frame";
 
@@ -97,6 +98,7 @@ function NcrForm({ start, onClose, onSaved }: { start?: Ncr; onClose: () => void
       <div className="fields">
         <label>Number <small>leave blank for the next NCR-year-xxxx. You can edit it.</small><input className="mono" value={f.number} placeholder="NCR-2026-0001" onChange={(e) => setF({ ...f, number: e.target.value })} /></label>
         <label>Part {start?.partNumber && !part ? <b className="mono">{start.partNumber}</b> : <PartPicker value={part} onPick={setPart} />}</label>
+        {!start && part && <div className="span2"><PartHistory partId={part.id} compact newTab /></div>}
         <label>Drawing <small>optional · search the number</small><DrawingPick value={f.drawingId} onChange={(id) => setF({ ...f, drawingId: id })} /></label>
         <label>Quantity affected<input type="number" min="0" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} /></label>
         <label>Who found it<input value={f.foundBy} onChange={(e) => setF({ ...f, foundBy: e.target.value })} /></label>

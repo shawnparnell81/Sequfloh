@@ -10,6 +10,7 @@ import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
 import { PickDrawing } from "./LinkDialogs";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { PartHistory } from "../../components/PartHistory";
 
 type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customerIds: string[]; brandIds: string[]; upc: string; notes: string; numbers: Record<string, string> };
 
@@ -148,6 +149,8 @@ export function PartRecord() {
             {can("parts.edit") && <button className="btn no-print" onClick={() => setAsm(Object.fromEntries(assemblyFields.map(([k]) => [k, null])) as AssemblyValues)}>Add components</button>}
           </div>
         )}
+        <div className="section-label inset">Past issues</div>
+        <PartHistory partId={p.id} />
       </article>
       {picking && <PickDrawing partNumber={p.partNumber} onClose={() => setPicking(false)}
         onPick={async (d) => { await act(() => api(`/api/eng/parts/${p.id}/link`, { method: "PUT", body: { drawingId: d.id } })); setPicking(false); }} />}
