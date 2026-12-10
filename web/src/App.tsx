@@ -10,6 +10,8 @@ import { Setup } from "./pages/Setup";
 import { ChangePassword } from "./pages/ChangePassword";
 import { Station } from "./pages/Station";
 import { Loading } from "./components/Skeleton";
+import { PrintStamp } from "./components/PrintStamp";
+import { workbookView } from "./lib/printStamp";
 
 // Each page loads the first time it is opened, so the first visit downloads only the shell.
 // After a deploy the old build's page files are gone; reload once so the tab picks up the current build.
@@ -122,6 +124,8 @@ export function App() {
   // Full-screen windows opened from a work order: no rail, no tabs, the document fills the window.
   if (location.pathname.startsWith("/view/")) {
     return (
+      <>
+      {!workbookView(location.pathname) && <PrintStamp />}
       <Suspense fallback={<div className="boot" />}>
       <Routes>
         {can("wo.view") && <Route path="/view/wo/:id/drawing" element={<FullDrawing />} />}
@@ -137,6 +141,7 @@ export function App() {
         <Route path="*" element={<div className="fv-msg">You don't have access to this, or it doesn't exist.</div>} />
       </Routes>
       </Suspense>
+      </>
     );
   }
 
