@@ -11,6 +11,7 @@ import { ChangeHistory } from "../../components/ChangeHistory";
 import { PartHistory } from "../../components/PartHistory";
 import { fmtDate } from "../admin/AdminFrame";
 import { ModuleFrame, useLines } from "./Frame";
+import { PrintButton } from "../../components/RecordBar";
 import { Loading, SkeletonRows } from "../../components/Skeleton";
 
 type NcrRow = { id: string; number: string; partNumber: string | null; quantityAffected: number | null; repairable: string | null; disposition: string | null; status: string; createdAt: string; found: string | null };
@@ -31,7 +32,7 @@ export function NcrHome() {
   return (
     <>
       <ModuleFrame title="NCR" kicker="Needs a decision first" lineId="" onLine={() => undefined} showLines={false}
-        actions={can("ncr.create") ? <button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button> : undefined}>
+        actions={<><PrintButton />{can("ncr.create") && <button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button>}</>}>
         {error && <div className="error">{error}</div>}
         <div className="section-label">Needs a decision</div>
         {needs && needs.ncrs.length === 0 && needs.fai.length === 0 && <p className="muted">Nothing waiting.</p>}
@@ -142,7 +143,8 @@ export function NcrRecord() {
         <div className="record-head"><div><div className="record-kind">{r.status}</div><h1 className="record-title mono">{r.number}</h1></div>
           <div className="wo-actions no-print">
             {can("ncr.edit") && <button className="btn" onClick={() => setEditing(true)}>Edit</button>}
-            {can("ncr.delete") && <button className="btn ghost danger-text" onClick={() => act(async () => { await api(`/api/ncr/${r.id}`, { method: "DELETE" }); navigate("/m/ncr"); })}>Delete</button>}
+            <PrintButton />
+            {can("ncr.delete") && <button className="btn ghost danger-text" onClick={() => confirm(`Delete ${r.number}? Its photos are removed too. This can't be undone.`) && act(async () => { await api(`/api/ncr/${r.id}`, { method: "DELETE" }); navigate("/m/ncr"); })}>Delete</button>}
           </div>
         </div>
         <dl className="props">
@@ -208,7 +210,7 @@ export function DevelopmentHome() {
   const shown = (rows ?? []).filter((r) => !lineId || r.productLineId === lineId);
   return (
     <ModuleFrame title="Development" kicker="Everyone can see this. No sign-offs." lineId={lineId} onLine={setLineId}
-      actions={<button className="btn primary" onClick={() => setOpen(true)}>+ New packet</button>}>
+      actions={<><PrintButton /><button className="btn primary" onClick={() => setOpen(true)}>+ New packet</button></>}>
       {error && <div className="error">{error}</div>}
       {shown.length === 0 && <div className="empty-board">No development packets.</div>}
       {shown.length > 0 && (
@@ -250,6 +252,7 @@ function PacketForm({ lines, onClose, onSaved }: { lines: { id: string; name: st
 }
 
 export function DevelopmentRecord() {
+  const navigate = useNavigate();
   const { id = "" } = useParams();
   const lines = useLines();
   const [p, setP] = useState<Packet | null>(null);
@@ -284,7 +287,12 @@ export function DevelopmentRecord() {
       <nav className="crumbs"><Link to="/m/development">Development</Link><span><i>/</i><a className="mono">{p.partNumber}</a></span></nav>
       {error && <div className="error" onClick={() => setError("")}>{error}</div>}
       <article className="record">
-        <h1 className="record-title mono">{p.partNumber}</h1>
+        <div className="record-head"><h1 className="record-title mono">{p.partNumber}</h1>
+          <div className="wo-actions no-print">
+            <PrintButton />
+            {p.status === "Open" && <button className="btn ghost danger-text" onClick={() => confirm(`Delete the development packet for ${p.partNumber}? Its notes, drawings and test reports are removed. This can't be undone.`) && act(async () => { await api(`/api/development/${p.id}`, { method: "DELETE" }); navigate("/m/development"); })}>Delete</button>}
+          </div>
+        </div>
         <p>{p.description ?? ""} · {p.status}{p.lineName ? ` · ${p.lineName}` : ""}</p>
         {p.status === "Open" && (
           <div className="fields no-print">

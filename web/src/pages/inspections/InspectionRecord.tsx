@@ -12,6 +12,7 @@ import { ChangeHistory } from "../../components/ChangeHistory";
 import { isWordDoc } from "../../lib/files";
 import { useDropdown } from "../../lib/dropdowns";
 import { DueTag } from "../../components/DueTag";
+import { PrintButton } from "../../components/RecordBar";
 import { AQLS, LEVELS, aqlPlan, type Level } from "../../lib/aql";
 import { Loading } from "../../components/Skeleton";
 
@@ -194,6 +195,8 @@ export function InspectionRecord() {
           {manage && <select value={r.status} aria-label="Status" onChange={(e) => act(() => api(`/api/inspections/${r.id}/status`, { method: "POST", body: { status: e.target.value } }))}>{STATUSES.map((s) => <option key={s}>{s}</option>)}</select>}
           {manage && <select value={r.assignedUserId ?? ""} aria-label="Assigned to" onChange={(e) => act(() => api(`/api/inspections/${r.id}/assign`, { method: "POST", body: { userId: e.target.value || null } }))}>
             <option value="">Not assigned</option>{people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}</select>}
+          <PrintButton />
+          {manage && r.status !== "Cancelled" && r.status !== "Done" && <button className="btn ghost" onClick={() => confirm(`Cancel ${r.number}? It stays on file as Cancelled.`) && act(() => api(`/api/inspections/${r.id}/status`, { method: "POST", body: { status: "Cancelled" } }))}>Cancel request</button>}
           {manage && <button className="btn ghost danger-text" onClick={() => setDel(true)}>Delete</button>}
         </div>
         <dl className="props">

@@ -6,6 +6,7 @@ import { Hero } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
 import { DueTag } from "../../components/DueTag";
 import { todayYmd } from "../../lib/wo";
+import { PrintButton } from "../../components/RecordBar";
 import { SkeletonRows } from "../../components/Skeleton";
 
 type Row = { id: string; number: string; partNumber: string | null; partDescription: string | null; quantity: number | null; reason: string | null; priority: string; status: string;
@@ -35,6 +36,7 @@ export function Inspections() {
           <input className="pm-search" type="search" placeholder="Number, part or reason" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
           <span className="count">{rows?.length ?? 0} requests</span>
+          <span className="spacer" /><PrintButton />
         </div>
         {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <div className="empty-board">No inspection requests match.</div>}
