@@ -25,12 +25,12 @@ public static class WorkOrderTemplateEndpoints
             select new { t.Id, t.Name, t.TypeId, typeName = ty.Name, t.Title, t.PartNumber, t.CreatedById, t.CreatedByName }).ToListAsync()))
             .RequireAny(Permissions.WoCreate);
 
-        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
+        g.MapGet("/{id:guid}", async (Guid id, TorqdDb db, CurrentUser current) =>
         {
             var t = await db.WorkOrderTemplates.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (t is null) return Results.NotFound();
             object? part = null;
-            if (t.PartId is { } pid && await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid) is { } p)
+            if (t.PartId is { } pid && await current.HasAsync(Permissions.WoView) && await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pid) is { } p)
             {
                 var dwgs = (await WorkOrderEndpoints.DrawingsForPartsAsync(db, [p.Id])).GetValueOrDefault(p.Id) ?? [];
                 var lineName = await db.ProductLines.Where(l => l.Id == p.ProductLineId).Select(l => l.Name).FirstOrDefaultAsync();
