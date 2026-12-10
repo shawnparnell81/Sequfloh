@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
-import { typesForNewOrder, type DrawingPick, type PartPick, type WoPartLine, type WoType } from "../../lib/wo";
+import { hasJinboAndSensen, typesForNewOrder, type DrawingPick, type PartPick, type WoPartLine, type WoType } from "../../lib/wo";
 import { Hero } from "../../components/Hero";
 import { FormSelect, PartPicker, WiSelect, WoDrawingPicks } from "./Pickers";
 import { PartsListEditor, cleanLines } from "./PartsList";
@@ -187,7 +187,8 @@ export function NewWorkOrder() {
                     <span className="flabel">Drawing <small>from the part's existing link</small></span>
                     {!part && <div className="note-box">Pick the part first. Its linked drawing comes in automatically.</div>}
                     {part && part.drawing && <div className="picked"><b className="mono">{part.drawing.drawingNumber}</b><span>{part.drawing.revision ? `Rev ${part.drawing.revision}` : "No revision file yet"}</span><small>{part.drawing.revisionStatus ?? ""}</small></div>}
-                    {part && !part.drawing && <div className="note-box">No drawing is linked to {part.partNumber}. The field stays blank; nothing is guessed. Link one in Engineering if it should have one, or link a drawing above.</div>}
+                    {part && !part.drawing && hasJinboAndSensen(part.drawings ?? []) && <div className="note-box">This part has Jinbo and Sensen drawings. Pick the one that matches the unit above. It is not chosen for you.</div>}
+                    {part && !part.drawing && !hasJinboAndSensen(part.drawings ?? []) && <div className="note-box">No drawing is linked to {part.partNumber}. The field stays blank; nothing is guessed. Link one in Engineering if it should have one, or link a drawing above.</div>}
                   </div>
                   <label>Validation form <small>from the Forms library</small><FormSelect value={form} onChange={setForm} partId={part?.id} /></label>
                 </div>

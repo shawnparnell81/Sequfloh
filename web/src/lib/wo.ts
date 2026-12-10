@@ -51,13 +51,30 @@ export type WoDetail = {
 
 export type DrawingPick = {
   id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null;
-  folderPath?: string | null;
+  folderPath?: string | null; vendor?: string | null; source?: string | null;
 };
 
 export type WoDrawing = {
   id: string; number: string; revision: string | null; revisionId: string | null; title: string | null; fileName: string | null; status: string | null;
-  linkedAt?: string; linkedByName?: string | null; folderPath?: string | null;
+  linkedAt?: string; linkedByName?: string | null; folderPath?: string | null; vendor?: string | null; source?: string | null;
 };
+
+/** Jinbo or Sensen when the drawing says so. Blank when it doesn't. */
+export function drawingSource(d: { vendor?: string | null; source?: string | null } | null | undefined): string | null {
+  const s = (d?.source ?? d?.vendor ?? "").trim();
+  return s.length ? s : null;
+}
+
+/** True when the part's drawings include both a Jinbo drawing and a Sensen drawing. */
+export function hasJinboAndSensen(rows: readonly { vendor?: string | null; source?: string | null }[]): boolean {
+  let jinbo = false, sensen = false;
+  for (const r of rows) {
+    const s = drawingSource(r)?.toLowerCase();
+    if (s === "jinbo") jinbo = true;
+    if (s === "sensen") sensen = true;
+  }
+  return jinbo && sensen;
+}
 
 export type PartPick = {
   id: string; partNumber: string; description: string | null; customer: string | null; productLineId: string; lineName: string | null;

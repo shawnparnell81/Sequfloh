@@ -18,7 +18,8 @@ public record PartSave(Guid ProductLineId, string PartNumber, string? Descriptio
     Dictionary<string, string?>? Numbers = null, List<Guid>? CustomerIds = null, List<Guid>? BrandIds = null);
 /// <summary>BrandIds on PartSave: the brands the part is under, from the brand list; left out, they stay as they are.</summary>
 public record BrandSave(string Name, bool IsHidden);
-public record LinkSet(Guid DrawingId);
+/// <summary>Add keeps every drawing already linked and attaches this one. Otherwise a part with one drawing has that link replaced.</summary>
+public record LinkSet(Guid DrawingId, bool Add = false);
 public record LinkScope(Guid? ProductLineId, Guid? DrawingId);
 public record LinkPair(Guid PartId, Guid DrawingId);
 public record LinkApply(List<LinkPair> Pairs);
@@ -270,13 +271,16 @@ public static class EngineeringEndpoints
                                join d in db.Drawings.AsNoTracking() on k.DrawingId equals d.Id
                                orderby d.NumberKey
                                select new { k, d }).ToListAsync();
+            var folderPaths = await Torqd.Api.Work.WorkOrderEndpoints.DrawingFolderPathsAsync(db);
             var drawings = new List<object>();
             foreach (var x in links)
             {
                 var rev = await db.DrawingRevisions.AsNoTracking().Where(r => r.DrawingId == x.d.Id).OrderByDescending(r => r.Seq).FirstOrDefaultAsync();
+                var folderPath = x.d.FolderId is { } fid && folderPaths.TryGetValue(fid, out var path) ? path : null;
                 drawings.Add(new
                 {
-                    x.d.Id, x.d.DrawingNumber, x.d.Title, revision = rev?.Revision, status = rev?.Status, revisionId = rev?.Id, fileName = rev?.FileName,
+                    x.d.Id, x.d.DrawingNumber, x.d.Title, x.d.Vendor, revision = rev?.Revision, status = rev?.Status, revisionId = rev?.Id, fileName = rev?.FileName,
+                    folderPath, source = DrawingMatch.Label(x.d.Vendor, folderPath, x.d.Title),
                     x.k.LinkedAt, x.k.LinkedByName, x.k.Method,
                 });
             }
@@ -652,9 +656,16 @@ public static class EngineeringEndpoints
             var d = await db.Drawings.AsNoTracking().FirstOrDefaultAsync(x => x.Id == req.DrawingId);
             if (p is null || d is null) return Results.NotFound();
             var existing = await db.PartDrawingLinks.Where(k => k.PartId == id).ToListAsync();
-            // Change link swaps a part's one drawing. A part with several (from the source data) has each one unlinked by itself first.
-            if (existing.Count > 1) return Validate.Problem($"{p.PartNumber} has {existing.Count} linked drawings. Unlink the one you want to replace first.", 409);
-            db.PartDrawingLinks.RemoveRange(existing);
+            if (req.Add)
+            {
+                if (existing.Any(k => k.DrawingId == d.Id)) return Results.Ok(new { id });
+            }
+            else
+            {
+                // Change link swaps a part's one drawing. A part with several has each one unlinked by itself, or another drawing is added.
+                if (existing.Count > 1) return Validate.Problem($"{p.PartNumber} has {existing.Count} linked drawings. Unlink the one you want to replace, or add the drawing instead.", 409);
+                db.PartDrawingLinks.RemoveRange(existing);
+            }
             db.PartDrawingLinks.Add(new PartDrawingLink { PartId = id, DrawingId = d.Id, LinkedByName = (await current.GetAsync())?.DisplayName, Method = "manual" });
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "part", id.ToString(), $"Linked part {p.PartNumber} to drawing {d.DrawingNumber}");
@@ -682,22 +693,40 @@ public static class EngineeringEndpoints
             var drawingIds = req.Pairs.Select(x => x.DrawingId).Distinct().ToList();
             var parts = await db.Parts.Where(p => partIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
             var drawings = await db.Drawings.AsNoTracking().Where(d => drawingIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id);
-            var linked = await db.PartDrawingLinks.Where(k => partIds.Contains(k.PartId)).Select(k => k.PartId).ToListAsync();
+            var assemblies = await db.PartAssemblies.AsNoTracking().Where(a => partIds.Contains(a.PartId)).ToDictionaryAsync(a => a.PartId);
+            var have = (await db.PartDrawingLinks.Where(k => partIds.Contains(k.PartId)).Select(k => new { k.PartId, k.DrawingId }).ToListAsync())
+                .Select(k => (k.PartId, k.DrawingId)).ToHashSet();
+            var paths = await Torqd.Api.Work.WorkOrderEndpoints.DrawingFolderPathsAsync(db);
             var done = 0;
             var skipped = new List<object>();
-            foreach (var pair in req.Pairs.DistinctBy(x => x.PartId))
+            foreach (var pair in req.Pairs.DistinctBy(x => (x.PartId, x.DrawingId)))
             {
-                // Each pair is checked again: the part is still unlinked and its Drawing number still matches the drawing.
+                // Each pair is checked again. A link that is already there is left as it is. Nothing already linked is removed.
                 if (!parts.TryGetValue(pair.PartId, out var p) || !drawings.TryGetValue(pair.DrawingId, out var d)) { skipped.Add(new { pair.PartId, reason = "Part or drawing no longer exists." }); continue; }
-                if (linked.Contains(p.Id)) { skipped.Add(new { pair.PartId, reason = $"{p.PartNumber} was linked by someone else meanwhile." }); continue; }
-                if (DrawingKeys.Key(p.DrawingNumber) != d.NumberKey || d.NumberKey.Length == 0) { skipped.Add(new { pair.PartId, reason = $"{p.PartNumber}'s Drawing number no longer matches {d.DrawingNumber}." }); continue; }
-                db.PartDrawingLinks.Add(new PartDrawingLink { PartId = p.Id, DrawingId = d.Id, LinkedByName = me, Method = "drawing-number" });
+                if (have.Contains((p.Id, d.Id))) continue;
+                var folderPath = d.FolderId is { } fid && paths.TryGetValue(fid, out var path) ? path : null;
+                if (DrawingMatch.IsOld(d.DrawingNumber, d.Title, folderPath)) { skipped.Add(new { pair.PartId, reason = $"{d.DrawingNumber} is an OLD drawing, so it was skipped." }); continue; }
+                assemblies.TryGetValue(p.Id, out var asm);
+                var method = LinkMethod(p, asm, d);
+                if (method is null) { skipped.Add(new { pair.PartId, reason = $"{p.PartNumber}'s Drawing number no longer matches {d.DrawingNumber}." }); continue; }
+                db.PartDrawingLinks.Add(new PartDrawingLink { PartId = p.Id, DrawingId = d.Id, LinkedByName = me, Method = method });
+                have.Add((p.Id, d.Id));
                 done++;
             }
             await db.SaveChangesAsync();
             if (done > 0) await audit.RecordAsync("edit", "part", "many", $"Linked {done} parts to drawings by Drawing number");
             return Results.Ok(new { linked = done, skipped });
         }).RequireAny(Permissions.PartsLink);
+    }
+
+    /// <summary>drawing-number, sensen or jinbo when the drawing still matches the part. Null when it does not, so the link is not saved.</summary>
+    static string? LinkMethod(Part part, PartAssembly? asm, Drawing drawing)
+    {
+        if (drawing.NumberKey.Length == 0) return null;
+        if (DrawingKeys.Key(part.DrawingNumber) == drawing.NumberKey) return "drawing-number";
+        if (asm is not null && DrawingKeys.Key(asm.SensenNumber) == drawing.NumberKey) return "sensen";
+        if (asm is not null && DrawingMatch.Tokens(asm.JinboPn).Any(t => DrawingMatch.JinboMatches(t, drawing.DrawingNumber))) return "jinbo";
+        return null;
     }
 
     public static async Task<object> PreviewAsync(LinkScope req, TorqdDb db)
@@ -710,14 +739,22 @@ public static class EngineeringEndpoints
         if (req.DrawingId is { } did) drawingsQ = drawingsQ.Where(d => d.Id == did);
         var drawings = await drawingsQ.Select(d => new
         {
-            d.Id, d.DrawingNumber, d.NumberKey,
+            d.Id, d.DrawingNumber, d.NumberKey, d.Title, d.FolderId, d.Vendor,
             revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
         }).ToListAsync();
+        var paths = await Torqd.Api.Work.WorkOrderEndpoints.DrawingFolderPathsAsync(db);
+        string? PathOf(Guid? folderId) => folderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null;
+        bool Old(Guid? folderId, string number, string? title) => DrawingMatch.IsOld(number, title, PathOf(folderId));
         // A number that is on 2+ drawings (same file name in different folders) is ambiguous: it is not matched automatically.
-        var byKey = drawings.Where(d => d.NumberKey.Length > 0).GroupBy(d => d.NumberKey).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First());
+        // OLD drawings are not candidates.
+        var byKey = drawings.Where(d => d.NumberKey.Length > 0 && !Old(d.FolderId, d.DrawingNumber, d.Title))
+            .GroupBy(d => d.NumberKey).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First());
         var allDrawings = await db.Drawings.AsNoTracking().Select(d => new { d.Id, d.DrawingNumber }).ToDictionaryAsync(d => d.Id, d => d.DrawingNumber);
+        var ids = list.Select(p => p.Id).ToList();
+        var assemblies = await db.PartAssemblies.AsNoTracking().Where(a => ids.Contains(a.PartId))
+            .Select(a => new { a.PartId, a.SensenNumber, a.JinboPn }).ToDictionaryAsync(a => a.PartId);
         var links = (await db.PartDrawingLinks.AsNoTracking().Select(k => new { k.PartId, k.DrawingId }).ToListAsync())
-            .GroupBy(k => k.PartId).ToDictionary(x => x.Key, x => x.First().DrawingId);
+            .GroupBy(k => k.PartId).ToDictionary(x => x.Key, x => x.Select(k => k.DrawingId).ToHashSet());
 
         var matches = new List<object>(); var unmatched = new List<object>(); var already = new List<object>();
         var noNumber = 0;
@@ -725,17 +762,46 @@ public static class EngineeringEndpoints
         {
             var key = DrawingKeys.Key(p.DrawingNumber);
             var line = lines.GetValueOrDefault(p.ProductLineId);
-            if (links.TryGetValue(p.Id, out var linkedTo))
+            assemblies.TryGetValue(p.Id, out var asm);
+            var linkedSet = links.GetValueOrDefault(p.Id) ?? [];
+            var senKey = DrawingKeys.Key(asm?.SensenNumber);
+            var tokens = DrawingMatch.Tokens(asm?.JinboPn).ToList();
+            if (linkedSet.Count > 0)
             {
-                if (req.DrawingId is null || byKey.ContainsKey(key) || linkedTo == req.DrawingId)
-                    already.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, linkedDrawing = allDrawings.GetValueOrDefault(linkedTo), same = DrawingKeys.Key(allDrawings.GetValueOrDefault(linkedTo)) == key });
-                continue;
+                var linkedNames = linkedSet.Select(id => allDrawings.GetValueOrDefault(id)).Where(n => n is not null).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+                var linkedDrawing = linkedNames.Count == 0 ? null : string.Join(", ", linkedNames);
+                var same = linkedNames.Count == 1 && DrawingKeys.Key(linkedNames[0]) == key;
+                if (req.DrawingId is null || byKey.ContainsKey(key) || linkedSet.Contains(req.DrawingId.Value))
+                    already.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, linkedDrawing, same });
             }
-            if (key.Length == 0) { if (req.DrawingId is null) noNumber++; continue; }
-            if (byKey.TryGetValue(key, out var d))
-                matches.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, drawingId = d.Id, drawing = d.DrawingNumber, d.revision });
+            var proposed = new List<(Guid Id, string Number, string? Revision, string? Source, string Via)>();
+            void Add(Guid id, string number, string? revision, Guid? folderId, string? title, string? vendor, string via)
+            {
+                if (proposed.Any(x => x.Id == id) || linkedSet.Contains(id)) return;
+                proposed.Add((id, number, revision, DrawingMatch.Label(vendor, PathOf(folderId), title), via));
+            }
+            // A part that already has a drawing keeps it. Its Drawing number is not used to add another one.
+            // Sensen # and Jinbo part # still add any drawing that is not linked yet.
+            if (linkedSet.Count == 0 && key.Length > 0 && byKey.TryGetValue(key, out var byNumber))
+                Add(byNumber.Id, byNumber.DrawingNumber, byNumber.revision, byNumber.FolderId, byNumber.Title, byNumber.Vendor, "Drawing number");
+            if (senKey.Length > 0 && byKey.TryGetValue(senKey, out var bySensen))
+                Add(bySensen.Id, bySensen.DrawingNumber, bySensen.revision, bySensen.FolderId, bySensen.Title, bySensen.Vendor, "Sensen #");
+            if (tokens.Count > 0)
+            {
+                foreach (var d in drawings)
+                {
+                    if (Old(d.FolderId, d.DrawingNumber, d.Title)) continue;
+                    if (tokens.Any(t => DrawingMatch.JinboMatches(t, d.DrawingNumber)))
+                        Add(d.Id, d.DrawingNumber, d.revision, d.FolderId, d.Title, d.Vendor, "Jinbo part #");
+                }
+            }
+            foreach (var m in proposed)
+                matches.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber, drawingId = m.Id, drawing = m.Number, revision = m.Revision, source = m.Source, via = m.Via });
+            if (proposed.Count > 0 || linkedSet.Count > 0) continue;
+            var tried = p.DrawingNumber ?? asm?.SensenNumber ?? (tokens.Count > 0 ? string.Join(", ", tokens) : null);
+            if (string.IsNullOrWhiteSpace(tried)) { if (req.DrawingId is null) noNumber++; }
             else if (req.DrawingId is null)
-                unmatched.Add(new { partId = p.Id, p.PartNumber, line, p.DrawingNumber });
+                unmatched.Add(new { partId = p.Id, p.PartNumber, line, drawingNumber = tried });
         }
         return new { matches, unmatched, alreadyLinked = already, noDrawingNumber = noNumber };
     }

@@ -30,6 +30,10 @@ public record FaiDecision(string? Decision, string? Note);
 public record WoCrewAdd(Guid UserId);
 public record WoDrawingLink(Guid DrawingId);
 
+/// <summary>A drawing already linked to a part, with the revision to open and a Jinbo or Sensen label when one is known.</summary>
+public sealed record PartDrawingPick(Guid Id, string DrawingNumber, string? Title, Guid? RevisionId, string? Revision, string? RevisionStatus, string? FolderPath, string? Vendor, string? Source);
+sealed record WoLinkedDrawing(Guid Id, string Number, string? Title, string? Vendor, string? Revision, Guid? RevisionId, string? FileName, string? Status, DateTime LinkedAt, string? LinkedByName, string? FolderPath, string? Source);
+
 /// <summary>Work orders: every type, opt-in sign-off, repair parts lists and work instructions, FAI drawings and validation forms, crew, closer and clocks.</summary>
 public record WoFillRequest(string? FileName = null);
 
@@ -107,11 +111,12 @@ public static class WorkOrderEndpoints
             foreach (var x in parts)
             {
                 var dwgs = byPart.GetValueOrDefault(x.Id) ?? [];
+                var choose = DrawingMatch.BothVendors(dwgs.Select(d => d.Source));
                 result.Add(new
                 {
                     x.Id, x.PartNumber, x.Description, x.Customer, x.ProductLineId, matched = MatchedNumber(x, q),
                     lineName = await db.ProductLines.Where(l => l.Id == x.ProductLineId).Select(l => l.Name).FirstOrDefaultAsync(),
-                    drawing = dwgs.Count == 0 ? null : dwgs[0],
+                    drawing = choose || dwgs.Count == 0 ? null : dwgs[0],
                     drawings = dwgs,
                 });
             }
@@ -150,16 +155,20 @@ public static class WorkOrderEndpoints
                 .Take(200)
                 .Select(d => new
                 {
-                    d.Id, d.DrawingNumber, d.Title, d.FolderId,
+                    d.Id, d.DrawingNumber, d.Title, d.Vendor, d.FolderId,
                     revisionId = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => (Guid?)r.Id).FirstOrDefault(),
                     revision = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault(),
                     revisionStatus = db.DrawingRevisions.Where(r => r.DrawingId == d.Id).OrderByDescending(r => r.Status == RevisionStatus.Released ? 1 : 0).ThenByDescending(r => r.Seq).Select(r => r.Status).FirstOrDefault(),
                 }).ToListAsync();
             var paths = await DrawingFolderPathsAsync(db);
-            return Results.Ok(found.Select(d => new
+            return Results.Ok(found.Select(d =>
             {
-                d.Id, d.DrawingNumber, d.Title, d.revisionId, d.revision, d.revisionStatus,
-                folderPath = d.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null,
+                var folderPath = d.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null;
+                return new
+                {
+                    d.Id, d.DrawingNumber, d.Title, d.Vendor, d.revisionId, d.revision, d.revisionStatus, folderPath,
+                    source = DrawingMatch.Label(d.Vendor, folderPath, d.Title),
+                };
             }));
         }).RequireAny(Permissions.WoView);
 
@@ -556,8 +565,10 @@ public static class WorkOrderEndpoints
         {
             var r = await LinkedRevisionAsync(db, id, drawingId, ct);
             if (r is null) return Results.NotFound();
-            return download == true ? Results.File(await store.OpenReadAsync(r.StorageKey, ct), r.ContentType, r.FileName)
-                : await FileServing.InlineAsync(r.FileName, r.ContentType, r.StorageKey, store, response, ct);
+            var loc = await DrawingFiles.LocateAsync(db, r, ct);
+            if (loc is null) return Results.NotFound();
+            return download == true ? Results.File(await store.OpenReadAsync(loc.StorageKey, ct), loc.ContentType, loc.FileName)
+                : await FileServing.InlineAsync(loc.FileName, loc.ContentType, loc.StorageKey, store, response, ct);
         }).RequireAny(Permissions.WoView);
 
         g.MapGet("/{id:guid}/drawing/markups", async (Guid id, Guid? drawingId, TorqdDb db, CancellationToken ct) =>
@@ -715,20 +726,20 @@ public static class WorkOrderEndpoints
     }
 
     /// <summary>Every drawing someone already linked to the given parts, each with the revision to use, ordered by drawing number.</summary>
-    public static async Task<Dictionary<Guid, List<object>>> DrawingsForPartsAsync(TorqdDb db, List<Guid> partIds)
+    public static async Task<Dictionary<Guid, List<PartDrawingPick>>> DrawingsForPartsAsync(TorqdDb db, List<Guid> partIds)
     {
-        var result = partIds.Distinct().ToDictionary(id => id, _ => new List<object>());
+        var result = partIds.Distinct().ToDictionary(id => id, _ => new List<PartDrawingPick>());
         if (result.Count == 0) return result;
         var rows = await (from l in db.PartDrawingLinks.AsNoTracking().Where(l => partIds.Contains(l.PartId))
                           join d in db.Drawings.AsNoTracking() on l.DrawingId equals d.Id
                           orderby l.PartId, d.NumberKey
-                          select new { l.PartId, d.Id, d.DrawingNumber, d.Title, d.FolderId }).ToListAsync();
+                          select new { l.PartId, d.Id, d.DrawingNumber, d.Title, d.FolderId, d.Vendor }).ToListAsync();
         var paths = await DrawingFolderPathsAsync(db);
         foreach (var row in rows)
         {
             var rev = await CurrentRevisionAsync(db, row.Id);
-            result[row.PartId].Add(new { row.Id, row.DrawingNumber, row.Title, revisionId = rev?.Id, revision = rev?.Revision, revisionStatus = rev?.Status,
-                folderPath = row.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null });
+            var folderPath = row.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null;
+            result[row.PartId].Add(new PartDrawingPick(row.Id, row.DrawingNumber, row.Title, rev?.Id, rev?.Revision, rev?.Status, folderPath, row.Vendor, DrawingMatch.Label(row.Vendor, folderPath, row.Title)));
         }
         return result;
     }
@@ -828,8 +839,13 @@ public static class WorkOrderEndpoints
             w.DrawingId = null; w.DrawingRevisionId = null; w.DrawingNumber = null; w.DrawingRevision = null;
             if (type.Kind == WoKind.Fai && part is not null)
             {
-                var (d, rev) = await LinkedDrawingAsync(db, part.Id);
-                if (d is not null) { w.DrawingId = d.Id; w.DrawingNumber = d.DrawingNumber; w.DrawingRevisionId = rev?.Id; w.DrawingRevision = rev?.Revision; }
+                var picks = (await DrawingsForPartsAsync(db, [part.Id])).GetValueOrDefault(part.Id) ?? [];
+                // Jinbo and Sensen are both linked: the tech picks the one that matches the unit. One drawing still comes in on its own.
+                if (!DrawingMatch.BothVendors(picks.Select(p => p.Source)) && picks.Count > 0)
+                {
+                    var pick = picks[0];
+                    w.DrawingId = pick.Id; w.DrawingNumber = pick.DrawingNumber; w.DrawingRevisionId = pick.RevisionId; w.DrawingRevision = pick.Revision;
+                }
             }
         }
         if (type.Kind == WoKind.Repair)
@@ -1098,19 +1114,25 @@ public static class WorkOrderEndpoints
                               join r in db.DrawingRevisions.AsNoTracking() on l.DrawingRevisionId equals r.Id into rj
                               from r in rj.DefaultIfEmpty()
                               orderby d.NumberKey
-                              select new { id = d.Id, number = d.DrawingNumber, title = d.Title, revision = r != null ? r.Revision : null, revisionId = l.DrawingRevisionId, fileName = r != null ? r.FileName : null, status = r != null ? r.Status : null, l.LinkedAt, l.LinkedByName, folderId = d.FolderId }).ToListAsync();
+                              select new { id = d.Id, number = d.DrawingNumber, title = d.Title, vendor = d.Vendor, revision = r != null ? r.Revision : null, revisionId = l.DrawingRevisionId, fileName = r != null ? r.FileName : null, status = r != null ? r.Status : null, l.LinkedAt, l.LinkedByName, folderId = d.FolderId }).ToListAsync();
         var folderPaths = await DrawingFolderPathsAsync(db);
         string? PathOf(Guid? folderId) => folderId is { } fid && folderPaths.TryGetValue(fid, out var p) ? p : null;
-        var drawings = drawingRows.Select(x => new { x.id, x.number, x.title, x.revision, x.revisionId, x.fileName, x.status, x.LinkedAt, x.LinkedByName, folderPath = PathOf(x.folderId) }).ToList();
+        var drawings = drawingRows.Select(x =>
+        {
+            var folderPath = PathOf(x.folderId);
+            return new WoLinkedDrawing(x.id, x.number, x.title, x.vendor, x.revision, x.revisionId, x.fileName, x.status, x.LinkedAt, x.LinkedByName, folderPath, DrawingMatch.Label(x.vendor, folderPath, x.title));
+        }).ToList();
         // Older FAI orders stored a drawing on the order row before the link table existed; show that if there are no link rows yet.
         if (drawings.Count == 0 && w.DrawingId is { } snapId && w.DrawingNumber is not null)
         {
             var drawingFile = w.DrawingRevisionId is { } drid ? await db.DrawingRevisions.AsNoTracking().Where(r => r.Id == drid).Select(r => new { r.FileName, r.Status }).FirstOrDefaultAsync() : null;
-            var snap = await db.Drawings.AsNoTracking().Where(d => d.Id == snapId).Select(d => new { d.Title, d.FolderId }).FirstOrDefaultAsync();
-            drawings.Add(new { id = snapId, number = w.DrawingNumber, title = snap?.Title, revision = w.DrawingRevision, revisionId = w.DrawingRevisionId, fileName = drawingFile?.FileName, status = drawingFile?.Status, LinkedAt = w.CreatedAt, LinkedByName = w.CreatedByName, folderPath = PathOf(snap?.FolderId) });
+            var snap = await db.Drawings.AsNoTracking().Where(d => d.Id == snapId).Select(d => new { d.Title, d.FolderId, d.Vendor }).FirstOrDefaultAsync();
+            var folderPath = PathOf(snap?.FolderId);
+            drawings.Add(new WoLinkedDrawing(snapId, w.DrawingNumber, snap?.Title, snap?.Vendor, w.DrawingRevision, w.DrawingRevisionId, drawingFile?.FileName, drawingFile?.Status, w.CreatedAt, w.CreatedByName, folderPath, DrawingMatch.Label(snap?.Vendor, folderPath, snap?.Title)));
         }
         var drawing = drawings.Count == 0 ? null : drawings[0];
-        var partDrawings = w.PartId is { } pid ? (await DrawingsForPartsAsync(db, [pid])).GetValueOrDefault(pid) ?? [] : [];
+        List<PartDrawingPick> partDrawings = [];
+        if (w.PartId is { } pid) partDrawings = (await DrawingsForPartsAsync(db, [pid])).GetValueOrDefault(pid) ?? [];
         var blank = w.ValidationFormId is { } vid ? await db.FormTemplates.AsNoTracking().Where(t => t.Id == vid)
             .Select(t => new { t.Id, t.Title, name = db.Files.Where(f => f.Id == t.FileId).Select(f => f.Name).FirstOrDefault(), version = db.Files.Where(f => f.Id == t.FileId).Select(f => f.CurrentVersion).FirstOrDefault() }).FirstOrDefaultAsync() : null;
         var filledRec = blank is null ? null : await db.FilledForms.AsNoTracking().Where(f => f.WorkOrderId == w.Id && f.TemplateId == blank.Id).OrderBy(f => f.CreatedAt).FirstOrDefaultAsync();

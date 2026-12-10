@@ -13,10 +13,17 @@ public static class PartAssemblyFields
     [
         (nameof(PartAssembly.OreillyPn), "OREILLY PN"), (nameof(PartAssembly.NapaPn), "NAPA PN"), (nameof(PartAssembly.NapaCaPn), "NAPA CA PN"),
         (nameof(PartAssembly.NissanPn), "NISSAN PN"), (nameof(PartAssembly.NapaUsPn), "NAPA US PN"), (nameof(PartAssembly.SensenNumber), "DRAWING NUMBER (SENSEN #)"),
+        (nameof(PartAssembly.JinboPn), "JINBO PART #"),
         (nameof(PartAssembly.TopNutPn), "TOP NUT PN"), (nameof(PartAssembly.SpringPn), "SPRING PN"), (nameof(PartAssembly.SpringSeatPn), "SPRING SEAT PN"),
         (nameof(PartAssembly.SpringRestPn), "SPRING REST PN"), (nameof(PartAssembly.TopMountPn), "TOP MOUNT PN"),
     ];
+    /// <summary>Other headers the same column is written under. The first header in <see cref="All"/> is the one a missing-column note uses.</summary>
+    public static readonly Dictionary<string, string[]> Aliases = new()
+    {
+        [nameof(PartAssembly.JinboPn)] = ["JINBO PART", "JINBO PN", "JINBO #", "JINBO PART NUMBER"],
+    };
     public static readonly string[] Names = All.Select(f => f.Name).ToArray();
+    public static int MaxLength(string name) => name == nameof(PartAssembly.JinboPn) ? 500 : 100;
     static readonly Dictionary<string, System.Reflection.PropertyInfo> Props = typeof(PartAssembly).GetProperties().ToDictionary(p => p.Name);
     public static string? Get(PartAssembly a, string name) => (string?)Props[name].GetValue(a);
     public static void Set(PartAssembly a, string name, string? v) => Props[name].SetValue(a, string.IsNullOrWhiteSpace(v) ? null : v.Trim());
@@ -55,7 +62,7 @@ public static class AssemblyEndpoints
             foreach (var n in PartAssemblyFields.Names)
             {
                 if (!given.TryGetValue(n, out var v)) continue;
-                if (v is not null && v.Trim().Length > 100) return Validate.Problem("A part number is longer than 100 characters.");
+                if (v is not null && v.Trim().Length > PartAssemblyFields.MaxLength(n)) return Validate.Problem("A part number is too long.");
                 PartAssemblyFields.Set(a, n, v);
             }
             a.UpdatedAt = DateTime.UtcNow; a.UpdatedByName = (await current.GetAsync())?.DisplayName;
@@ -87,7 +94,15 @@ public static class AssemblyEndpoints
                 var hdr = table.Rows[i].Select(h => h.Trim().ToUpperInvariant()).ToList();
                 if (!hdr.Contains("OREILLY PN")) continue;
                 headerRow = i;
-                foreach (var (n, h) in PartAssemblyFields.All) { var c = hdr.IndexOf(h); if (c >= 0) cols[n] = c; }
+                foreach (var (n, h) in PartAssemblyFields.All)
+                {
+                    var c = hdr.IndexOf(h);
+                    if (c < 0 && PartAssemblyFields.Aliases.TryGetValue(n, out var aliases))
+                    {
+                        foreach (var a in aliases) { var at = hdr.IndexOf(a); if (at >= 0) { c = at; break; } }
+                    }
+                    if (c >= 0) cols[n] = c;
+                }
                 upcCol = hdr.IndexOf("UPC CODE");
             }
             if (headerRow < 0) return Validate.Problem("No OREILLY PN column was found in the first 10 rows.");
@@ -110,7 +125,7 @@ public static class AssemblyEndpoints
                 foreach (var p in hits)
                 {
                     string outcome, message = "";
-                    if (vals.Values.Any(v => v is { Length: > 100 }) || upc is { Length: > 14 }) { outcome = "invalid"; message = "A value is too long (part numbers up to 100 characters, UPC up to 14)."; }
+                    if (vals.Any(kv => kv.Value is { } s && s.Length > PartAssemblyFields.MaxLength(kv.Key)) || upc is { Length: > 14 }) { outcome = "invalid"; message = "A value is too long (part numbers up to 100 characters, a Jinbo part # up to 500, UPC up to 14)."; }
                     else if (!used.Add(p!.Id)) { outcome = "skip"; message = "Another row already matched this part. The first row is used."; }
                     else
                     {

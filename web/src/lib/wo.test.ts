@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTypesNamed, clock, isOverdue, todayYmd, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
+import { activeTypesNamed, clock, drawingSource, hasJinboAndSensen, isOverdue, todayYmd, code128, CODE128_PATTERNS, fullWindowFeatures, hours, totalSeconds, typeIdsNamed, typesForNewOrder } from "./wo";
 
 describe("code128", () => {
   it("has a complete, well-formed pattern table", () => {
@@ -80,5 +80,18 @@ describe("due dates", () => {
     expect(isOverdue({ status: "Closed", dueDate: "2026-12-01" }, today)).toBe(false);
     expect(isOverdue({ status: "Done", dueDate: "2026-12-01" }, today)).toBe(false);
     expect(isOverdue({ status: "New", dueDate: null }, today)).toBe(false);
+  });
+});
+
+describe("Jinbo and Sensen drawings", () => {
+  it("uses the source label and notices when both are on the part", () => {
+    expect(drawingSource({ source: "Jinbo", vendor: "Sensen" })).toBe("Jinbo");
+    expect(drawingSource({ vendor: "Sensen" })).toBe("Sensen");
+    expect(drawingSource({ vendor: "  " })).toBeNull();
+    expect(drawingSource(null)).toBeNull();
+    const rows = [{ source: "Jinbo" }, { source: "Sensen" }, { source: null }];
+    expect(hasJinboAndSensen(rows)).toBe(true);
+    expect(hasJinboAndSensen([{ source: "Jinbo" }, { source: "Jinbo" }])).toBe(false);
+    expect(hasJinboAndSensen([{ vendor: "sensen" }, { source: "jinbo" }])).toBe(true);
   });
 });

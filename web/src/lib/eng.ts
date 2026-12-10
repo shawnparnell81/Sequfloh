@@ -8,7 +8,10 @@ export type PartRow = {
   updatedAt: string; updatedByName: string | null; drawing: DrawingChip | null;
 };
 export type PartList = { counts: { all: number; noDrawing: number; linked: number; recent: number }; rows: PartRow[] };
-export type LinkedDrawing = DrawingChip & { revisionId: string | null; fileName: string | null; linkedAt: string; linkedByName: string | null; method: string };
+export type LinkedDrawing = DrawingChip & {
+  revisionId: string | null; fileName: string | null; linkedAt: string; linkedByName: string | null; method: string;
+  vendor?: string | null; source?: string | null; folderPath?: string | null;
+};
 export type PartDetail = Omit<PartRow, "drawing" | "drawings" | "brands"> & {
   lineName: string; createdAt: string; createdByName: string | null;
   drawing: LinkedDrawing | null;
@@ -26,12 +29,19 @@ export type PartDetail = Omit<PartRow, "drawing" | "drawings" | "brands"> & {
 /** Component and cross part numbers of a CSA assembly, exactly as written. */
 export type AssemblyValues = Record<(typeof assemblyFields)[number][0], string | null>;
 export type PartAssembly = { values: AssemblyValues; updatedAt: string; updatedByName: string | null; sensenDrawing: { id: string; drawingNumber: string } | null };
-export const assemblyFields = [
-  ["topNutPn", "Top nut PN"], ["springPn", "Spring PN"], ["springSeatPn", "Spring seat PN"], ["springRestPn", "Spring rest PN"], ["topMountPn", "Top mount PN"],
-  ["sensenNumber", "Drawing number (SENSEN #)"], ["oreillyPn", "O'Reilly PN"], ["napaPn", "NAPA PN"], ["napaUsPn", "NAPA US PN"], ["napaCaPn", "NAPA CA PN"], ["nissanPn", "Nissan PN"],
+/** Cross-reference numbers on a CSA part card, in the order Shawn's sheet lists them. */
+export const crossRefFields = [
+  ["jinboPn", "Jinbo Part #"], ["sensenNumber", "Sensen #"], ["oreillyPn", "OR #"], ["nissanPn", "Nissan VA #"],
+  ["napaUsPn", "NAPA US #"], ["napaCaPn", "NAPA CA #"], ["napaPn", "NAPA PN"],
 ] as const;
+/** Component part numbers on a CSA part card. */
+export const componentFields = [
+  ["springSeatPn", "Spring Seat PN"], ["springRestPn", "Spring Rest #"], ["topNutPn", "Top Nut PN / Size"],
+  ["springPn", "Coil Spring PN"], ["topMountPn", "Top Mount PN"],
+] as const;
+export const assemblyFields = [...crossRefFields, ...componentFields] as const;
 export type DrawingRow = {
-  folderId?: string | null; folderName?: string | null;
+  folderId?: string | null; folderName?: string | null; vendor?: string | null; source?: string | null;
   id: string; drawingNumber: string; title: string | null; productLineId: string | null; lineName: string | null; checkedOutByName: string | null;
   updatedAt: string; revision: string | null; status: string | null; fileName: string | null; parts: number;
 };
@@ -40,7 +50,7 @@ export type RevisionRec = {
   createdAt: string; createdByName: string | null; statusChangedAt: string | null; statusChangedByName: string | null; markups: number;
 };
 export type DrawingDetail = {
-  folderId?: string | null; folderName?: string | null;
+  folderId?: string | null; folderName?: string | null; vendor?: string | null; source?: string | null; sourceFileId?: string | null;
   id: string; drawingNumber: string; title: string | null; productLineId: string | null; lineName: string | null;
   checkedOutById: string | null; checkedOutByName: string | null; checkedOutAt: string | null;
   createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
@@ -49,7 +59,7 @@ export type DrawingDetail = {
 };
 export type MarkupRec = { id: string; page: number; kind: "pen" | "box" | "note"; geometry: number[]; color: string; text: string | null; createdAt: string; createdByName: string | null; createdById: string | null };
 export type LinkPreview = {
-  matches: { partId: string; partNumber: string; line: string; drawingNumber: string; drawingId: string; drawing: string; revision: string | null }[];
+  matches: { partId: string; partNumber: string; line: string; drawingNumber: string; drawingId: string; drawing: string; revision: string | null; source?: string | null; via?: string | null }[];
   unmatched: { partId: string; partNumber: string; line: string; drawingNumber: string }[];
   alreadyLinked: { partId: string; partNumber: string; line: string; drawingNumber: string | null; linkedDrawing: string; same: boolean }[];
   noDrawingNumber: number;
