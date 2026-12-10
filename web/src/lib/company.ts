@@ -42,14 +42,47 @@ export function setThemePref(t: ThemePref) {
   themeListeners.forEach((l) => l(t));
 }
 
+/** Each person's own accent color, high contrast and soft cards, kept in this browser. */
+export type Look = { accent: string | null; contrast: boolean; soft: boolean };
+export const NO_LOOK: Look = { accent: null, contrast: false, soft: false };
+export const LOOK_KEY = "torqd.look";
+export const ACCENTS: [string, string][] = [
+  ["#0f766e", "Teal"], ["#2563eb", "Blue"], ["#7c3aed", "Violet"], ["#db2777", "Pink"], ["#ea580c", "Orange"], ["#15803d", "Green"],
+];
+const lookListeners = new Set<(l: Look) => void>();
+
+export function parseLook(raw: string | null): Look {
+  try {
+    const v = JSON.parse(raw ?? "{}") as Partial<Look>;
+    return { accent: typeof v.accent === "string" && /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : null, contrast: v.contrast === true, soft: v.soft === true };
+  } catch { return NO_LOOK; }
+}
+
+export function look(): Look {
+  try { return parseLook(localStorage.getItem(LOOK_KEY)); } catch { return NO_LOOK; }
+}
+
+/** The main color on screen: the person's accent, else the company color, else the stylesheet's own. */
+export const mainColor = (c: Company, l: Look) => l.accent ?? c.color;
+
+export function setLook(change: Partial<Look>) {
+  const next = { ...look(), ...change };
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify(next)); } catch { /* private browsing */ }
+  applyCompany(current);
+  lookListeners.forEach((l) => l(next));
+}
+
 export function applyCompany(c: Company) {
   current = c;
   const root = document.documentElement;
   const dark = effectiveMode(c) === "dark";
+  const l = look();
   for (const v of VARS) root.style.removeProperty(v);
-  for (const [k, v] of Object.entries(colorVars(c.color, dark))) root.style.setProperty(k, v);
+  for (const [k, v] of Object.entries(colorVars(mainColor(c, l), dark))) root.style.setProperty(k, v);
   if (dark) root.dataset.theme = "dark"; else delete root.dataset.theme;
-  listeners.forEach((l) => l(c));
+  if (l.contrast) root.dataset.contrast = "high"; else delete root.dataset.contrast;
+  if (l.soft) root.dataset.cards = "soft"; else delete root.dataset.cards;
+  listeners.forEach((x) => x(c));
 }
 
 export function loadCompany() {
@@ -66,4 +99,10 @@ export function useThemePref(): ThemePref {
   const [t, setT] = useState(themePref);
   useEffect(() => { themeListeners.add(setT); return () => { themeListeners.delete(setT); }; }, []);
   return t;
+}
+
+export function useLook(): Look {
+  const [l, setL] = useState(look);
+  useEffect(() => { lookListeners.add(setL); return () => { lookListeners.delete(setL); }; }, []);
+  return l;
 }

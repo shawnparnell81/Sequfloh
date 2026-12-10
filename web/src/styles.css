@@ -59,7 +59,7 @@ a { color: inherit; }
 /* ---------- Account ---------- */
 .me-wrap { position: relative; }
 .me { width: 32px; height: 32px; border-radius: 50%; background: var(--brand-tint); color: var(--brand); border: 0; font-weight: 700; font-size: 12px; }
-.me-menu { position: absolute; right: 0; top: 42px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); min-width: 220px; z-index: 40; overflow: hidden; }
+.me-menu { position: absolute; right: 0; top: 42px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); min-width: 220px; z-index: 40; overflow: hidden auto; max-height: calc(100dvh - 170px); } /* room for the top bar and the phone dock, so Sign out is always reachable */
 .me-name { padding: 12px; font-weight: 600; border-bottom: 1px solid var(--rule); }
 .me-name small { display: block; font-family: var(--mono); font-weight: 400; color: var(--ink-2); font-size: 11.5px; }
 .me-menu button { width: 100%; text-align: left; padding: 10px 12px; background: none; border: 0; font-weight: 600; }
@@ -80,6 +80,9 @@ a { color: inherit; }
 .me-theme span { font-size: 12px; color: var(--ink-3); margin-right: 4px; }
 .me-menu .me-theme button { width: auto; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
 .me-menu .me-theme button.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.me-menu .me-theme .swatch { width: 22px; height: 22px; padding: 0; border: 2px solid var(--surface); box-shadow: 0 0 0 1px var(--line-2); }
+.me-menu .me-theme .swatch.company { background: #1f4e5a; }
+.me-menu .me-theme .swatch.on { box-shadow: 0 0 0 2px var(--ink); }
 .bell-wrap { position: relative; }
 .bell { position: relative; width: 32px; height: 32px; border-radius: 50%; border: 0; background: transparent; color: inherit; display: grid; place-items: center; cursor: pointer; }
 .bell:hover { background: rgba(255,255,255,.12); }
@@ -1242,6 +1245,17 @@ label.pick-row.person { cursor: pointer; }
   }
   html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea { background: var(--surface); color: var(--ink); border-color: var(--line-2); }
   html[data-theme="dark"] .stations a.on, html[data-theme="dark"] .me { color: var(--ink); }
+}
+
+/* Personal look (account menu). Screen only, so printouts are unchanged. */
+@media screen {
+  html[data-contrast="high"] { --line: #79838d; --line-2: #4a545e; --rule: #79838d; --ink: #000; --ink-2: #1c2329; --ink-3: #39424a; }
+  html[data-theme="dark"][data-contrast="high"] { --line: #7d8c95; --line-2: #a3b0b8; --rule: #7d8c95; --ink: #fff; --ink-2: #e9eef1; --ink-3: #c9d2d8; }
+  html[data-contrast="high"] :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  html[data-contrast="high"] .content a:not(.btn) { text-decoration: underline; }
+  html[data-cards="soft"] { --radius: 10px; --radius-lg: 16px; --shadow-sm: 0 1px 3px rgba(16, 24, 40, .05), 0 6px 16px rgba(16, 24, 40, .06); --shadow-md: 0 14px 36px rgba(16, 24, 40, .14); }
+  html[data-cards="soft"] .record, html[data-cards="soft"] .grid-table, html[data-cards="soft"] .side-card, html[data-cards="soft"] .doc-tile, html[data-cards="soft"] .counter { border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+  html[data-cards="soft"] .btn { border-radius: 999px; }
 }
 
 /* Back button (shared shell) */
