@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accentCss, colorVars, effectiveMode, logoUrl, mainColor, NO_COMPANY, NO_LOOK, parseLook } from "./company";
+import { accentCss, colorVars, prefKey, effectiveMode, logoUrl, mainColor, NO_COMPANY, NO_LOOK, parseLook } from "./company";
 
 describe("company settings", () => {
   it("sets no colors when none is picked, so the app looks as it does now", () => {
@@ -44,5 +44,13 @@ describe("accentCss", () => {
     expect(css.startsWith("@media screen { :root {")).toBe(true);
     expect(css).toContain("--brand: #7c3aed !important;");
     expect(accentCss({})).toBe("");
+  });
+});
+
+describe("prefKey", () => {
+  it("keys personal choices by person, and stores nothing when signed out", () => {
+    expect(prefKey("torqd.look", "u1")).toBe("torqd.look:u1");
+    expect(prefKey("torqd.look", "u2")).not.toBe(prefKey("torqd.look", "u1"));
+    expect(prefKey("torqd.theme", "")).toBe("");
   });
 });

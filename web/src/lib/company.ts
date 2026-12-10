@@ -23,13 +23,38 @@ export function colorVars(color: string | null, dark = false): Record<string, st
 
 const VARS = Object.keys(colorVars("#000000"));
 
-/** Each person's own light or dark choice, kept in this browser. Blank follows Admin · Company. */
+/**
+ * Personal look and light/dark choices are kept in this browser under the signed-in person's id, so a
+ * shared floor PC shows each person their own choices. Signed out, the company look shows.
+ */
+const OWNER_KEY = "torqd.prefs-owner";
+let owner = (() => { try { return localStorage.getItem(OWNER_KEY) ?? ""; } catch { return ""; } })();
+export const prefKey = (base: string, who: string = owner) => (who ? `${base}:${who}` : "");
+const readPref = (base: string) => { const k = prefKey(base); try { return k ? localStorage.getItem(k) : null; } catch { return null; } };
+const writePref = (base: string, v: string | null) => {
+  const k = prefKey(base);
+  try { if (!k) return; if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private browsing */ }
+};
+
+export function setPrefsOwner(id: string | null) {
+  const next = id ?? "";
+  if (next === owner) return;
+  owner = next;
+  try { if (next) localStorage.setItem(OWNER_KEY, next); else localStorage.removeItem(OWNER_KEY); } catch { /* private browsing */ }
+  applyCompany(current);
+  const t = themePref(), l = look();
+  themeListeners.forEach((x) => x(t));
+  lookListeners.forEach((x) => x(l));
+}
+
+/** Each person's own light or dark choice. Blank follows Admin · Company. */
 export type ThemePref = "" | "light" | "dark";
 export const THEME_KEY = "torqd.theme";
 const themeListeners = new Set<(t: ThemePref) => void>();
 
 export function themePref(): ThemePref {
-  try { const t = localStorage.getItem(THEME_KEY); return t === "light" || t === "dark" ? t : ""; } catch { return ""; }
+  const t = readPref(THEME_KEY);
+  return t === "light" || t === "dark" ? t : "";
 }
 
 export function effectiveMode(c: Company, pref: ThemePref = themePref()): "light" | "dark" {
@@ -37,12 +62,12 @@ export function effectiveMode(c: Company, pref: ThemePref = themePref()): "light
 }
 
 export function setThemePref(t: ThemePref) {
-  try { if (t) localStorage.setItem(THEME_KEY, t); else localStorage.removeItem(THEME_KEY); } catch { /* private browsing */ }
+  writePref(THEME_KEY, t || null);
   applyCompany(current);
   themeListeners.forEach((l) => l(t));
 }
 
-/** Each person's own accent color, high contrast and soft cards, kept in this browser. */
+/** Each person's own accent color, high contrast and soft cards. */
 export type Look = { accent: string | null; contrast: boolean; soft: boolean };
 export const NO_LOOK: Look = { accent: null, contrast: false, soft: false };
 export const LOOK_KEY = "torqd.look";
@@ -59,7 +84,7 @@ export function parseLook(raw: string | null): Look {
 }
 
 export function look(): Look {
-  try { return parseLook(localStorage.getItem(LOOK_KEY)); } catch { return NO_LOOK; }
+  return parseLook(readPref(LOOK_KEY));
 }
 
 /** The main color on screen: the person's accent, else the company color, else the stylesheet's own. Printouts use the company color. */
@@ -67,7 +92,7 @@ export const mainColor = (c: Company, l: Look) => l.accent ?? c.color;
 
 export function setLook(change: Partial<Look>) {
   const next = { ...look(), ...change };
-  try { localStorage.setItem(LOOK_KEY, JSON.stringify(next)); } catch { /* private browsing */ }
+  writePref(LOOK_KEY, JSON.stringify(next));
   applyCompany(current);
   lookListeners.forEach((l) => l(next));
 }
