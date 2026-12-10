@@ -9,6 +9,7 @@ import { floorProjects, hrs, type ProjectRow } from "../../lib/projects";
 import { useWoActions } from "../wo/actions";
 import { NewInspectionButton, clockChanged } from "../../lib/floor";
 import { DueTag } from "../../components/DueTag";
+import { SkeletonBoard } from "../../components/Skeleton";
 
 const POLL_MS = 10_000;
 
@@ -120,7 +121,7 @@ export function ShopFloor() {
             <button className={filter === "overdue" ? "on" : ""} onClick={() => setFilter("overdue")}>Overdue{overdue > 0 ? ` (${overdue})` : ""}</button>
             <button className="ghost" onClick={() => window.print()}>Print board</button>
           </div>
-          {!board && <div className="busy">Loading the floor…</div>}
+          {!board && <SkeletonBoard label="Loading the floor…" />}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
           )}

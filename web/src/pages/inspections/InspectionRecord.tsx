@@ -13,6 +13,7 @@ import { isWordDoc } from "../../lib/files";
 import { useDropdown } from "../../lib/dropdowns";
 import { DueTag } from "../../components/DueTag";
 import { AQLS, LEVELS, aqlPlan, type Level } from "../../lib/aql";
+import { Loading } from "../../components/Skeleton";
 
 type Attached = { id: string; name: string; size: number; createdAt: string; createdByName: string | null };
 
@@ -170,7 +171,7 @@ export function InspectionRecord() {
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (manage) api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => setPeople([])); }, [manage]);
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
-  if (!r) return <section className="content">{error ? <div className="error">{error}</div> : <div className="busy">Opening request…</div>}</section>;
+  if (!r) return <section className="content">{error ? <div className="error">{error}</div> : <Loading label="Opening request…" />}</section>;
 
   const openConvert = () => api<WoType[]>("/api/wo-types").then((t) => { const on = activeTypesNamed(t, "Inspection request"); setConvert(on); setTypeId(on[0]?.id ?? ""); }).catch((e) => setError(e.message));
 
