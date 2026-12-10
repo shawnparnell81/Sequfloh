@@ -164,14 +164,20 @@ public sealed class MonthlyQualityService(TorqdDb db, IFileStore storage, Curren
         return await DetailAsync(report, ct);
     }
 
+    /// <summary>Finalize and Delete take turns, so a draft can't be deleted while any month whose trend uses it is being finalized.</summary>
+    Task LockFinalsAsync(CancellationToken ct) => db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7210391)", ct);
+
     public async Task<object?> FinalizeAsync(Guid id, CancellationToken ct)
     {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockFinalsAsync(ct);
         var report = await db.MonthlyQualityReports.FirstOrDefaultAsync(r => r.Id == id, ct);
         if (report is null) return null;
         if (report.Status == "Final") throw new AppException("This report is already final.");
         var me = await current.GetAsync();
         report.Status = "Final"; report.FinalizedAt = DateTime.UtcNow; report.FinalizedById = me?.Id; report.FinalizedByName = me?.DisplayName;
         await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         await audit.RecordAsync("edit", Entity, report.Id.ToString(), $"Finalized {MonthlyReportLayout.Title(report.Year, report.Month)}.");
         return await DetailAsync(report, ct);
     }
@@ -193,8 +199,7 @@ public sealed class MonthlyQualityService(TorqdDb db, IFileStore storage, Curren
     public async Task<object?> DeleteAsync(Guid id, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Holds the row so a Finalize running at the same moment waits for this delete to finish or fail.
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM monthly_quality_reports WHERE \"Id\" = {id} FOR UPDATE", ct);
+        await LockFinalsAsync(ct);
         var report = await db.MonthlyQualityReports.FirstOrDefaultAsync(r => r.Id == id, ct);
         if (report is null) return null;
         if (report.Status == "Final") throw new AppException("A final report stays as the record for that month. Reopen it first to delete it.");
