@@ -46,6 +46,7 @@ const ProcedureFile = lazy(() => reloadOnFail(import("./pages/eng/Procedures")).
 const Calibration = lazy(() => reloadOnFail(import("./pages/eng/EngWorkbook")).then((m) => ({ default: m.Calibration })));
 const MasterDocuments = lazy(() => reloadOnFail(import("./pages/eng/EngWorkbook")).then((m) => ({ default: m.MasterDocuments })));
 const ProductLines = lazy(() => reloadOnFail(import("./pages/eng/ProductLines")).then((m) => ({ default: m.ProductLines })));
+const MyDayHome = lazy(() => reloadOnFail(import("./pages/home/MyDayHome")).then((m) => ({ default: m.MyDayHome })));
 const QualityDashboard = lazy(() => reloadOnFail(import("./pages/quality/QualityDashboard")).then((m) => ({ default: m.QualityDashboard })));
 const ShopFloor = lazy(() => reloadOnFail(import("./pages/floor/ShopFloor")).then((m) => ({ default: m.ShopFloor })));
 const WorkOrders = lazy(() => reloadOnFail(import("./pages/wo/WorkOrders")).then((m) => ({ default: m.WorkOrders })));
@@ -149,6 +150,7 @@ export function App() {
           {can("wo.view") && <Route path="/work-orders" element={<WorkOrders />} />}
           {can("wo.create") && <Route path="/work-orders/new" element={<NewWorkOrder />} />}
           {can("wo.view") && <Route path="/work-orders/:id" element={<WoRecord />} />}
+          <Route path="/my-day" element={<MyDayHome />} />
           <Route path="/time" element={<Time />} />
           {can("inspections.view") && <Route path="/inspections" element={<Inspections />} />}
           {can("inspections.view") && <Route path="/inspections/:id" element={<InspectionRecord />} />}
