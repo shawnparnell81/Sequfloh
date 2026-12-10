@@ -26,6 +26,7 @@ export function SearchBar() {
   const [camera, setCamera] = useState(false);
   const [note, setNote] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const hitsFor = useRef("");
   const navigate = useNavigate();
   const { can } = useAuth();
   const fail = (m: string) => { setNote(m); setHits([]); setOpen(true); };
@@ -69,6 +70,7 @@ export function SearchBar() {
       setQ("");
       return;
     }
+    hitsFor.current = t;
     setHits(fromScan ? found : [...actions, ...findScreens(t, can, 3), ...found.filter((h) => h.kind !== "page"), ...findScreens(t, can).slice(3)]);
     setNote(fromScan && found.length === 0 ? `Nothing matches scan "${t}".` : "");
     setOpen(true);
@@ -108,9 +110,11 @@ export function SearchBar() {
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
-            const exact = hits.filter((h) => h.exact);
+            // Results still on screen may be for what was typed before; Enter never runs an action from those.
+            const fresh = hits.filter((h) => !h.run || hitsFor.current === q.trim());
+            const exact = fresh.filter((h) => h.exact);
             if (exact.length === 1) go(exact[0]);
-            else if (hits.length > 0) go(hits[0]);
+            else if (fresh.length > 0) go(fresh[0]);
             else run(q, true);
           }
           if (e.key === "Escape") setOpen(false);
