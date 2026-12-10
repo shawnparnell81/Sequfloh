@@ -61,6 +61,7 @@ function TravelerDoc({ w }: { w: WoDetail }) {
       <dt>Description</dt><dd>{w.partDescription ?? "—"}</dd>
       <dt>Customer</dt><dd>{w.customer ?? "—"}</dd>
       <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
+      {w.siteName && <><dt>Site</dt><dd>{w.siteName}</dd></>}
       <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
       <dt>Status</dt><dd>{w.status}</dd>
       {(w.drawings?.length ? w.drawings : w.drawing ? [w.drawing] : []).map((d) => (

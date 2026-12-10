@@ -18,6 +18,42 @@ export function usePriorities(): string[] {
 }
 export const forgetPriorities = () => { prioCache = null; };
 
+export function usePeople(): { id: string; displayName: string }[] {
+  const [people, setPeople] = useState<{ id: string; displayName: string }[]>([]);
+  useEffect(() => { api<{ id: string; displayName: string }[]>("/api/wo/people").then(setPeople).catch(() => setPeople([])); }, []);
+  return people;
+}
+
+export function useSites(): { id: string; name: string }[] {
+  const [sites, setSites] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => { api<{ id: string; name: string }[]>("/api/sites/options").then(setSites).catch(() => setSites([])); }, []);
+  return sites;
+}
+
+/** Assign to and Site. Both optional. Options come from the people list and the sites list; nothing is filled in. */
+export function AssignSiteFields({ assignTo, siteId, onAssign, onSite, showAssign = true, assignName, siteName }: {
+  assignTo?: string; siteId: string; onAssign?: (id: string) => void; onSite: (id: string) => void; showAssign?: boolean; assignName?: string | null; siteName?: string | null;
+}) {
+  const people = usePeople();
+  const sites = useSites();
+  return <>
+    {showAssign && <label>Assign to <small>optional</small>
+      <select aria-label="Assign to" value={assignTo ?? ""} onChange={(e) => onAssign?.(e.target.value)}>
+        <option value="">Unassigned</option>
+        {people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
+        {assignTo && !people.some((p) => p.id === assignTo) && <option value={assignTo}>{assignName || "Assigned"}</option>}
+      </select>
+    </label>}
+    <label>Site <small>optional</small>
+      <select aria-label="Site" value={siteId} onChange={(e) => onSite(e.target.value)}>
+        <option value="">No site</option>
+        {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        {siteId && siteName && !sites.some((s) => s.id === siteId) && <option value={siteId}>{siteName}</option>}
+      </select>
+    </label>
+  </>;
+}
+
 type Running = { workOrderId: string | null; source: string; activity: string | null; resumeWorkOrderId: string | null; resumeWorkOrderNumber: string | null; startedAt: string } | null;
 type Day = { open: { inAt: string; workingLate?: boolean } | null; entries: { inAt: string; outAt: string | null; autoClosed?: boolean }[]; serverNow: string;
   autoEnd: { endsAt: string; closesAt: string; warnMinutes: number; canWorkLate: boolean } | null };
@@ -80,6 +116,7 @@ export function PauseButtons({ onDone, onError }: { onDone: () => void; onError:
 export type InspectionDetail = {
   id: string; number: string; partId: string | null; partNumber: string | null; partDescription: string | null; quantity: number | null; reason: string | null; requirement: string | null;
   requestedDate: string | null; priority: string; status: string; requestedByName: string; assignedUserId: string | null; assignedUserName: string | null; projectId: string | null;
+  siteId: string | null; siteName: string | null;
   include8D: boolean; workOrderId: string | null; workOrderNumber: string | null; workInstructionId: string | null; createdAt: string; updatedAt: string; updatedByName: string | null;
   inspectionType: string | null; aql: boolean;
   report: { lot: string | null; lotSize: number | null; sampleSize: number | null; acceptNumber: number | null; rejectNumber: number | null; defectsFound: number | null; criticalDefects: number | null; majorDefects: number | null; minorDefects: number | null; result: string | null; lines: { id: string; parameter: string | null; specification: string | null; actual: string | null; result: string | null }[] };
@@ -94,7 +131,8 @@ export function InspectionForm({ start, initialType, onClose, onSaved }: { start
   const [part, setPart] = useState<PartPick | null>(null);
   const [keepPart, setKeepPart] = useState(!!start?.partId);
   const [f, setF] = useState({ quantity: start?.quantity?.toString() ?? "", reason: start?.reason ?? "", requirement: start?.requirement ?? "", wi: start?.workInstructionId ?? "",
-    date: start?.requestedDate ?? "", priority: start?.priority ?? "Normal", projectId: start?.projectId ?? "", include8D: start?.include8D ?? false, inspectionType: start?.inspectionType ?? initialType ?? "" });
+    date: start?.requestedDate ?? "", priority: start?.priority ?? "Normal", projectId: start?.projectId ?? "", include8D: start?.include8D ?? false, inspectionType: start?.inspectionType ?? initialType ?? "",
+    assignedUserId: start?.assignedUserId ?? "", siteId: start?.siteId ?? "" });
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -104,7 +142,8 @@ export function InspectionForm({ start, initialType, onClose, onSaved }: { start
     setBusy(true); setError("");
     try {
       const body = { partId, partNumber: part?.partNumber ?? (keepPart ? start?.partNumber : null) ?? null, quantity: f.quantity ? Number(f.quantity) : null, reason: f.reason.trim() || null,
-        requirement: f.requirement.trim() || null, workInstructionId: f.wi || null, requestedDate: f.date || null, priority: f.priority, projectId: f.projectId || null, include8D: f.include8D, inspectionType: f.inspectionType || null };
+        requirement: f.requirement.trim() || null, workInstructionId: f.wi || null, requestedDate: f.date || null, priority: f.priority, projectId: f.projectId || null, include8D: f.include8D, inspectionType: f.inspectionType || null,
+        assignedUserId: f.assignedUserId || null, siteId: f.siteId || null };
       if (start) { await api(`/api/inspections/${start.id}`, { method: "PUT", body }); onSaved(start.id); }
       else { const r = await api<{ id: string }>("/api/inspections", { method: "POST", body }); onSaved(r.id); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -120,6 +159,7 @@ export function InspectionForm({ start, initialType, onClose, onSaved }: { start
         </label>
         <label>Type <small>optional</small><select value={f.inspectionType} onChange={(e) => setF({ ...f, inspectionType: e.target.value })}><option value="">None</option>{types.map((t) => <option key={t}>{t}</option>)}{f.inspectionType && !types.includes(f.inspectionType) && <option>{f.inspectionType}</option>}</select></label>
         <label>Quantity<input type="number" min="0" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>
+        <AssignSiteFields assignTo={f.assignedUserId} siteId={f.siteId} assignName={start?.assignedUserName} siteName={start?.siteName} onAssign={(v) => setF({ ...f, assignedUserId: v })} onSite={(v) => setF({ ...f, siteId: v })} />
         <label>Priority<select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>{(priorities.length ? priorities : [f.priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
         <label className="span2">Reason<input maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} /></label>
         <label className="span2">Requirement <small>optional · what to check</small><textarea rows={2} value={f.requirement} onChange={(e) => setF({ ...f, requirement: e.target.value })} /></label>

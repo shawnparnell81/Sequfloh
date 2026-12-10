@@ -16,6 +16,9 @@ public static class SiteEndpoints
         var g = app.MapGroup("/api/sites");
         g.MapGet("", async (TorqdDb db) => Results.Ok(await db.Sites.AsNoTracking().OrderBy(s => s.NameKey)
             .Select(s => new { s.Id, s.Name, s.IsMain }).ToListAsync())).RequireAny(Permissions.UsersView, Permissions.UsersManage, Permissions.SettingsManage);
+        // Names only, for the work order and inspection forms. A site does not limit what anyone can open.
+        g.MapGet("/options", async (TorqdDb db) => Results.Ok(await db.Sites.AsNoTracking().OrderBy(s => s.NameKey)
+            .Select(s => new { s.Id, s.Name }).ToListAsync())).RequireAny(Permissions.WoView, Permissions.WoCreate, Permissions.WoEdit, Permissions.InspView, Permissions.InspCreate, Permissions.InspManage, Permissions.UsersView, Permissions.UsersManage, Permissions.SettingsManage);
 
         g.MapPost("", async (SiteSave req, TorqdDb db, AuditTrail audit) =>
         {

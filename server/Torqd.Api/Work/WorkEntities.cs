@@ -104,6 +104,8 @@ public class WorkOrder
     public Guid? WorkInstructionId { get; set; }
     /// <summary>The project this order was made under or added to, if any. Its time rolls up to the project.</summary>
     public Guid? ProjectId { get; set; }
+    /// <summary>Optional site from the sites list. Blank until someone picks one. It does not limit who can see the order.</summary>
+    public Guid? SiteId { get; set; }
 
     /// <summary>Off unless someone turned it on when making the order.</summary>
     public bool SignOffRequired { get; set; }

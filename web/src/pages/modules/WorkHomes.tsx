@@ -60,11 +60,11 @@ export function InspectionHome() {
         {rows && shown.length === 0 && <EmptyState icon="check" title={`No open inspection requests${type ? ` for ${type}` : ""}`} hint="All caught up." />}
         {rows && shown.length > 0 && (
           <table className="grid-table">
-            <thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Part</th><th>Line</th><th>Result</th><th>Status</th></tr></thead>
+            <thead><tr><th>Number</th><th>Title</th><th>Type</th><th>Part</th><th>Line</th><th>Site</th><th>Result</th><th>Status</th></tr></thead>
             <tbody>{shown.map((r) => (
               <tr key={r.href} onClick={() => navigate(r.href)}>
                 <td className="strong mono">{r.number}</td><td>{r.title ?? "—"}</td><td>{r.inspectionType ?? "—"}</td><td className="mono">{r.partNumber ?? "—"}</td>
-                <td>{r.lineName ?? "—"}</td><td>{r.inspectionResult ?? "—"}</td><td>{r.status}</td>
+                <td>{r.lineName ?? "—"}</td><td>{r.siteName ?? ""}</td><td>{r.inspectionResult ?? "—"}</td><td>{r.status}</td>
               </tr>
             ))}</tbody>
           </table>
@@ -115,10 +115,10 @@ export function RepairHome() {
       {shown.length === 0 && <EmptyState icon="check" title="No open repair orders" hint="All caught up." />}
       {shown.length > 0 && (
         <table className="grid-table">
-          <thead><tr><th>Number</th><th>Title</th><th>Part</th><th>Line</th><th>Status</th><th>Opened</th></tr></thead>
+          <thead><tr><th>Number</th><th>Title</th><th>Part</th><th>Line</th><th>Site</th><th>Status</th><th>Opened</th></tr></thead>
           <tbody>{shown.map((r) => (
             <tr key={r.id} onClick={() => navigate(`/work-orders/${r.id}`)}>
-              <td className="strong mono">{r.number}</td><td>{r.title}</td><td className="mono">{r.partNumber ?? "—"}</td><td>{r.lineName ?? "—"}</td><td>{r.status}</td><td>{fmtDate(r.createdAt)}</td>
+              <td className="strong mono">{r.number}</td><td>{r.title}</td><td className="mono">{r.partNumber ?? "—"}</td><td>{r.lineName ?? "—"}</td><td>{r.siteName ?? ""}</td><td>{r.status}</td><td>{fmtDate(r.createdAt)}</td>
             </tr>
           ))}</tbody>
         </table>
@@ -220,10 +220,10 @@ export function FaiHome() {
       {shown.length === 0 && <EmptyState icon="clipboard" title="No FAI orders" />}
       {shown.length > 0 && (
         <table className="grid-table">
-          <thead><tr><th>Number</th><th>Title</th><th>Part</th><th>Line</th><th>Status</th></tr></thead>
+          <thead><tr><th>Number</th><th>Title</th><th>Part</th><th>Line</th><th>Site</th><th>Status</th></tr></thead>
           <tbody>{shown.map((r) => (
             <tr key={r.id} onClick={() => navigate(`/work-orders/${r.id}`)}>
-              <td className="mono strong">{r.number}</td><td>{r.title}</td><td className="mono">{r.partNumber ?? "—"}</td><td>{r.lineName ?? "—"}</td><td>{r.status}</td>
+              <td className="mono strong">{r.number}</td><td>{r.title}</td><td className="mono">{r.partNumber ?? "—"}</td><td>{r.lineName ?? "—"}</td><td>{r.siteName ?? ""}</td><td>{r.status}</td>
             </tr>
           ))}</tbody>
         </table>

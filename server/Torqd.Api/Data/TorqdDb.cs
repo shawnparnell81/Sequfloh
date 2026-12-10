@@ -302,6 +302,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.ValidationFormId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.ProjectId);
             e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.SiteId);
+            e.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<WorkOrderIssuedNumber>(e =>
         {
@@ -378,6 +380,8 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Lot).HasMaxLength(200);
             e.Property(x => x.InspectionResult).HasMaxLength(80);
             e.HasIndex(x => x.NumberKey).IsUnique();
+            e.HasIndex(x => x.SiteId);
+            e.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<DayClockEntry>(e =>
         {

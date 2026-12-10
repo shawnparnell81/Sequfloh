@@ -8,7 +8,7 @@ import { Hero } from "../../components/Hero";
 import { FormSelect, PartPicker, WiSelect, WoDrawingPicks } from "./Pickers";
 import { PartsListEditor, cleanLines } from "./PartsList";
 import { PartHistory } from "../../components/PartHistory";
-import { usePriorities } from "../../lib/floor";
+import { AssignSiteFields, usePriorities } from "../../lib/floor";
 
 type TemplateRow = { id: string; name: string; typeId: string; typeName: string; title: string; partNumber: string | null; createdById: string | null };
 type TemplateDetail = {
@@ -33,6 +33,8 @@ export function NewWorkOrder() {
   const [signOff, setSignOff] = useState(false);
   const [priority, setPriority] = useState("Normal");
   const [dueDate, setDueDate] = useState("");
+  const [assignTo, setAssignTo] = useState("");
+  const [siteId, setSiteId] = useState("");
   const [include8D, setInclude8D] = useState(false);
   const priorities = usePriorities();
   const [wi, setWi] = useState("");
@@ -111,7 +113,7 @@ export function NewWorkOrder() {
           workCompleted: workCompleted.trim() || null, findings: findings.trim() || null,
           signOffRequired: signOff, workInstructionId: type?.kind === "repair" ? wi || null : null, validationFormId: type?.kind === "fai" ? form || null : null,
           parts: type?.kind === "repair" ? cleanLines(lines) : null, startNow, projectId: projectId || null, priority, dueDate: dueDate || null, include8D: type?.kind !== "fai" && include8D,
-          drawingIds: drawings.map((d) => d.id),
+          drawingIds: drawings.map((d) => d.id), assignedUserId: assignTo || null, siteId: siteId || null,
         },
       });
       navigate(`/work-orders/${r.id}`, { replace: true });
@@ -156,6 +158,7 @@ export function NewWorkOrder() {
               <label>Customer <small>optional</small><input value={customer} onChange={(e) => setCustomer(e.target.value)} /></label>
               <label>Quantity <small>optional</small><input type="number" min="0" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></label>
               <label>Priority<select value={priority} onChange={(e) => setPriority(e.target.value)}>{(priorities.length ? priorities : [priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
+              <AssignSiteFields assignTo={assignTo} siteId={siteId} onAssign={setAssignTo} onSite={setSiteId} />
               <label>Due date <small>optional</small><input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></label>
               {projects.length > 0 && <label className="span2">Project <small>optional · the order's time rolls up to it</small><select value={projectId} onChange={(e) => setProjectId(e.target.value)}><option value="">No project</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
               <label className="span2">Notes <small>optional</small><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>

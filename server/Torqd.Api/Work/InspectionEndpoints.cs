@@ -37,6 +37,8 @@ public class InspectionRequest
     public Guid? AssignedUserId { get; set; }
     public string? AssignedUserName { get; set; }
     public Guid? ProjectId { get; set; }
+    /// <summary>Optional site from the sites list. Carried onto the work order when this request is converted. It does not limit who can see the request.</summary>
+    public Guid? SiteId { get; set; }
     public bool Include8D { get; set; }
     /// <summary>From the Admin list "Inspection types". Blank on requests made before that list was used.</summary>
     public string? InspectionType { get; set; }
@@ -59,7 +61,7 @@ public class InspectionRequest
     public string? UpdatedByName { get; set; }
 }
 
-public record InspSave(Guid? PartId, int? Quantity, string? Reason, string? Requirement, Guid? WorkInstructionId, DateOnly? RequestedDate, string? Priority, Guid? ProjectId, bool Include8D, string? PartNumber = null, string? InspectionType = null);
+public record InspSave(Guid? PartId, int? Quantity, string? Reason, string? Requirement, Guid? WorkInstructionId, DateOnly? RequestedDate, string? Priority, Guid? ProjectId, bool Include8D, string? PartNumber = null, string? InspectionType = null, Guid? AssignedUserId = null, Guid? SiteId = null);
 public record ReportLineSave(string? Parameter, string? Specification, string? Actual, string? Result);
 public record ReportSave(string? Lot, int? LotSize, int? SampleSize, int? AcceptNumber, int? RejectNumber, int? DefectsFound, int? CriticalDefects, int? MajorDefects, int? MinorDefects, string? Result, List<ReportLineSave>? Lines);
 public record InspStatusSave(string Status);
@@ -113,6 +115,8 @@ public static class InspectionEndpoints
                 .Select(p => new { p.Id, p.ProductLineId, name = db.ProductLines.Where(l => l.Id == p.ProductLineId).Select(l => l.Name).FirstOrDefault() })
                 .ToListAsync();
             var lineByPart = lineRows.ToDictionary(p => p.Id);
+            var siteIds = list.Where(x => x.SiteId != null).Select(x => x.SiteId!.Value).Distinct().ToList();
+            var siteNames = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
             var pr = await PrioritiesAsync(db);
             int Rank(string p) { var i = pr.IndexOf(p); return i < 0 ? pr.Count : i; }
             return Results.Ok(list
@@ -120,7 +124,8 @@ public static class InspectionEndpoints
                 .Select(x =>
                 {
                     var line = x.PartId is { } pid && lineByPart.TryGetValue(pid, out var found) ? found : null;
-                    return Dto(x, line?.ProductLineId, line?.name);
+                    var siteName = x.SiteId is { } sid && siteNames.TryGetValue(sid, out var sn) ? sn : null;
+                    return Dto(x, line?.ProductLineId, line?.name, siteName);
                 }));
         }).RequireAny(Permissions.InspView);
 
@@ -192,7 +197,7 @@ public static class InspectionEndpoints
             var title = $"Inspection {r.Number}" + (string.IsNullOrWhiteSpace(r.Reason) ? "" : $": {r.Reason}");
             if (title.Length > 300) title = title[..300];
             var notes = string.Join("\n", new[] { r.Requirement is null ? null : $"Requirement: {r.Requirement}", r.RequestedDate is null ? null : $"Requested for {r.RequestedDate:yyyy-MM-dd}" }.Where(x => x is not null));
-            var (wo, err) = await WorkOrderEndpoints.CreateAsync(db, me, req.TypeId, title, r.PartId, r.Quantity, notes.Length == 0 ? null : notes, r.WorkInstructionId, r.ProjectId, r.Priority, r.Include8D, r.PartNumber, r.RequestedDate);
+            var (wo, err) = await WorkOrderEndpoints.CreateAsync(db, me, req.TypeId, title, r.PartId, r.Quantity, notes.Length == 0 ? null : notes, r.WorkInstructionId, r.ProjectId, r.Priority, r.Include8D, r.PartNumber, r.RequestedDate, r.SiteId, r.AssignedUserId);
             if (wo is null) return Validate.Problem(err ?? "The work order couldn't be made.");
             r.WorkOrderId = wo.Id; r.WorkOrderNumber = wo.Number;
             if (r.Status == InspStatus.Open) r.Status = InspStatus.InProgress;
@@ -295,12 +300,19 @@ public static class InspectionEndpoints
                 return "An AQL inspection uses an inspection work instruction, not an FAI instruction.";
         }
         if (s.ProjectId is { } pj && !await db.Projects.AnyAsync(x => x.Id == pj)) return "That project doesn't exist.";
+        if (await SiteEndpoints.CheckAsync(db, s.SiteId) is { } siteErr) return siteErr;
+        User? assignee = null;
+        if (s.AssignedUserId is { } uid)
+        {
+            assignee = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == uid && x.IsActive);
+            if (assignee is null) return "That person isn't active.";
+        }
         var type = await NcrEndpoints.ActiveLabelAsync(db, "inspection-types", s.InspectionType);
         if (!string.IsNullOrWhiteSpace(s.InspectionType) && type is null) return "Pick an inspection type from the list.";
         r.PartId = part.Id; r.PartNumber = PartNumbers.NumberOnPart(part, s.PartNumber) ?? part.PartNumber; r.PartDescription = part.Description;
         r.Quantity = s.Quantity; r.Reason = Clean(s.Reason); r.Requirement = Clean(s.Requirement);
         r.WorkInstructionId = s.WorkInstructionId; r.RequestedDate = s.RequestedDate; r.ProjectId = s.ProjectId; r.Include8D = s.Include8D;
-        r.InspectionType = type;
+        r.InspectionType = type; r.SiteId = s.SiteId; r.AssignedUserId = assignee?.Id; r.AssignedUserName = assignee?.DisplayName;
         r.Priority = string.IsNullOrWhiteSpace(s.Priority) ? "Normal" : s.Priority.Trim();
         return null;
     }
@@ -353,16 +365,19 @@ public static class InspectionEndpoints
 
     static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 
-    static object Dto(InspectionRequest x, Guid? productLineId = null, string? lineName = null) => new
+    static object Dto(InspectionRequest x, Guid? productLineId = null, string? lineName = null, string? siteName = null) => new
     {
         x.Id, x.Number, x.PartId, x.PartNumber, x.PartDescription, x.Quantity, x.Reason, x.Priority, x.Status, x.RequestedByName, x.AssignedUserId, x.AssignedUserName,
         x.WorkOrderId, x.WorkOrderNumber, x.CreatedAt, x.RequestedDate, x.InspectionType, x.InspectionResult, x.LotSize, x.SampleSize, productLineId, lineName,
+        x.SiteId, siteName,
     };
 
     static async Task<object> DetailAsync(TorqdDb db, InspectionRequest x) => new
     {
         x.Id, x.Number, x.PartId, x.PartNumber, x.PartDescription, x.Quantity, x.Reason, x.Requirement, x.RequestedDate, x.Priority, x.Status,
-        x.RequestedById, x.RequestedByName, x.AssignedUserId, x.AssignedUserName, x.ProjectId, x.Include8D, x.WorkOrderId, x.WorkOrderNumber,
+        x.RequestedById, x.RequestedByName, x.AssignedUserId, x.AssignedUserName, x.ProjectId, x.SiteId,
+        siteName = x.SiteId is { } sid ? await db.Sites.AsNoTracking().Where(s => s.Id == sid).Select(s => s.Name).FirstOrDefaultAsync() : null,
+        x.Include8D, x.WorkOrderId, x.WorkOrderNumber,
         x.WorkInstructionId, x.CreatedAt, x.UpdatedAt, x.UpdatedByName, x.InspectionType,
         aql = IsAql(x.InspectionType),
         report = new

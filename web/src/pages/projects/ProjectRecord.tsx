@@ -125,13 +125,14 @@ export function ProjectRecord() {
 
       <div className="section-label">Work orders <span className="count">{p.orders.length}</span></div>
       <table className="grid-table compact">
-        <thead><tr><th>Number</th><th>Type</th><th>Description</th><th>Status</th><th>Crew</th><th className="num">Hours</th><th className="no-print" /></tr></thead>
+        <thead><tr><th>Number</th><th>Type</th><th>Description</th><th>Status</th><th>Site</th><th>Crew</th><th className="num">Hours</th><th className="no-print" /></tr></thead>
         <tbody>
-          {p.orders.length === 0 && <tr className="static"><td colSpan={7} className="muted">No work orders yet. Make one with + New work order, or add existing ones.</td></tr>}
+          {p.orders.length === 0 && <tr className="static"><td colSpan={8} className="muted">No work orders yet. Make one with + New work order, or add existing ones.</td></tr>}
           {p.orders.map((o) => (
             <tr key={o.id} onClick={() => navigate(`/work-orders/${o.id}`)}>
               <td className="strong mono">{o.number}</td><td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td><td>{o.title}</td>
               <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span></td>
+              <td>{o.siteName ?? ""}</td>
               <td>{o.crew.map((c) => c.userName).join(", ") || "—"}</td>
               <td className="num mono">{hrs(p.orderHours[o.id])}</td>
               <td className="no-print">{can("projects.edit") && <button className="mini ghost" onClick={(e) => { e.stopPropagation(); if (confirm(`Take ${o.number} out of this project? Its time stays on the order.`)) act(() => api(`/api/projects/${p.id}/work-orders/${o.id}`, { method: "DELETE" })); }}>Remove</button>}</td>

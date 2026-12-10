@@ -79,7 +79,7 @@ export function MyDayHome() {
                 <li key={o.id}><button type="button" onClick={() => navigate(`/work-orders/${o.id}`)}>
                   <span className="mono strong">{o.number}</span>
                   <span className={`typetag c-${o.typeColor}`}>{o.typeName}</span>
-                  <span className="md-title">{o.title}</span>
+                  <span className="md-title">{o.title}{o.siteName ? ` · ${o.siteName}` : ""}</span>
                   {o.dueDate && <DueTag item={o} today={today} />}
                   <span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>
                 </button></li>))}</ul>}

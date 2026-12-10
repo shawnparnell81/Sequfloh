@@ -11,7 +11,7 @@ namespace Torqd.Api.Work;
 
 public record NcrSave(Guid? PartId, string? PartNumber, Guid? DrawingId, int? QuantityAffected, string? Found, string? FoundByName, string? Number);
 public record NcrDecision(string? Repairable, string? Disposition, string? Reason);
-public record NcrRepair(Guid TypeId);
+public record NcrRepair(Guid TypeId, Guid? AssignedUserId = null, Guid? SiteId = null);
 
 /// <summary>Non-conformance records. Numbers are NCR-year-xxxx, suggested and still editable. The repair answer is a permission, not a role.</summary>
 public static partial class NcrEndpoints
@@ -134,7 +134,7 @@ public static partial class NcrEndpoints
             var profile = r.PartId is { } pid ? await db.RepairProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.PartId == pid) : null;
             var title = $"Repair {r.Number}";
             var notes = string.IsNullOrWhiteSpace(r.Found) ? null : r.Found;
-            var (wo, err) = await WorkOrderEndpoints.CreateAsync(db, me, type.Id, title, r.PartId, r.QuantityAffected, notes, profile?.WorkInstructionId, null, "Normal", false, r.PartNumber);
+            var (wo, err) = await WorkOrderEndpoints.CreateAsync(db, me, type.Id, title, r.PartId, r.QuantityAffected, notes, profile?.WorkInstructionId, null, "Normal", false, r.PartNumber, siteId: req.SiteId, assignedUserId: req.AssignedUserId);
             if (wo is null) return Validate.Problem(err ?? "The repair order couldn't be made.");
             if (profile is not null)
             {

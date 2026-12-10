@@ -31,7 +31,7 @@ public class ModuleBuildTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Sites_start_empty_and_do_not_limit_access_or_tag_work_orders()
+    public async Task Sites_start_empty_and_do_not_limit_access()
     {
         var admin = await app.SetupAdminAsync();
         Assert.Empty((await Json(await admin.GetAsync("/api/sites"))).EnumerateArray());
@@ -57,7 +57,8 @@ public class ModuleBuildTests(TestApp app) : IAsyncLifetime
 
         var type = (await Json(await admin.PostAsJsonAsync("/api/wo-types", new { name = "Test Standard", prefix = "TS", kind = "standard", color = "orange", isActive = true, nextNumber = 1 }))).GetProperty("id").GetGuid();
         var wo = await Json(await admin.GetAsync($"/api/wo/{(await Json(await admin.PostAsJsonAsync("/api/wo", new { typeId = type, title = "Test order", signOffRequired = false }))).GetProperty("id").GetGuid()}"));
-        Assert.False(wo.TryGetProperty("siteId", out _));
+        Assert.Equal(JsonValueKind.Null, wo.GetProperty("siteId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, wo.GetProperty("siteName").ValueKind);
     }
 
     [Fact]

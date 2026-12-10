@@ -426,4 +426,138 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, blank.GetProperty("workCompleted").ValueKind);
         Assert.Equal(JsonValueKind.Null, blank.GetProperty("findings").ValueKind);
     }
+
+    [Fact]
+    public async Task Assign_to_and_site_save_on_create_and_update_for_every_work_order_kind()
+    {
+        var c = await app.SetupAdminAsync();
+        var role = (await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test Site Tech", permissions = new[] { "wo.view", "wo.create" } }))).GetProperty("id").GetGuid();
+        var plant = (await Json(await c.PostAsJsonAsync("/api/sites", new { name = "Test Plant", isMain = false }))).GetProperty("id").GetGuid();
+        var other = (await Json(await c.PostAsJsonAsync("/api/sites", new { name = "Test Annex", isMain = false }))).GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Created, (await c.PostAsJsonAsync("/api/users", new { displayName = "Test Tech", email = "tech.assign@example.test", isActive = true, roleIds = new[] { role }, mustChangePassword = false, password = "test-password-2", siteId = plant })).StatusCode);
+        var tech = (await Json(await c.GetAsync("/api/users"))).EnumerateArray().Single(u => u.GetProperty("email").GetString() == "tech.assign@example.test").GetProperty("id").GetGuid();
+        var maker = app.Client();
+        Assert.Equal(HttpStatusCode.OK, (await maker.PostAsJsonAsync("/api/auth/login", new { email = "tech.assign@example.test", password = "test-password-2" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await maker.GetAsync("/api/wo/people")).StatusCode);
+        Assert.Contains((await Json(await maker.GetAsync("/api/sites/options"))).EnumerateArray(), s => s.GetProperty("name").GetString() == "Test Plant");
+
+        var standard = await Type(c, "Test Standard", "TS", "standard");
+        var plain = await Json(await maker.GetAsync($"/api/wo/{(await Create(maker, Wo(standard, "Test unassigned"))).GetProperty("id").GetGuid()}"));
+        Assert.Equal(JsonValueKind.Null, plain.GetProperty("siteId").ValueKind);
+        Assert.Empty(plain.GetProperty("card").GetProperty("crew").EnumerateArray());
+
+        async Task Check(Guid typeId, string title)
+        {
+            var made = await Create(c, new { typeId, title, signOffRequired = false, assignedUserId = tech, siteId = plant });
+            var d = await Json(await c.GetAsync($"/api/wo/{made.GetProperty("id").GetGuid()}"));
+            Assert.Equal("New", d.GetProperty("status").GetString());
+            Assert.Equal(plant, d.GetProperty("siteId").GetGuid());
+            Assert.Equal("Test Plant", d.GetProperty("siteName").GetString());
+            Assert.Equal(plant, d.GetProperty("card").GetProperty("siteId").GetGuid());
+            var crew = d.GetProperty("card").GetProperty("crew").EnumerateArray().ToList();
+            Assert.Single(crew);
+            Assert.Equal(tech, crew[0].GetProperty("userId").GetGuid());
+            Assert.Equal("Test Tech", crew[0].GetProperty("userName").GetString());
+        }
+        await Check(standard, "Test standard assigned");
+        await Check(await Type(c, "Test Repair", "TR", "repair"), "Test repair assigned");
+        await Check(await Type(c, "Test FAI", "TF", "fai"), "Test fai assigned");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/wo", new { typeId = standard, title = "Test bad site", signOffRequired = false, siteId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/wo", new { typeId = standard, title = "Test bad person", signOffRequired = false, assignedUserId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/users/{tech}", new { displayName = "Test Tech", email = "tech.assign@example.test", isActive = false, roleIds = new[] { role }, siteId = plant })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/wo", new { typeId = standard, title = "Test inactive", signOffRequired = false, assignedUserId = tech })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/users/{tech}", new { displayName = "Test Tech", email = "tech.assign@example.test", isActive = true, roleIds = new[] { role }, siteId = plant })).StatusCode);
+
+        var id = (await Json(await c.GetAsync("/api/wo?status=open"))).EnumerateArray().Single(o => o.GetProperty("title").GetString() == "Test standard assigned").GetProperty("id").GetGuid();
+        Assert.Equal("Test Plant", (await Json(await c.GetAsync("/api/wo?status=open"))).EnumerateArray().Single(o => o.GetProperty("id").GetGuid() == id).GetProperty("siteName").GetString());
+        Assert.Contains("Test Plant", await c.GetStringAsync("/api/wo/export?format=csv"));
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test standard assigned", signOffRequired = false, siteId = other })).StatusCode);
+        Assert.Equal("Test Annex", (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("siteName").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test standard assigned", signOffRequired = false, siteId = (Guid?)null })).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("siteId").ValueKind);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/wo/{id}", new { title = "Test standard assigned", signOffRequired = false, siteId = plant })).StatusCode);
+
+        var copy = (await Json(await c.PostAsync($"/api/wo/{id}/duplicate", null))).GetProperty("id").GetGuid();
+        var copied = await Json(await c.GetAsync($"/api/wo/{copy}"));
+        Assert.Equal(plant, copied.GetProperty("siteId").GetGuid());
+        Assert.Empty(copied.GetProperty("card").GetProperty("crew").EnumerateArray());
+
+        Assert.Equal(HttpStatusCode.Conflict, (await c.DeleteAsync($"/api/sites/{plant}")).StatusCode);
+        Assert.Equal(plant, (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("siteId").GetGuid());
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/users/{tech}", new { displayName = "Test Tech", email = "tech.assign@example.test", isActive = true, roleIds = new[] { role }, siteId = (Guid?)null })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/sites/{plant}")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("siteId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{copy}"))).GetProperty("siteId").ValueKind);
+    }
+
+    [Fact]
+    public async Task Inspection_request_saves_assignee_and_site_and_carries_them_onto_the_work_order()
+    {
+        var c = await app.SetupAdminAsync();
+        var me = (await Json(await c.GetAsync("/api/me"))).GetProperty("id").GetGuid();
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
+        var part = (await Json(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-IR", description = "Test", drawingNumber = (string?)null, customer = (string?)null, notes = (string?)null }))).GetProperty("id").GetGuid();
+        var site = (await Json(await c.PostAsJsonAsync("/api/sites", new { name = "Test Dock", isMain = false }))).GetProperty("id").GetGuid();
+        var moved = (await Json(await c.PostAsJsonAsync("/api/sites", new { name = "Test Yard", isMain = false }))).GetProperty("id").GetGuid();
+        var type = await Type(c, "Inspection request", "IR", "standard");
+
+        var blankRes = await c.PostAsJsonAsync("/api/inspections", new { partId = part, quantity = 1, reason = "Test blank", priority = "Normal", include8D = false });
+        Assert.Equal(HttpStatusCode.Created, blankRes.StatusCode);
+        var blankId = (await Json(blankRes)).GetProperty("id").GetGuid();
+        var blankDetail = await Json(await c.GetAsync($"/api/inspections/{blankId}"));
+        Assert.Equal(JsonValueKind.Null, blankDetail.GetProperty("assignedUserId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, blankDetail.GetProperty("siteId").ValueKind);
+
+        var made = await Json(await c.PostAsJsonAsync("/api/inspections", new { partId = part, quantity = 4, reason = "Test incoming", priority = "Normal", include8D = false, assignedUserId = me, siteId = site }));
+        var id = made.GetProperty("id").GetGuid();
+        var detail = await Json(await c.GetAsync($"/api/inspections/{id}"));
+        Assert.Equal(me, detail.GetProperty("assignedUserId").GetGuid());
+        Assert.Equal("Test Admin", detail.GetProperty("assignedUserName").GetString());
+        Assert.Equal(site, detail.GetProperty("siteId").GetGuid());
+        Assert.Equal("Test Dock", detail.GetProperty("siteName").GetString());
+        Assert.Contains((await Json(await c.GetAsync("/api/inspections?status=open"))).EnumerateArray(), r => r.GetProperty("id").GetGuid() == id && r.GetProperty("siteName").GetString() == "Test Dock");
+
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/inspections/{id}", new { partId = part, quantity = 4, reason = "Test incoming", priority = "Normal", include8D = false, assignedUserId = me, siteId = moved })).StatusCode);
+        Assert.Equal("Test Yard", (await Json(await c.GetAsync($"/api/inspections/{id}"))).GetProperty("siteName").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync("/api/inspections", new { partId = part, quantity = 1, reason = "Test bad", priority = "Normal", include8D = false, siteId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync($"/api/inspections/{id}", new { partId = part, quantity = 4, reason = "Test incoming", priority = "Normal", include8D = false, assignedUserId = me, siteId = site })).StatusCode);
+
+        var wo = await Json(await c.PostAsJsonAsync($"/api/inspections/{id}/convert", new { typeId = type }));
+        var order = await Json(await c.GetAsync($"/api/wo/{wo.GetProperty("id").GetGuid()}"));
+        Assert.Equal(site, order.GetProperty("siteId").GetGuid());
+        Assert.Equal("Test Dock", order.GetProperty("siteName").GetString());
+        Assert.Equal(me, order.GetProperty("card").GetProperty("crew")[0].GetProperty("userId").GetGuid());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/sites/{site}")).StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/inspections/{id}"))).GetProperty("siteId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, (await Json(await c.GetAsync($"/api/wo/{wo.GetProperty("id").GetGuid()}"))).GetProperty("siteId").ValueKind);
+    }
+
+    [Fact]
+    public async Task Repair_order_from_an_ncr_saves_assignee_and_site()
+    {
+        var c = await app.SetupAdminAsync();
+        var me = (await Json(await c.GetAsync("/api/me"))).GetProperty("id").GetGuid();
+        var line = (await Json(await c.PostAsJsonAsync("/api/eng/lines", new { name = "Test Line", isHidden = false }))).GetProperty("id").GetGuid();
+        var part = (await Json(await c.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-NCR", description = "Test", drawingNumber = (string?)null, customer = (string?)null, notes = (string?)null }))).GetProperty("id").GetGuid();
+        var site = (await Json(await c.PostAsJsonAsync("/api/sites", new { name = "Test Bench", isMain = false }))).GetProperty("id").GetGuid();
+        var repair = await Type(c, "Test Repair", "RP", "repair");
+        var ncr = await Json(await c.PostAsJsonAsync("/api/ncr", new { partId = part, quantityAffected = 1, found = "Test crack", foundByName = "Test Admin" }));
+        var ncrId = ncr.GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/ncr/{ncrId}/decision", new { repairable = "Yes" })).StatusCode);
+        var wo = await Json(await c.PostAsJsonAsync($"/api/ncr/{ncrId}/repair", new { typeId = repair, assignedUserId = me, siteId = site }));
+        var order = await Json(await c.GetAsync($"/api/wo/{wo.GetProperty("id").GetGuid()}"));
+        Assert.Equal("repair", order.GetProperty("kind").GetString());
+        Assert.Equal(site, order.GetProperty("siteId").GetGuid());
+        Assert.Equal("Test Bench", order.GetProperty("siteName").GetString());
+        Assert.Equal(me, order.GetProperty("card").GetProperty("crew")[0].GetProperty("userId").GetGuid());
+
+        var second = await Json(await c.PostAsJsonAsync("/api/ncr", new { partId = part, quantityAffected = 1, found = "Test scratch", foundByName = "Test Admin" }));
+        Assert.Equal(HttpStatusCode.OK, (await c.PostAsJsonAsync($"/api/ncr/{second.GetProperty("id").GetGuid()}/decision", new { repairable = "Yes" })).StatusCode);
+        var bare = await Json(await c.PostAsJsonAsync($"/api/ncr/{second.GetProperty("id").GetGuid()}/repair", new { typeId = repair }));
+        var bareOrder = await Json(await c.GetAsync($"/api/wo/{bare.GetProperty("id").GetGuid()}"));
+        Assert.Equal(JsonValueKind.Null, bareOrder.GetProperty("siteId").ValueKind);
+        Assert.Empty(bareOrder.GetProperty("card").GetProperty("crew").EnumerateArray());
+    }
 }

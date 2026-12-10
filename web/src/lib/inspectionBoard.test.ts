@@ -58,4 +58,17 @@ describe("inspection board", () => {
     expect(filterInspectionRows(rows, csa, "Incoming").map((r) => r.href)).toEqual(["/work-orders/wo-4"]);
     expect(rows.find((r) => r.number === "IR-2026-OTHER")!.href).toBe("/inspections/ir-2");
   });
+
+  it("keeps a site from the request or the work order and leaves it blank when neither has one", () => {
+    const rows = inspectionBoardRows(
+      [
+        request({ id: "ir-1", number: "IR-1", siteName: "Plant A", workOrderId: "wo-4" }),
+        request({ id: "ir-2", number: "IR-2", siteName: "Plant B" }),
+      ],
+      [order({ id: "wo-4", number: "WO-1", siteName: "Plant C" }), order({ id: "wo-5", number: "WO-2" })],
+    );
+    expect(rows.find((r) => r.number === "WO-1")!.siteName).toBe("Plant C");
+    expect(rows.find((r) => r.number === "IR-2")!.siteName).toBe("Plant B");
+    expect(rows.find((r) => r.number === "WO-2")!.siteName).toBeNull();
+  });
 });
