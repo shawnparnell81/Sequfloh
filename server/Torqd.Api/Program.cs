@@ -197,6 +197,7 @@ app.MapAppSettings();
 app.MapDropdownLists();
 app.MapDayClock();
 app.MapNotifications();
+app.MapPartHistory();
 Torqd.Api.Forms.FormEndpoints.MapForms(app);
 Torqd.Api.Forms.Built.BuiltFormEndpoints.MapBuiltForms(app);
 Torqd.Api.Projects.ProjectEndpoints.MapProjects(app);
