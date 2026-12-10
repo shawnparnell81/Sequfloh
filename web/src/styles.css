@@ -1198,3 +1198,9 @@ label.pick-row.person { cursor: pointer; }
 .chg-arrow { color: var(--ink-3); }
 .audit-filters { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 14px; align-items: center; }
 .audit-filters input, .audit-filters select { max-width: 260px; }
+
+/* AQL sample size lookup on the inspection report */
+.aql-lookup { border: 1px dashed var(--line-2); border-radius: var(--radius); padding: 10px 12px; margin: 4px 0 14px; display: grid; gap: 6px; font-size: 13px; }
+.aql-lookup .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.aql-lookup label { display: grid; gap: 3px; font-size: 12px; }
+.aql-lookup p { margin: 0; }
