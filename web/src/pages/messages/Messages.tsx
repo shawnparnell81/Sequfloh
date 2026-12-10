@@ -211,9 +211,9 @@ export function Thread({ id, onChanged, onGone, embedded }: { id: string; onChan
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(r.cursor, r.cursor); });
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (mention && choices.length > 0) {
+    if (mention && choices.length > 0 && !e.nativeEvent.isComposing) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setMention({ ...mention, pick: (mention.pick + (e.key === "ArrowDown" ? 1 : choices.length - 1)) % choices.length }); return; }
-      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pickMention(choices[Math.min(mention.pick, choices.length - 1)].displayName); return; }
+      if ((e.key === "Enter" && !e.shiftKey) || e.key === "Tab") { e.preventDefault(); pickMention(choices[Math.min(mention.pick, choices.length - 1)].displayName); return; }
       if (e.key === "Escape") { e.preventDefault(); setMention(null); return; }
     }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
