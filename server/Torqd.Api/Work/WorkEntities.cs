@@ -68,6 +68,8 @@ public class WorkOrder
     public string? Notes { get; set; }
     /// <summary>One of the Admin's priority list. Normal when not picked.</summary>
     public string Priority { get; set; } = "Normal";
+    /// <summary>The day the order should be done by. Optional; blank means no due date.</summary>
+    public DateOnly? DueDate { get; set; }
     /// <summary>What was found, in the tech's own words. Optional; feeds the chargeback Findings section.</summary>
     public string? Findings { get; set; }
     /// <summary>What work was done, in the tech's own words. Optional; blank until someone types it.</summary>

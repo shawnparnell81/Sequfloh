@@ -16,6 +16,7 @@ import { PartsListEditor, PartsListView, cleanLines } from "./PartsList";
 import { CrewSessions } from "../../components/CrewSessions";
 import { PauseButtons, clockChanged, usePriorities } from "../../lib/floor";
 import { ChangeHistory } from "../../components/ChangeHistory";
+import { DueTag } from "../../components/DueTag";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -29,7 +30,7 @@ export function WoRecord() {
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [f, setF] = useState({ title: "", customer: "", quantity: "", notes: "", workCompleted: "", signOff: false, wi: "", form: "", priority: "Normal", findings: "", include8D: false, dateDiscovered: "", discoveredBy: "", purchaseOrder: "", qtyAffected: "", warrantyClaim: "", recallNumber: "", repairMethod: "" });
+  const [f, setF] = useState({ title: "", customer: "", quantity: "", notes: "", workCompleted: "", signOff: false, wi: "", form: "", priority: "Normal", dueDate: "", findings: "", include8D: false, dateDiscovered: "", discoveredBy: "", purchaseOrder: "", qtyAffected: "", warrantyClaim: "", recallNumber: "", repairMethod: "" });
   const priorities = usePriorities();
   const [part, setPart] = useState<PartPick | null>(null);
   const [partCleared, setPartCleared] = useState(false);
@@ -47,7 +48,7 @@ export function WoRecord() {
   const { ask, post, dialog } = useWoActions(() => { load(); clockChanged(); }, setError);
 
   const startEdit = useCallback((d: WoDetail) => {
-    setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", workCompleted: d.workCompleted ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "", priority: d.priority, findings: d.findings ?? "", include8D: d.include8D, dateDiscovered: d.dateDiscovered ?? "", discoveredBy: d.discoveredBy ?? "", purchaseOrder: d.purchaseOrder ?? "", qtyAffected: d.qtyAffected?.toString() ?? "", warrantyClaim: d.warrantyClaim ?? "", recallNumber: d.recallNumber ?? "", repairMethod: d.repairMethod ?? "" });
+    setF({ title: d.title, customer: d.customer ?? "", quantity: d.quantity?.toString() ?? "", notes: d.notes ?? "", workCompleted: d.workCompleted ?? "", signOff: d.signOffRequired, wi: d.workInstruction?.id ?? "", form: d.validationForm?.id ?? "", priority: d.priority, dueDate: d.dueDate ?? "", findings: d.findings ?? "", include8D: d.include8D, dateDiscovered: d.dateDiscovered ?? "", discoveredBy: d.discoveredBy ?? "", purchaseOrder: d.purchaseOrder ?? "", qtyAffected: d.qtyAffected?.toString() ?? "", warrantyClaim: d.warrantyClaim ?? "", recallNumber: d.recallNumber ?? "", repairMethod: d.repairMethod ?? "" });
     setPart(null); setPartCleared(false); setEditing(true);
   }, []);
   useEffect(() => { if (w && params.get("edit") === "1" && can("wo.edit") && !editing) { startEdit(w); setParams({}, { replace: true }); } }, [w, params, can, editing, startEdit, setParams]);
@@ -63,7 +64,7 @@ export function WoRecord() {
     setSaving(true);
     try {
       const partId = part ? part.id : partCleared ? null : w.partId;
-      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, partNumber: part?.partNumber ?? null, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, workCompleted: f.workCompleted.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null, priority: f.priority, findings: f.findings.trim() || null, include8D: f.include8D, found: { dateDiscovered: f.dateDiscovered || null, discoveredBy: f.discoveredBy.trim() || null, purchaseOrder: f.purchaseOrder.trim() || null, qtyAffected: f.qtyAffected ? Number(f.qtyAffected) : null, warrantyClaim: f.warrantyClaim.trim() || null, recallNumber: f.recallNumber.trim() || null, repairMethod: f.repairMethod.trim() || null } } });
+      await api(`/api/wo/${w.id}`, { method: "PUT", body: { title: f.title, partId, partNumber: part?.partNumber ?? null, customer: f.customer.trim() || null, quantity: f.quantity ? Number(f.quantity) : null, notes: f.notes.trim() || null, workCompleted: f.workCompleted.trim() || null, signOffRequired: f.signOff, workInstructionId: f.wi || null, validationFormId: f.form || null, priority: f.priority, dueDate: f.dueDate || null, findings: f.findings.trim() || null, include8D: f.include8D, found: { dateDiscovered: f.dateDiscovered || null, discoveredBy: f.discoveredBy.trim() || null, purchaseOrder: f.purchaseOrder.trim() || null, qtyAffected: f.qtyAffected ? Number(f.qtyAffected) : null, warrantyClaim: f.warrantyClaim.trim() || null, recallNumber: f.recallNumber.trim() || null, repairMethod: f.repairMethod.trim() || null } } });
       setEditing(false); setError(""); await load();
     } catch (e) { setError((e as Error).message); } finally { setSaving(false); }
   };
@@ -143,6 +144,7 @@ export function WoRecord() {
             {w.kind === "repair" && <label>Work instruction<WiSelect value={f.wi} onChange={(v) => setF({ ...f, wi: v })} /></label>}
             {w.kind === "fai" && <label>Validation form<FormSelect value={f.form} onChange={(v) => setF({ ...f, form: v })} partId={part ? part.id : partCleared ? null : w.partId} /></label>}
             <label>Priority<select value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>{(priorities.length ? priorities : [f.priority]).map((p) => <option key={p}>{p}</option>)}</select></label>
+            <label>Due date <small>optional</small><input type="date" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} /></label>
             <label className="span2">Notes<textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></label>
             <label className="span2">Work completed <small>optional</small><textarea rows={3} value={f.workCompleted} onChange={(e) => setF({ ...f, workCompleted: e.target.value })} /></label>
             <label className="span2">Findings <small>optional · good or bad</small><textarea rows={3} value={f.findings} onChange={(e) => setF({ ...f, findings: e.target.value })} /></label>
@@ -163,6 +165,7 @@ export function WoRecord() {
             <dt>Customer</dt><dd>{w.customer ?? "—"}</dd>
             <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>
             <dt>Priority</dt><dd><span className={`prio p-${w.priority.toLowerCase()}`}>{w.priority}</span></dd>
+            <dt>Due</dt><dd>{w.dueDate ? <DueTag item={w} /> : "—"}</dd>
             {w.include8D && <><dt>8D Report</dt><dd>{w.files.filter((x) => /8d/i.test(x.name)).map((x) => <Link key={x.id} to={`/files/file/${x.id}`} className="mono">{x.name} </Link>)}{!w.files.some((x) => /8d/i.test(x.name)) && "Included · attach it in Files below"}</dd></>}
             <dt>Created</dt><dd>{fmtDate(w.createdAt)}{w.createdByName && ` · ${w.createdByName}`}</dd>
             {w.startedAt && <><dt>Started</dt><dd>{fmtDate(w.startedAt)}</dd></>}

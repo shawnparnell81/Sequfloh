@@ -6,6 +6,7 @@ import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
 import { adminPages, applyRailOrder, defaultRail, menuOrderStorageKey, moveRail, parseMenuOrder, samePaths, serializeMenuOrder, type RailEntry } from "../lib/stations";
 import { SearchBar } from "./SearchBar";
+import { NotificationBell } from "./NotificationBell";
 import { AskButton } from "./AskButton";
 import { UpdateBanner } from "./UpdateBanner";
 import { BackButton } from "./BackButton";
@@ -99,6 +100,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {nav.map(link)}
         </nav>
         <SearchBar />
+        {userId && <NotificationBell userId={userId} />}
         <div className="me-wrap">
           <button className="me" onClick={() => setMenu((m) => !m)} aria-label="Account">{initials}</button>
           {menu && (

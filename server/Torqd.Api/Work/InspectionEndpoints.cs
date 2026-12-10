@@ -192,7 +192,7 @@ public static class InspectionEndpoints
             var title = $"Inspection {r.Number}" + (string.IsNullOrWhiteSpace(r.Reason) ? "" : $": {r.Reason}");
             if (title.Length > 300) title = title[..300];
             var notes = string.Join("\n", new[] { r.Requirement is null ? null : $"Requirement: {r.Requirement}", r.RequestedDate is null ? null : $"Requested for {r.RequestedDate:yyyy-MM-dd}" }.Where(x => x is not null));
-            var (wo, err) = await WorkOrderEndpoints.CreateAsync(db, me, req.TypeId, title, r.PartId, r.Quantity, notes.Length == 0 ? null : notes, r.WorkInstructionId, r.ProjectId, r.Priority, r.Include8D, r.PartNumber);
+            var (wo, err) = await WorkOrderEndpoints.CreateAsync(db, me, req.TypeId, title, r.PartId, r.Quantity, notes.Length == 0 ? null : notes, r.WorkInstructionId, r.ProjectId, r.Priority, r.Include8D, r.PartNumber, r.RequestedDate);
             if (wo is null) return Validate.Problem(err ?? "The work order couldn't be made.");
             r.WorkOrderId = wo.Id; r.WorkOrderNumber = wo.Number;
             if (r.Status == InspStatus.Open) r.Status = InspStatus.InProgress;
