@@ -104,6 +104,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
         Sync.XDriveModel.Configure(b);
         Quality.QmsModel.Configure(b);
         Erp.ErpModel.Configure(b);
+        Planning.PlanningModel.Configure(b);
         b.Entity<Endpoints.DropdownList>(e =>
         {
             e.ToTable("dropdown_lists");
