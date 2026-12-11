@@ -15,6 +15,7 @@ import { ModuleFrame, useLines } from "./Frame";
 import { PrintButton } from "../../components/RecordBar";
 import { Loading, SkeletonRows } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
+import { MrbPanel } from "../qms/MrbPanel";
 
 type NcrRow = { id: string; number: string; partNumber: string | null; quantityAffected: number | null; repairable: string | null; disposition: string | null; status: string; createdAt: string; found: string | null };
 type Ncr = NcrRow & { partId: string | null; partDescription: string | null; drawingId: string | null; drawing: { id: string; drawingNumber: string; title: string | null } | null; foundByName: string | null; dispositionReason: string | null; decidedByName: string | null; decidedAt: string | null; workOrderId: string | null; workOrderNumber: string | null; inspectionRequestId: string | null; createdByName: string; updatedAt: string };
@@ -191,6 +192,7 @@ export function NcrRecord() {
         e.target.value = "";
       }} /></label>}
       {editing && <NcrForm start={{ ...r, foundByName: r.foundByName || me }} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); load(); }} />}
+      <MrbPanel ncrId={r.id} status={r.status} quantity={r.quantityAffected} onChanged={load} />
       <ChangeHistory type="ncr" id={r.id} />
     </section>
   );

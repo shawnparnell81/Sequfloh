@@ -1449,3 +1449,23 @@ label.pick-row.person { cursor: pointer; }
 .wo-chat-closed .muted { font-size: 13px; max-width: 560px; }
 .wo-chat-box { display: flex; height: 540px; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
 .wo-chat-box .msg-pane { flex: 1; }
+
+/* Quality system pages */
+.qms-pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--paper-2); border: 1px solid var(--line); white-space: nowrap; }
+.qms-pill.t-ok { background: var(--ok-tint); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.qms-pill.t-warn { background: var(--warn-tint); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.qms-pill.t-bad { background: var(--bad-tint); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+.qms-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.qms-toolbar input[type="search"] { min-width: 240px; }
+.qms-moves { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.qms-steps { display: grid; gap: 14px; }
+.qms-step { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 14px 16px; }
+.qms-step h3 { margin: 0 0 8px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.qms-step h3 b { font-family: var(--mono); background: var(--paper-2); border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; }
+.qms-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.qms-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px 14px; }
+.qms-kpi b { display: block; font-size: 24px; }
+.qms-kpi.t-bad b { color: var(--bad); }
+.late { color: var(--bad); font-weight: 600; }
+.qms-chart { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+@media print { .qms-pill { border: 1px solid #000; background: none; } }
