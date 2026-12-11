@@ -26,6 +26,7 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
         typeof(AuditEntry), typeof(FileVersion), typeof(ReportRun), typeof(Sync.XDriveItem), typeof(Sync.XDriveRun),
         typeof(Forms.Built.FormEntryEvent),
         typeof(Message), typeof(MessageAttachment), typeof(MessageReaction), typeof(Conversation), typeof(ConversationMember),
+        typeof(Erp.NetSuiteProfile),
         typeof(Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey),
     ];
 

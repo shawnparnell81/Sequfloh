@@ -3,116 +3,124 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Options;
 
 namespace Torqd.Api.Erp;
 
 /// <summary>
-/// NetSuite SuiteTalk REST web services client.
-/// - SuiteQL: POST /services/rest/query/v1/suiteql?limit=&amp;offset= with the required <c>Prefer: transient</c> header, bound
-///   parameters for anything typed by a person, pages of up to 1000 rows (offset a multiple of limit), and NetSuite's
-///   100,000 row ceiling respected.
-/// - Records: /services/rest/record/v1/{type}[/{id} | /eid:{externalId}]. Creates answer 204 with the new record's URL in
-///   Location. Upserts use PUT on eid:. <c>X-NetSuite-PropertyNameValidation: error</c> so a misspelled field fails loudly.
-/// - Governance: 429 (concurrency limit, CONCURRENCY_LIMIT_EXCEEDED) and 5xx are retried with exponential backoff and jitter,
-///   honouring Retry-After. A 401 gets one fresh token and one retry.
-/// - Errors are read from NetSuite's format (status, o:errorDetails[].detail / o:errorCode) into <see cref="NetSuiteException"/>.
+/// Reads NetSuite over SuiteTalk REST. SuiteQL is POST /services/rest/query/v1/suiteql with Prefer: transient,
+/// limit at most 1000, and offset a multiple of limit, and stops at 100,000 rows. Record URLs use /services/rest/record/v1/.
+/// This client does not create or update records.
 /// </summary>
-public class NetSuiteClient(IOptions<NetSuiteOptions> options, IHttpClientFactory http, NetSuiteAuth auth, ILogger<NetSuiteClient> log)
+public class NetSuiteClient(IHttpClientFactory http, NetSuiteAuth auth, TimeProvider clock, ILogger<NetSuiteClient> log)
 {
     public const int PageSize = 1000;
     public const int SuiteQlMaxRows = 100_000;
     public const int MaxAttempts = 5;
-    /// <summary>Tests set this to zero so retries don't wait.</summary>
+    public const string SuiteQlPath = "/services/rest/query/v1/suiteql";
+    public const string RecordPath = "/services/rest/record/v1/";
+    /// <summary>Tests set this to zero so retries do not wait.</summary>
     public static TimeSpan BaseDelay = TimeSpan.FromSeconds(1);
 
-    NetSuiteOptions O => options.Value;
-
-    /// <summary>Runs a SuiteQL query and pages through every row (up to <paramref name="maxRows"/>).</summary>
-    public async Task<List<JsonObject>> QueryAsync(string suiteQl, IReadOnlyList<string>? parameters = null, int maxRows = SuiteQlMaxRows, CancellationToken ct = default)
+    public async Task<List<JsonObject>> QueryAsync(NetSuiteOptions o, string suiteQl, IReadOnlyList<string>? parameters = null, int maxRows = SuiteQlMaxRows, CancellationToken ct = default)
     {
         var rows = new List<JsonObject>();
         var offset = 0;
         maxRows = Math.Min(maxRows, SuiteQlMaxRows);
         while (rows.Count < maxRows)
         {
+            if (offset >= SuiteQlMaxRows) { log.LogWarning("NetSuite query stopped at the 100,000 row SuiteQL limit."); break; }
             var body = new JsonObject { ["q"] = suiteQl };
             if (parameters is { Count: > 0 }) body["params"] = new JsonArray(parameters.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
-            using var res = await SendAsync(HttpMethod.Post, $"/services/rest/query/v1/suiteql?limit={PageSize}&offset={offset}", body, ct, transient: true);
+            using var res = await SendAsync(o, HttpMethod.Post, $"{SuiteQlPath}?limit={PageSize}&offset={offset}", body, ct, transient: true);
             var page = JsonNode.Parse(await res.Content.ReadAsStringAsync(ct))!.AsObject();
             foreach (var item in page["items"]?.AsArray() ?? [])
-                if (item is JsonObject o) { o.Remove("links"); rows.Add(o); }
+                if (item is JsonObject row) { row.Remove("links"); rows.Add(row); }
             if (page["hasMore"]?.GetValue<bool>() != true) break;
             offset += PageSize;
-            if (offset >= SuiteQlMaxRows) { log.LogWarning("NetSuite query reached the 100,000 row SuiteQL limit"); break; }
         }
         return rows.Count > maxRows ? rows[..maxRows] : rows;
     }
 
-    public async Task<JsonObject> GetRecordAsync(string type, string id, CancellationToken ct = default)
+    /// <summary>
+    /// Proves sign-in, then runs one small SuiteQL read. A token success followed by a 403 is reported as sign-in ok and read refused.
+    /// </summary>
+    public async Task<NetSuiteTestResult> TestAsync(NetSuiteOptions o, CancellationToken ct)
     {
-        using var res = await SendAsync(HttpMethod.Get, $"/services/rest/record/v1/{Seg(type)}/{Seg(id)}", null, ct);
-        return JsonNode.Parse(await res.Content.ReadAsStringAsync(ct))!.AsObject();
+        if (!o.Configured)
+            return new NetSuiteTestResult(false, new NetSuiteStep(false, o.MissingMessage(), "NOT_CONFIGURED"), null);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(45));
+        var token = limit.Token;
+        var signedIn = false;
+        try
+        {
+            if (o.IsM2M)
+            {
+                NetSuiteAuth.Reset();
+                await auth.GetTokenAsync(o, token, forceNew: true);
+                signedIn = true;
+            }
+            using var res = await SendAsync(o, HttpMethod.Post, $"{SuiteQlPath}?limit=1&offset=0", new JsonObject { ["q"] = "SELECT id FROM subsidiary" }, token, transient: true);
+            signedIn = true;
+            var text = await res.Content.ReadAsStringAsync(token);
+            var count = 0;
+            try { count = JsonNode.Parse(text)?["count"]?.GetValue<int>() ?? JsonNode.Parse(text)?["items"]?.AsArray().Count ?? 0; } catch (JsonException) { }
+            var read = new NetSuiteStep(true, count > 0
+                ? "SuiteQL ran and NetSuite returned a row."
+                : "SuiteQL ran. NetSuite allowed the query and returned no rows.", null);
+            var authStep = new NetSuiteStep(true, o.IsM2M
+                ? "Signed in. NetSuite issued an access token."
+                : "Signed in. NetSuite accepted the token-based signature.", null);
+            return new NetSuiteTestResult(true, authStep, read);
+        }
+        catch (NetSuiteException e)
+        {
+            var authFailed = e.Code is "TOKEN_REFUSED" or "BAD_KEY" or "NOT_CONFIGURED" || (e.Status == 401 && !signedIn);
+            if (authFailed)
+                return new NetSuiteTestResult(false, new NetSuiteStep(false, e.Message, e.Code), null);
+            var hint = e.Status == 403
+                ? " Sign-in worked. The role is missing a permission for this read (REST Web Services, the login permission for this sign-in method, or SuiteAnalytics Workbook)."
+                : "";
+            return new NetSuiteTestResult(false, new NetSuiteStep(true, o.IsM2M
+                ? "Signed in. NetSuite issued an access token."
+                : "Signed in. NetSuite accepted the token-based signature.", null),
+                new NetSuiteStep(false, e.Message + hint, e.Code));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            var step = new NetSuiteStep(false, "NetSuite did not answer within 45 seconds.", "TIMEOUT");
+            return signedIn
+                ? new NetSuiteTestResult(false, new NetSuiteStep(true, "Signed in.", null), step)
+                : new NetSuiteTestResult(false, step, null);
+        }
     }
 
-    /// <summary>Creates a record and returns its internal id (from the Location header of the 204 answer).</summary>
-    public async Task<string> CreateRecordAsync(string type, JsonObject body, CancellationToken ct = default)
-    {
-        using var res = await SendAsync(HttpMethod.Post, $"/services/rest/record/v1/{Seg(type)}", body, ct);
-        return IdFromLocation(res) ?? throw new NetSuiteException("NetSuite created the record but didn't say its id.", "NO_LOCATION");
-    }
-
-    /// <summary>Creates or updates by external id (PUT .../eid:{externalId}). Safe to repeat: a retry updates the same record
-    /// instead of making a second one, which is how TORQD keeps write-backs from doubling up.</summary>
-    public async Task<string?> UpsertByExternalIdAsync(string type, string externalId, JsonObject body, CancellationToken ct = default)
-    {
-        using var res = await SendAsync(HttpMethod.Put, $"/services/rest/record/v1/{Seg(type)}/eid:{Seg(externalId)}", body, ct);
-        return IdFromLocation(res);
-    }
-
-    public async Task UpdateRecordAsync(string type, string id, JsonObject body, CancellationToken ct = default)
-    {
-        using var _ = await SendAsync(HttpMethod.Patch, $"/services/rest/record/v1/{Seg(type)}/{Seg(id)}", body, ct);
-    }
-
-    /// <summary>Signs in and runs a tiny query, to prove the connection, the role's permissions and the account ID.</summary>
-    public async Task<JsonObject?> PingAsync(CancellationToken ct = default)
-    {
-        NetSuiteAuth.Reset();
-        var rows = await QueryAsync("SELECT id, name FROM subsidiary WHERE ROWNUM <= 1", null, 1, ct);
-        return rows.FirstOrDefault();
-    }
-
-    static string Seg(string s) => Uri.EscapeDataString(s.Trim());
-
-    static string? IdFromLocation(HttpResponseMessage res)
-    {
-        var loc = res.Headers.Location?.ToString();
-        if (string.IsNullOrEmpty(loc)) return null;
-        var last = loc.TrimEnd('/').Split('/').Last();
-        return last.StartsWith("eid:", StringComparison.Ordinal) ? null : Uri.UnescapeDataString(last);
-    }
-
-    async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, JsonObject? body, CancellationToken ct, bool transient = false)
+    async Task<HttpResponseMessage> SendAsync(NetSuiteOptions o, HttpMethod method, string path, JsonObject? body, CancellationToken ct, bool transient = false)
     {
         var refreshed = false;
         for (var attempt = 1; ; attempt++)
         {
-            var token = await auth.GetTokenAsync(ct);
-            using var req = new HttpRequestMessage(method, O.BaseUrl + path);
-            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            var url = o.BaseUrl + path;
+            using var req = new HttpRequestMessage(method, url);
+            if (o.IsM2M)
+            {
+                var token = await auth.GetTokenAsync(o, ct);
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+            else
+            {
+                var header = NetSuiteTba.AuthorizationHeader(method.Method, url, o.Realm, o.ConsumerKey, o.ConsumerSecret, o.TokenId, o.TokenSecret, NetSuiteTba.NewNonce(), clock.GetUtcNow().ToUnixTimeSeconds().ToString());
+                req.Headers.TryAddWithoutValidation("Authorization", header);
+            }
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             if (transient) req.Headers.TryAddWithoutValidation("Prefer", "transient");
             if (body is not null)
-            {
                 req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
-                if (!transient) req.Headers.TryAddWithoutValidation("X-NetSuite-PropertyNameValidation", "error");
-            }
             HttpResponseMessage res;
             try { res = await http.CreateClient("netsuite").SendAsync(req, ct); }
             catch (HttpRequestException e) when (attempt < MaxAttempts)
             {
-                log.LogWarning(e, "NetSuite request failed, retrying (attempt {Attempt})", attempt);
+                log.LogWarning("NetSuite request failed before an answer ({Reason}). Retrying attempt {Attempt}.", e.HttpRequestError, attempt);
                 await Task.Delay(Backoff(attempt, null), ct);
                 continue;
             }
@@ -120,37 +128,44 @@ public class NetSuiteClient(IOptions<NetSuiteOptions> options, IHttpClientFactor
 
             var status = (int)res.StatusCode;
             var text = await res.Content.ReadAsStringAsync(ct);
-            if (res.StatusCode == HttpStatusCode.Unauthorized && !refreshed)
+            if (o.IsM2M && res.StatusCode == HttpStatusCode.Unauthorized && !refreshed)
             {
                 refreshed = true;
                 NetSuiteAuth.Reset();
                 res.Dispose();
                 continue;
             }
-            var retryable = status == 429 || status >= 500;
+            var (detail, code) = ParseError(text);
+            var retryable = status == 429 || string.Equals(code, "CONCURRENCY_LIMIT_EXCEEDED", StringComparison.OrdinalIgnoreCase);
             if (retryable && attempt < MaxAttempts)
             {
                 var wait = Backoff(attempt, res.Headers.RetryAfter);
-                log.LogWarning("NetSuite answered {Status}; retrying in {Wait} (attempt {Attempt})", status, wait, attempt);
+                log.LogWarning("NetSuite answered {Status} {Code}. Retrying in {Wait} (attempt {Attempt}).", status, code ?? "CONCURRENCY_LIMIT_EXCEEDED", wait, attempt);
                 res.Dispose();
                 await Task.Delay(wait, ct);
                 continue;
             }
             res.Dispose();
-            var (detail, code) = ParseError(text);
-            throw new NetSuiteException(detail ?? $"NetSuite answered {status}.", code ?? (status == 429 ? "CONCURRENCY_LIMIT_EXCEEDED" : "HTTP_" + status), status);
+            throw new NetSuiteException(Plain(detail, code, status), code ?? (status == 429 ? "CONCURRENCY_LIMIT_EXCEEDED" : "HTTP_" + status), status);
         }
+    }
+
+    public static string Plain(string? detail, string? code, int status)
+    {
+        if (string.IsNullOrWhiteSpace(detail) && string.IsNullOrWhiteSpace(code)) return $"NetSuite answered {status}.";
+        var text = string.IsNullOrWhiteSpace(detail) ? "the request was refused." : detail.Trim();
+        return $"NetSuite said {code ?? status.ToString()}: {text}";
     }
 
     static TimeSpan Backoff(int attempt, RetryConditionHeaderValue? retryAfter)
     {
-        if (retryAfter?.Delta is { } d) return d;
+        if (retryAfter?.Delta is { } d && d > TimeSpan.Zero) return d > TimeSpan.FromSeconds(60) ? TimeSpan.FromSeconds(60) : d;
         if (BaseDelay == TimeSpan.Zero) return TimeSpan.Zero;
         var ms = BaseDelay.TotalMilliseconds * Math.Pow(2, attempt - 1);
         return TimeSpan.FromMilliseconds(Math.Min(30_000, ms) + Random.Shared.Next(0, 250));
     }
 
-    /// <summary>Reads NetSuite's error body: { status, "o:errorDetails": [ { detail, "o:errorCode" } ] }.</summary>
+    /// <summary>Reads NetSuite's error body: status and o:errorDetails[].detail / o:errorCode.</summary>
     public static (string? Detail, string? Code) ParseError(string body)
     {
         try
@@ -164,3 +179,6 @@ public class NetSuiteClient(IOptions<NetSuiteOptions> options, IHttpClientFactor
         catch (JsonException) { return (null, null); }
     }
 }
+
+public record NetSuiteStep(bool Ok, string Message, string? Code);
+public record NetSuiteTestResult(bool Ok, NetSuiteStep Auth, NetSuiteStep? Read);

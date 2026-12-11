@@ -106,5 +106,16 @@ public static class ErpModel
             e.HasIndex(x => x.ExternalId).IsUnique();
             e.HasIndex(x => x.Status);
         });
+        b.Entity<NetSuiteProfile>(e =>
+        {
+            e.ToTable("netsuite_profiles");
+            e.HasKey(x => x.Profile);
+            e.Property(x => x.Profile).HasMaxLength(20);
+            e.Property(x => x.AccountId).HasMaxLength(40);
+            e.Property(x => x.AuthMethod).HasMaxLength(10);
+            e.Property(x => x.RestletScriptId).HasMaxLength(20);
+            e.Property(x => x.RestletDeployId).HasMaxLength(20);
+            e.Property(x => x.UpdatedByName).HasMaxLength(200);
+        });
     }
 }

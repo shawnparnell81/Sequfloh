@@ -46,6 +46,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<Erp.ErpRecord> ErpRecords => Set<Erp.ErpRecord>();
     public DbSet<Erp.ErpSyncRun> ErpSyncRuns => Set<Erp.ErpSyncRun>();
     public DbSet<Erp.ErpOutbox> ErpOutbox => Set<Erp.ErpOutbox>();
+    public DbSet<Erp.NetSuiteProfile> NetSuiteProfiles => Set<Erp.NetSuiteProfile>();
     public DbSet<DevelopmentPacket> DevelopmentPackets => Set<DevelopmentPacket>();
     public DbSet<DevelopmentNote> DevelopmentNotes => Set<DevelopmentNote>();
     public DbSet<DevelopmentDrawing> DevelopmentDrawings => Set<DevelopmentDrawing>();
