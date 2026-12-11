@@ -32,6 +32,14 @@ const SuppliersHome = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).t
 const SupplierRecord = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).then((m) => ({ default: m.SupplierRecord })));
 const ScarsHome = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).then((m) => ({ default: m.ScarsHome })));
 const ScarRecord = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).then((m) => ({ default: m.ScarRecord })));
+const ApqpHome = lazy(() => reloadOnFail(import("./pages/qms/Planning")).then((m) => ({ default: m.ApqpHome })));
+const ApqpRecord = lazy(() => reloadOnFail(import("./pages/qms/Planning")).then((m) => ({ default: m.ApqpRecord })));
+const PpapHome = lazy(() => reloadOnFail(import("./pages/qms/Planning")).then((m) => ({ default: m.PpapHome })));
+const PpapRecord = lazy(() => reloadOnFail(import("./pages/qms/Planning")).then((m) => ({ default: m.PpapRecord })));
+const PfmeaHome = lazy(() => reloadOnFail(import("./pages/qms/PlanningDocs")).then((m) => ({ default: m.PfmeaHome })));
+const PfmeaRecord = lazy(() => reloadOnFail(import("./pages/qms/PlanningDocs")).then((m) => ({ default: m.PfmeaRecord })));
+const ControlPlansHome = lazy(() => reloadOnFail(import("./pages/qms/PlanningDocs")).then((m) => ({ default: m.ControlPlansHome })));
+const ControlPlanRecord = lazy(() => reloadOnFail(import("./pages/qms/PlanningDocs")).then((m) => ({ default: m.ControlPlanRecord })));
 const AdminHome = lazy(() => reloadOnFail(import("./pages/admin/AdminFrame")).then((m) => ({ default: m.AdminHome })));
 const Users = lazy(() => reloadOnFail(import("./pages/admin/Users")).then((m) => ({ default: m.Users })));
 const UserRecord = lazy(() => reloadOnFail(import("./pages/admin/UserRecord")).then((m) => ({ default: m.UserRecord })));
@@ -181,6 +189,14 @@ export function App() {
           <Route path="/m/suppliers" element={can("suppliers.view") ? <SuppliersHome /> : <NoAccess name="Suppliers" />} />
           <Route path="/m/suppliers/:id" element={can("suppliers.view") ? <SupplierRecord /> : <NoAccess name="Suppliers" />} />
           <Route path="/m/scars" element={can("suppliers.view") ? <ScarsHome /> : <NoAccess name="SCARs" />} />
+          <Route path="/m/apqp" element={can("planning.view") ? <ApqpHome /> : <NoAccess name="APQP" />} />
+          <Route path="/m/apqp/:id" element={can("planning.view") ? <ApqpRecord /> : <NoAccess name="APQP" />} />
+          <Route path="/m/ppap" element={can("planning.view") ? <PpapHome /> : <NoAccess name="PPAP" />} />
+          <Route path="/m/ppap/:id" element={can("planning.view") ? <PpapRecord /> : <NoAccess name="PPAP" />} />
+          <Route path="/m/pfmea" element={can("planning.view") ? <PfmeaHome /> : <NoAccess name="PFMEA" />} />
+          <Route path="/m/pfmea/:id" element={can("planning.view") ? <PfmeaRecord /> : <NoAccess name="PFMEA" />} />
+          <Route path="/m/control-plans" element={can("planning.view") ? <ControlPlansHome /> : <NoAccess name="Control plans" />} />
+          <Route path="/m/control-plans/:id" element={can("planning.view") ? <ControlPlanRecord /> : <NoAccess name="Control plans" />} />
           <Route path="/m/scars/:id" element={can("suppliers.view") ? <ScarRecord /> : <NoAccess name="SCARs" />} />
           {can("wo.view") && <Route path="/m/fai" element={<FaiHome />} />}
           <Route path="/m/development" element={<DevelopmentHome />} />

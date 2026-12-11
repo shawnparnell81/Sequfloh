@@ -9,6 +9,7 @@ export const stations: Station[] = [
   { path: "/m/capa", label: "CAPA", title: "CAPA / 8D", blurb: "Corrective and preventive actions worked as an 8D, with actions, verification and closure.", needs: "capa.view" },
   { path: "/m/complaints", label: "Complaints", title: "Customer Complaints", blurb: "Customer complaints and warranty claims, response due dates and linked CAPAs.", needs: "complaints.view" },
   { path: "/m/suppliers", label: "Suppliers", title: "Supplier Quality", blurb: "Approved supplier list, scorecards and SCARs.", needs: "suppliers.view" },
+  { path: "/m/apqp", label: "Planning", title: "Product Planning", blurb: "APQP projects, PPAP submissions with the 18-element workbook, PFMEAs and control plans.", needs: "planning.view" },
   { path: "/m/fai", label: "FAI", title: "FAI", blurb: "FAI work orders. Failed results still go to engineering review." },
   { path: "/m/development", label: "Development", title: "Development", blurb: "One packet per new part number, until it is released." },
   { path: "/my-day", label: "My Day", title: "My Day", blurb: "Your job clock, what needs you, your open orders and unread messages." },

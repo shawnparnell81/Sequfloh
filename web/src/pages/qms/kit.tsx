@@ -12,7 +12,7 @@ import { EmptyState } from "../../components/EmptyState";
 
 export type Field = {
   key: string; label: string; kind?: "text" | "long" | "date" | "number" | "select" | "bool";
-  options?: string[]; hint?: string; wide?: boolean; mono?: boolean;
+  options?: string[]; labels?: Record<string, string>; hint?: string; wide?: boolean; mono?: boolean;
 };
 
 export type Column<T> = { label: string; cell: (row: T) => ReactNode; mono?: boolean; num?: boolean };
@@ -104,7 +104,7 @@ export function FieldsForm({ fields, value, onChange }: { fields: Field[]; value
         const label = <>{f.label}{f.hint && <small> {f.hint}</small>}</>;
         const cls = f.kind === "long" || f.wide ? "span2" : undefined;
         if (f.kind === "bool") return <label key={f.key} className="check"><input type="checkbox" checked={!!v} onChange={(e) => set(f.key, e.target.checked)} /> {f.label}</label>;
-        if (f.kind === "select") return <label key={f.key} className={cls}>{label}<select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value || null)}><option value="">—</option>{f.options?.map((o) => <option key={o} value={o}>{o}</option>)}</select></label>;
+        if (f.kind === "select") return <label key={f.key} className={cls}>{label}<select value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value || null)}><option value="">—</option>{f.options?.map((o) => <option key={o} value={o}>{f.labels?.[o] ?? o}</option>)}</select></label>;
         if (f.kind === "long") return <label key={f.key} className={cls}>{label}<textarea rows={3} value={(v as string) ?? ""} onChange={(e) => set(f.key, e.target.value)} /></label>;
         const type = f.kind === "date" ? "date" : f.kind === "number" ? "number" : "text";
         return <label key={f.key} className={cls}>{label}<input type={type} className={f.mono ? "mono" : undefined} value={(v as string | number) ?? ""}

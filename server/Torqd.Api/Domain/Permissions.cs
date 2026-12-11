@@ -98,6 +98,11 @@ public static class Permissions
     public const string ScarEdit = "scar.edit";
     public const string ScarClose = "scar.close";
     /// <summary>See the NetSuite connection status, sync log, NetSuite records and the write-back queue.</summary>
+    public const string PlanningView = "planning.view";
+    public const string PlanningEdit = "planning.edit";
+    /// <summary>Release and obsolete PFMEAs and control plans, record PPAP decisions, complete or cancel APQP projects.</summary>
+    public const string PlanningApprove = "planning.approve";
+    public const string PlanningDelete = "planning.delete";
     public const string ErpView = "erp.view";
     /// <summary>Test the NetSuite connection, run syncs and queue or send write-backs. Admin grants this on a role.</summary>
     public const string ErpManage = "erp.manage";
@@ -187,6 +192,10 @@ public static class Permissions
         new(SuppliersDelete, "Suppliers", "Delete suppliers", "Delete a supplier that has no SCARs."),
         new(ScarEdit, "Suppliers", "Issue and work SCARs", "Issue supplier corrective action requests and record the supplier's answers."),
         new(ScarClose, "Suppliers", "Close SCARs", "Close a SCAR once each stage is answered and verified."),
+        new(PlanningView, "Planning", "See APQP, PPAP, PFMEA and control plans", "Open APQP projects, PPAP submissions, PFMEAs and control plans."),
+        new(PlanningEdit, "Planning", "Add and edit planning records", "Create and edit APQP projects, PPAP submissions, and draft PFMEAs and control plans with their lines."),
+        new(PlanningApprove, "Planning", "Approve planning records", "Release or obsolete PFMEAs and control plans, record the customer's PPAP decision, and complete or cancel APQP projects."),
+        new(PlanningDelete, "Planning", "Delete planning records", "Delete APQP projects, draft PPAPs, and never-released PFMEAs and control plans."),
         new(ErpView, "NetSuite", "See the NetSuite connection", "See whether NetSuite is connected, the sync log, records read from NetSuite and the write-back queue. Secrets are never shown."),
         new(ErpManage, "NetSuite", "Run NetSuite syncs", "Test the connection, pull items, vendors, customers and returns, and queue or send write-backs to NetSuite."),
         new(MessagesUse, "Messages", "Use messages", "Send and read direct messages, take part in groups you're added to, react, and send and download files."),
