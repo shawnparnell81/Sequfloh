@@ -24,6 +24,14 @@ function reloadOnFail<T>(load: Promise<T>): Promise<T> {
     return new Promise<T>(() => {});
   });
 }
+const CapaHome = lazy(() => reloadOnFail(import("./pages/qms/Capa")).then((m) => ({ default: m.CapaHome })));
+const CapaRecord = lazy(() => reloadOnFail(import("./pages/qms/Capa")).then((m) => ({ default: m.CapaRecord })));
+const ComplaintsHome = lazy(() => reloadOnFail(import("./pages/qms/Complaints")).then((m) => ({ default: m.ComplaintsHome })));
+const ComplaintRecord = lazy(() => reloadOnFail(import("./pages/qms/Complaints")).then((m) => ({ default: m.ComplaintRecord })));
+const SuppliersHome = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).then((m) => ({ default: m.SuppliersHome })));
+const SupplierRecord = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).then((m) => ({ default: m.SupplierRecord })));
+const ScarsHome = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).then((m) => ({ default: m.ScarsHome })));
+const ScarRecord = lazy(() => reloadOnFail(import("./pages/qms/Suppliers")).then((m) => ({ default: m.ScarRecord })));
 const AdminHome = lazy(() => reloadOnFail(import("./pages/admin/AdminFrame")).then((m) => ({ default: m.AdminHome })));
 const Users = lazy(() => reloadOnFail(import("./pages/admin/Users")).then((m) => ({ default: m.Users })));
 const UserRecord = lazy(() => reloadOnFail(import("./pages/admin/UserRecord")).then((m) => ({ default: m.UserRecord })));
@@ -165,6 +173,14 @@ export function App() {
           <Route path="/quality" element={can("ncr.view") || can("inspections.view") || can("wo.view") ? <QualityDashboard /> : <NoAccess name="the Quality Dashboard" />} />
           <Route path="/m/ncr" element={can("ncr.view") ? <NcrHome /> : <NoAccess name="NCR" />} />
           <Route path="/m/ncr/:id" element={can("ncr.view") ? <NcrRecord /> : <NoAccess name="NCR" />} />
+          <Route path="/m/capa" element={can("capa.view") ? <CapaHome /> : <NoAccess name="CAPA" />} />
+          <Route path="/m/capa/:id" element={can("capa.view") ? <CapaRecord /> : <NoAccess name="CAPA" />} />
+          <Route path="/m/complaints" element={can("complaints.view") ? <ComplaintsHome /> : <NoAccess name="Complaints" />} />
+          <Route path="/m/complaints/:id" element={can("complaints.view") ? <ComplaintRecord /> : <NoAccess name="Complaints" />} />
+          <Route path="/m/suppliers" element={can("suppliers.view") ? <SuppliersHome /> : <NoAccess name="Suppliers" />} />
+          <Route path="/m/suppliers/:id" element={can("suppliers.view") ? <SupplierRecord /> : <NoAccess name="Suppliers" />} />
+          <Route path="/m/scars" element={can("suppliers.view") ? <ScarsHome /> : <NoAccess name="SCARs" />} />
+          <Route path="/m/scars/:id" element={can("suppliers.view") ? <ScarRecord /> : <NoAccess name="SCARs" />} />
           {can("wo.view") && <Route path="/m/fai" element={<FaiHome />} />}
           <Route path="/m/development" element={<DevelopmentHome />} />
           <Route path="/m/development/:id" element={<DevelopmentRecord />} />

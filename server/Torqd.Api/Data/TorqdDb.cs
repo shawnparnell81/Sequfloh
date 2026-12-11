@@ -36,6 +36,13 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<RepairProfile> RepairProfiles => Set<RepairProfile>();
     public DbSet<RepairProfilePart> RepairProfileParts => Set<RepairProfilePart>();
     public DbSet<NcrRecord> NcrRecords => Set<NcrRecord>();
+    public DbSet<Quality.CapaRecord> CapaRecords => Set<Quality.CapaRecord>();
+    public DbSet<Quality.CapaAction> CapaActions => Set<Quality.CapaAction>();
+    public DbSet<Quality.ComplaintRecord> Complaints => Set<Quality.ComplaintRecord>();
+    public DbSet<Quality.Supplier> Suppliers => Set<Quality.Supplier>();
+    public DbSet<Quality.SupplierScorecard> SupplierScorecards => Set<Quality.SupplierScorecard>();
+    public DbSet<Quality.ScarRecord> Scars => Set<Quality.ScarRecord>();
+    public DbSet<Quality.MrbDisposition> MrbDispositions => Set<Quality.MrbDisposition>();
     public DbSet<DevelopmentPacket> DevelopmentPackets => Set<DevelopmentPacket>();
     public DbSet<DevelopmentNote> DevelopmentNotes => Set<DevelopmentNote>();
     public DbSet<DevelopmentDrawing> DevelopmentDrawings => Set<DevelopmentDrawing>();
@@ -92,6 +99,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     protected override void OnModelCreating(ModelBuilder b)
     {
         Sync.XDriveModel.Configure(b);
+        Quality.QmsModel.Configure(b);
         b.Entity<Endpoints.DropdownList>(e =>
         {
             e.ToTable("dropdown_lists");

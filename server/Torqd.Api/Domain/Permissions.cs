@@ -79,6 +79,24 @@ public static class Permissions
     /// <summary>Answer whether a part can be repaired, and pick the disposition. Admin grants this on a role; no role is hard-coded.</summary>
     public const string NcrDecide = "ncr.decide";
     public const string NcrDelete = "ncr.delete";
+    /// <summary>Record MRB dispositions on an NCR (use as is, rework, repair, scrap, return to supplier, regrade).</summary>
+    public const string NcrMrb = "ncr.mrb";
+    public const string CapaView = "capa.view";
+    public const string CapaEdit = "capa.edit";
+    /// <summary>Verify CAPA actions and close a CAPA. Admin grants this on a role; no role is hard-coded.</summary>
+    public const string CapaClose = "capa.close";
+    public const string CapaDelete = "capa.delete";
+    public const string ComplaintsView = "complaints.view";
+    public const string ComplaintsEdit = "complaints.edit";
+    public const string ComplaintsClose = "complaints.close";
+    public const string ComplaintsDelete = "complaints.delete";
+    public const string SuppliersView = "suppliers.view";
+    public const string SuppliersEdit = "suppliers.edit";
+    /// <summary>Approve, put on conditional, or disqualify a supplier.</summary>
+    public const string SuppliersApprove = "suppliers.approve";
+    public const string SuppliersDelete = "suppliers.delete";
+    public const string ScarEdit = "scar.edit";
+    public const string ScarClose = "scar.close";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -150,6 +168,21 @@ public static class Permissions
         new(NcrEdit, "NCR", "Edit non-conformance records", "Change the part, drawing, quantity, what was found, who found it, and photos. The repair decision is separate."),
         new(NcrDecide, "NCR", "Decide if a part can be repaired", "Answer yes, no, or not sure, and when the answer is no pick a disposition and type a reason. Admin grants this; no role is hard-coded."),
         new(NcrDelete, "NCR", "Delete non-conformance records", "Delete an NCR. A repair work order made from it stays."),
+        new(NcrMrb, "NCR", "Record MRB dispositions", "Record how many pieces are used as is, reworked, repaired, scrapped, returned to the supplier or regraded, with the reason and any customer approval."),
+        new(CapaView, "CAPA", "See CAPAs", "Open the CAPA list and CAPA records, with their 8D steps and actions."),
+        new(CapaEdit, "CAPA", "Add and edit CAPAs", "Open CAPAs, fill in the 8D steps, and add and complete actions."),
+        new(CapaClose, "CAPA", "Verify and close CAPAs", "Verify finished actions and close a CAPA once the root cause and effectiveness check are recorded."),
+        new(CapaDelete, "CAPA", "Delete CAPAs", "Delete a CAPA and its actions."),
+        new(ComplaintsView, "Complaints", "See complaints", "Open customer complaints and warranty claims."),
+        new(ComplaintsEdit, "Complaints", "Add and edit complaints", "Log complaints and warranty claims, investigate them and write the response."),
+        new(ComplaintsClose, "Complaints", "Close complaints", "Close a complaint after the response, or reject one that is not valid."),
+        new(ComplaintsDelete, "Complaints", "Delete complaints", "Delete a complaint."),
+        new(SuppliersView, "Suppliers", "See suppliers", "Open the supplier list, scorecards and SCARs."),
+        new(SuppliersEdit, "Suppliers", "Add and edit suppliers", "Add suppliers, change their details, and add scorecards."),
+        new(SuppliersApprove, "Suppliers", "Approve and disqualify suppliers", "Approve a supplier, put one on conditional approval, or disqualify one."),
+        new(SuppliersDelete, "Suppliers", "Delete suppliers", "Delete a supplier that has no SCARs."),
+        new(ScarEdit, "Suppliers", "Issue and work SCARs", "Issue supplier corrective action requests and record the supplier's answers."),
+        new(ScarClose, "Suppliers", "Close SCARs", "Close a SCAR once each stage is answered and verified."),
         new(MessagesUse, "Messages", "Use messages", "Send and read direct messages, take part in groups you're added to, react, and send and download files."),
         new(MessagesGroups, "Messages", "Start and manage groups", "Start group conversations, rename any group you're in, and add or remove its members."),
         new(MessagesManage, "Messages", "Remove other people's messages", "Delete anyone's message in a conversation you're in (recorded in the audit trail)."),
