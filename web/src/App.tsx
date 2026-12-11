@@ -95,6 +95,7 @@ const BuiltEntry = lazy(() => reloadOnFail(import("./pages/forms/BuiltEntry")).t
 const BuiltRecords = lazy(() => reloadOnFail(import("./pages/forms/BuiltRecords")).then((m) => ({ default: m.BuiltRecords })));
 const SignInSettings = lazy(() => reloadOnFail(import("./pages/admin/SignInSettings")).then((m) => ({ default: m.SignInSettings })));
 const ImportsSettings = lazy(() => reloadOnFail(import("./pages/admin/ImportsSettings")).then((m) => ({ default: m.ImportsSettings })));
+const NetSuiteAdmin = lazy(() => reloadOnFail(import("./pages/admin/NetSuite")).then((m) => ({ default: m.NetSuiteAdmin })));
 const XDriveSync = lazy(() => reloadOnFail(import("./pages/admin/XDriveSync")).then((m) => ({ default: m.XDriveSync })));
 const CompanySettings = lazy(() => reloadOnFail(import("./pages/admin/CompanySettings")).then((m) => ({ default: m.CompanySettings })));
 const AppSettings = lazy(() => reloadOnFail(import("./pages/admin/AppSettings")).then((m) => ({ default: m.AppSettings })));
@@ -206,6 +207,7 @@ export function App() {
           {can("settings.manage") && <Route path="/admin/documents" element={<DocumentSettings />} />}
           {can("settings.manage") && <Route path="/admin/imports" element={<ImportsSettings />} />}
           {can("settings.manage") && <Route path="/admin/xdrive-sync" element={<XDriveSync />} />}
+          {can("erp.view") && <Route path="/admin/netsuite" element={<NetSuiteAdmin />} />}
           {can("settings.manage") && <Route path="/admin/company" element={<CompanySettings />} />}
           {can("settings.manage") && <Route path="/admin/settings" element={<AppSettings />} />}
           {can("settings.manage") && <Route path="/admin/dropdowns" element={<DropdownLists />} />}

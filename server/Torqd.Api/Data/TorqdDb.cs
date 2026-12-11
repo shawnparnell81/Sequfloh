@@ -43,6 +43,9 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<Quality.SupplierScorecard> SupplierScorecards => Set<Quality.SupplierScorecard>();
     public DbSet<Quality.ScarRecord> Scars => Set<Quality.ScarRecord>();
     public DbSet<Quality.MrbDisposition> MrbDispositions => Set<Quality.MrbDisposition>();
+    public DbSet<Erp.ErpRecord> ErpRecords => Set<Erp.ErpRecord>();
+    public DbSet<Erp.ErpSyncRun> ErpSyncRuns => Set<Erp.ErpSyncRun>();
+    public DbSet<Erp.ErpOutbox> ErpOutbox => Set<Erp.ErpOutbox>();
     public DbSet<DevelopmentPacket> DevelopmentPackets => Set<DevelopmentPacket>();
     public DbSet<DevelopmentNote> DevelopmentNotes => Set<DevelopmentNote>();
     public DbSet<DevelopmentDrawing> DevelopmentDrawings => Set<DevelopmentDrawing>();
@@ -100,6 +103,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     {
         Sync.XDriveModel.Configure(b);
         Quality.QmsModel.Configure(b);
+        Erp.ErpModel.Configure(b);
         b.Entity<Endpoints.DropdownList>(e =>
         {
             e.ToTable("dropdown_lists");

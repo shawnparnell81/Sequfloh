@@ -97,6 +97,10 @@ public static class Permissions
     public const string SuppliersDelete = "suppliers.delete";
     public const string ScarEdit = "scar.edit";
     public const string ScarClose = "scar.close";
+    /// <summary>See the NetSuite connection status, sync log, NetSuite records and the write-back queue.</summary>
+    public const string ErpView = "erp.view";
+    /// <summary>Test the NetSuite connection, run syncs and queue or send write-backs. Admin grants this on a role.</summary>
+    public const string ErpManage = "erp.manage";
 
     public record Definition(string Key, string Group, string Label, string Description);
 
@@ -183,6 +187,8 @@ public static class Permissions
         new(SuppliersDelete, "Suppliers", "Delete suppliers", "Delete a supplier that has no SCARs."),
         new(ScarEdit, "Suppliers", "Issue and work SCARs", "Issue supplier corrective action requests and record the supplier's answers."),
         new(ScarClose, "Suppliers", "Close SCARs", "Close a SCAR once each stage is answered and verified."),
+        new(ErpView, "NetSuite", "See the NetSuite connection", "See whether NetSuite is connected, the sync log, records read from NetSuite and the write-back queue. Secrets are never shown."),
+        new(ErpManage, "NetSuite", "Run NetSuite syncs", "Test the connection, pull items, vendors, customers and returns, and queue or send write-backs to NetSuite."),
         new(MessagesUse, "Messages", "Use messages", "Send and read direct messages, take part in groups you're added to, react, and send and download files."),
         new(MessagesGroups, "Messages", "Start and manage groups", "Start group conversations, rename any group you're in, and add or remove its members."),
         new(MessagesManage, "Messages", "Remove other people's messages", "Delete anyone's message in a conversation you're in (recorded in the audit trail)."),
