@@ -48,6 +48,13 @@ public class NcrRecord
     public int? QuantityAffected { get; set; }
     public string? Found { get; set; }
     public string? FoundByName { get; set; }
+    /// <summary>The day the problem was found. Blank until a source or a person supplies it.</summary>
+    public DateOnly? FoundOn { get; set; }
+    /// <summary>The work order being worked when the problem was found. Not the repair order made from this NCR.</summary>
+    public Guid? SourceWorkOrderId { get; set; }
+    /// <summary>Where this NCR was raised from: inspection, fai, work-order, complaint, scar, or supplier. Blank when it was typed in.</summary>
+    public string? SourceType { get; set; }
+    public Guid? SourceId { get; set; }
     /// <summary>Yes, No, Not sure, or blank until someone with the decision permission answers.</summary>
     public string? Repairable { get; set; }
     /// <summary>From the Admin decision list when the answer is No. Yes is recorded as Repair.</summary>

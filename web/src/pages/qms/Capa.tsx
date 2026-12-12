@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useTabTitle } from "../../lib/tabsContext";
 import { Modal } from "../../components/Modal";
+import { SubStrip } from "../../components/Hero";
 import { PrintButton } from "../../components/RecordBar";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { Loading } from "../../components/Skeleton";
@@ -14,7 +15,40 @@ import { body, day, FieldsForm, isLate, Moves, Pill, Props, QmsList, type Field 
 export type CapaRow = { id: string; number: string; title: string; kind: string; source: string; severity: string | null; partNumber: string | null; ownerName: string | null; dueDate: string | null; status: string };
 type Capa = CapaRow & Record<string, unknown>;
 type Action = { id: string; kind: string; description: string; ownerName: string | null; dueDate: string | null; status: string; verifiedByName: string | null };
-type Detail = { capa: Capa; actions: Action[]; ncr: { id: string; number: string } | null; complaint: { id: string; number: string } | null; supplier: { id: string; code: string; name: string } | null; next: string[] };
+type Detail = { capa: Capa; actions: Action[]; ncr: { id: string; number: string } | null; complaint: { id: string; number: string } | null; supplier: { id: string; code: string; name: string } | null; customer: { id: string; name: string } | null; next: string[] };
+type Parties = { customers: { id: string; name: string; isHidden: boolean }[]; suppliers: { id: string; code: string; name: string }[] };
+
+const ncrStrip = [
+  { path: "/m/ncr", label: "NCRs" },
+  { path: "/m/ncr/8d", label: "8D" },
+];
+
+function useParties() {
+  const [p, setP] = useState<Parties | null>(null);
+  useEffect(() => { api<Parties>("/api/capa/parties").then(setP).catch(() => setP({ customers: [], suppliers: [] })); }, []);
+  return p;
+}
+
+function PartyFields({ customerId, supplierId, onCustomer, onSupplier }: { customerId: string; supplierId: string; onCustomer: (id: string) => void; onSupplier: (id: string) => void }) {
+  const parties = useParties();
+  const customers = (parties?.customers ?? []).filter((c) => !c.isHidden || c.id === customerId);
+  return (
+    <div className="fields two no-print">
+      <label>Customer <small>optional</small>
+        <select value={customerId} onChange={(e) => onCustomer(e.target.value)}>
+          <option value="">—</option>
+          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </label>
+      <label>Supplier <small>optional</small>
+        <select value={supplierId} onChange={(e) => onSupplier(e.target.value)}>
+          <option value="">—</option>
+          {(parties?.suppliers ?? []).map((s) => <option key={s.id} value={s.id}>{s.code} {s.name}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
 
 const KINDS = ["Corrective", "Preventive"];
 const SOURCES = ["NCR", "Complaint", "Audit", "SCAR", "Management review", "SPC", "Risk", "Other"];
@@ -64,18 +98,47 @@ export function CapaHome() {
   );
 }
 
-function NewCapa({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
-  const [v, setV] = useState<Record<string, unknown>>({ kind: "Corrective", source: "NCR" });
+export function EightDHome() {
+  const navigate = useNavigate();
+  const { can } = useAuth();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <QmsList<CapaRow> title="NCR" kicker="8D" endpoint="/api/capa"
+        statuses={["Open", "In progress", "Verifying", "Closed", "Cancelled", "overdue"]}
+        extra={<SubStrip active="/m/ncr/8d" items={ncrStrip.map((i) => ({ ...i, on: i.path === "/m/ncr/8d" }))} />}
+        canNew={can("capa.edit")} onNew={() => setOpen(true)} newLabel="+ New 8D" rowPath={(r) => `/m/capa/${r.id}`}
+        columns={[
+          { label: "Number", cell: (r) => <b>{r.number}</b>, mono: true },
+          { label: "Title", cell: (r) => r.title },
+          { label: "Source", cell: (r) => r.source },
+          { label: "Part", cell: (r) => r.partNumber ?? "—", mono: true },
+          { label: "Owner", cell: (r) => r.ownerName ?? "—" },
+          { label: "Due", cell: (r) => <span className={isLate(r.dueDate, r.status === "Closed" || r.status === "Cancelled") ? "late" : undefined}>{day(r.dueDate)}</span> },
+          { label: "Status", cell: (r) => <Pill status={r.status} /> },
+        ]} />
+      {open && <NewCapa source="Other" title="New 8D" onClose={() => setOpen(false)} onSaved={(id) => navigate(`/m/capa/${id}`)} />}
+    </>
+  );
+}
+
+function NewCapa({ onClose, onSaved, source = "NCR", title = "New CAPA" }: { onClose: () => void; onSaved: (id: string) => void; source?: string; title?: string }) {
+  const [v, setV] = useState<Record<string, unknown>>({ kind: "Corrective", source });
   const [part, setPart] = useState<PartPick | null>(null);
+  const [customerId, setCustomerId] = useState("");
+  const [supplierId, setSupplierId] = useState("");
   const [error, setError] = useState("");
   const save = async () => {
-    try { const r = await api<{ id: string }>("/api/capa", { method: "POST", body: { ...body(v), partId: part?.id ?? null, partNumber: part?.partNumber ?? null } }); onSaved(r.id); }
-    catch (e) { setError((e as Error).message); }
+    try {
+      const r = await api<{ id: string }>("/api/capa", { method: "POST", body: { ...body(v), partId: part?.id ?? null, partNumber: part?.partNumber ?? null, customerId: customerId || null, supplierId: supplierId || null } });
+      onSaved(r.id);
+    } catch (e) { setError((e as Error).message); }
   };
   return (
-    <Modal wide title="New CAPA" onClose={onClose} actions={<button className="rb primary" onClick={save}>Create</button>}>
+    <Modal wide title={title} onClose={onClose} actions={<button className="rb primary" onClick={save}>Create</button>}>
       {error && <div className="error">{error}</div>}
       <FieldsForm fields={head} value={v} onChange={setV} />
+      <PartyFields customerId={customerId} supplierId={supplierId} onCustomer={setCustomerId} onSupplier={setSupplierId} />
       <div className="fields"><label>Part <small>optional</small><PartPicker value={part} onPick={setPart} /></label></div>
       <FieldsForm fields={[{ key: "problem", label: "Problem (D2)", kind: "long" }]} value={v} onChange={setV} />
     </Modal>
@@ -113,11 +176,15 @@ export function CapaRecord() {
             {can("capa.delete") && <button className="btn ghost danger-text" onClick={() => confirm(`Delete ${c.number} and its actions? This can't be undone.`) && act(async () => { await api(`/api/capa/${id}`, { method: "DELETE" }); navigate("/m/capa"); })}>Delete</button>}
           </div>
         </div>
-        {edit ? <FieldsForm fields={head} value={edit} onChange={setEdit} /> : <Props fields={[...head.slice(2), { key: "partNumber", label: "Part", mono: true }]} value={c} />}
+        {edit ? <>
+          <FieldsForm fields={head} value={edit} onChange={setEdit} />
+          <PartyFields customerId={String(edit.customerId ?? "")} supplierId={String(edit.supplierId ?? "")} onCustomer={(id) => setEdit({ ...edit, customerId: id || null })} onSupplier={(id) => setEdit({ ...edit, supplierId: id || null })} />
+        </> : <Props fields={[...head.slice(2), { key: "partNumber", label: "Part", mono: true }]} value={c} />}
         <dl className="props">
+          <dt>Customer</dt><dd>{d.customer?.name ?? "—"}</dd>
+          <dt>Supplier</dt><dd>{d.supplier ? <Link to={`/m/suppliers/${d.supplier.id}`}>{d.supplier.code} {d.supplier.name}</Link> : "—"}</dd>
           {d.ncr && <><dt>NCR</dt><dd><Link to={`/m/ncr/${d.ncr.id}`}>{d.ncr.number}</Link></dd></>}
           {d.complaint && <><dt>Complaint</dt><dd><Link to={`/m/complaints/${d.complaint.id}`}>{d.complaint.number}</Link></dd></>}
-          {d.supplier && <><dt>Supplier</dt><dd><Link to={`/m/suppliers/${d.supplier.id}`}>{d.supplier.code} {d.supplier.name}</Link></dd></>}
           {c.closedByName ? <><dt>Closed</dt><dd>{String(c.closedByName)} · {day(String(c.closedAt ?? "").slice(0, 10))}</dd></> : null}
         </dl>
       </article>

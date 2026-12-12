@@ -78,6 +78,8 @@ const RepairHome = lazy(() => reloadOnFail(import("./pages/modules/WorkHomes")).
 const RepairProfilePage = lazy(() => reloadOnFail(import("./pages/modules/WorkHomes")).then((m) => ({ default: m.RepairProfilePage })));
 const FaiHome = lazy(() => reloadOnFail(import("./pages/modules/WorkHomes")).then((m) => ({ default: m.FaiHome })));
 const NcrHome = lazy(() => reloadOnFail(import("./pages/modules/Records")).then((m) => ({ default: m.NcrHome })));
+const EightDHome = lazy(() => reloadOnFail(import("./pages/qms/Capa")).then((m) => ({ default: m.EightDHome })));
+const AuditsHome = lazy(() => reloadOnFail(import("./pages/modules/Audits")).then((m) => ({ default: m.AuditsHome })));
 const NcrRecord = lazy(() => reloadOnFail(import("./pages/modules/Records")).then((m) => ({ default: m.NcrRecord })));
 const DevelopmentHome = lazy(() => reloadOnFail(import("./pages/modules/Records")).then((m) => ({ default: m.DevelopmentHome })));
 const DevelopmentRecord = lazy(() => reloadOnFail(import("./pages/modules/Records")).then((m) => ({ default: m.DevelopmentRecord })));
@@ -181,7 +183,9 @@ export function App() {
           {can("wo.view") && <Route path="/m/repair/:partId" element={<RepairProfilePage />} />}
           <Route path="/quality" element={can("ncr.view") || can("inspections.view") || can("wo.view") ? <QualityDashboard /> : <NoAccess name="the Quality Dashboard" />} />
           <Route path="/m/ncr" element={can("ncr.view") ? <NcrHome /> : <NoAccess name="NCR" />} />
+          <Route path="/m/ncr/8d" element={can("ncr.view") ? <EightDHome /> : <NoAccess name="8D" />} />
           <Route path="/m/ncr/:id" element={can("ncr.view") ? <NcrRecord /> : <NoAccess name="NCR" />} />
+          <Route path="/m/audits" element={can("forms.view") || can("forms.fill") || can("forms.manage") ? <AuditsHome /> : <NoAccess name="Audits" />} />
           <Route path="/m/capa" element={can("capa.view") ? <CapaHome /> : <NoAccess name="CAPA" />} />
           <Route path="/m/capa/:id" element={can("capa.view") ? <CapaRecord /> : <NoAccess name="CAPA" />} />
           <Route path="/m/complaints" element={can("complaints.view") ? <ComplaintsHome /> : <NoAccess name="Complaints" />} />

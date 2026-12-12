@@ -234,6 +234,12 @@ public static class WorkOrderEndpoints
             return w is null ? Results.NotFound() : Results.Ok(await DetailAsync(db, w, current));
         }).RequireAny(Permissions.WoView);
 
+        g.MapPost("/{id:guid}/ncr", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            RaiseFromOrder(id, db, current, audit, fai: false)).RequireAny(Permissions.NcrCreate);
+
+        g.MapPost("/{id:guid}/fai-ncr", (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+            RaiseFromOrder(id, db, current, audit, fai: true)).RequireAny(Permissions.NcrCreate);
+
         g.MapPost("", async (WoCreate req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
             var type = await db.WorkOrderTypes.FirstOrDefaultAsync(t => t.Id == req.TypeId);
@@ -1149,10 +1155,30 @@ public static class WorkOrderEndpoints
             w.SignOffRequired, w.SignedOffAt, w.SignedOffByName, w.SignOffNote,
             w.HoldReason, w.StartedAt, w.ClosedAt, w.ClosedByName, w.CloseNote, w.CancelledAt, w.CancelledByName, w.CancelReason,
             w.FaiResult, w.FaiDisposition, w.FaiConcessionReason, w.FaiResultNote, w.FaiResultAt, w.FaiResultByName, w.FaiDecisionNote, w.FaiDecidedAt, w.FaiDecidedByName,
+            ncr = await db.NcrRecords.AsNoTracking().Where(n => n.SourceId == w.Id && (n.SourceType == NcrRaise.WorkOrder || n.SourceType == NcrRaise.Fai))
+                .OrderByDescending(n => n.CreatedAt).Select(n => new { n.Id, n.Number }).FirstOrDefaultAsync(),
             w.CreatedAt, w.CreatedByName, w.UpdatedAt, w.UpdatedByName,
             parts, time, files = files.Select(f => FileEndpoints.FileDto(f)),
             project = w.ProjectId is { } pjid ? await db.Projects.AsNoTracking().Where(p => p.Id == pjid).Select(p => new { p.Id, p.Name, p.Status }).FirstOrDefaultAsync() : null,
         };
+    }
+
+    static async Task<IResult> RaiseFromOrder(Guid id, TorqdDb db, CurrentUser current, AuditTrail audit, bool fai)
+    {
+        var w = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+        if (w is null) return Results.NotFound();
+        var kind = await db.WorkOrderTypes.AsNoTracking().Where(t => t.Id == w.TypeId).Select(t => t.Kind).FirstOrDefaultAsync();
+        if (fai && kind != WoKind.Fai) return Validate.Problem("This isn't an FAI order.", 409);
+        var me = (await current.GetAsync())!;
+        var (partId, number, description) = await NcrRaise.PartAsync(db, w.PartId, w.PartNumber, w.PartDescription);
+        var foundOn = w.DateDiscovered
+            ?? (fai && w.FaiResultAt is { } at ? NcrRaise.LocalDay(at) : NcrRaise.Today());
+        var draft = new NcrRaise.Draft(
+            partId, number, description, await NcrRaise.DrawingAsync(db, w.Id, partId),
+            w.QtyAffected, fai ? NcrRaise.JoinFound([w.FaiResultNote]) : NcrRaise.JoinFound([w.Findings]),
+            NcrRaise.Who(w.DiscoveredBy, me.DisplayName), foundOn, w.Id, null);
+        var source = fai ? NcrRaise.Fai : NcrRaise.WorkOrder;
+        return await NcrRaise.Open(db, current, audit, source, w.Id, draft, "An NCR is already open for this order.");
     }
 }
 

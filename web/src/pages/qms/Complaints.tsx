@@ -106,6 +106,7 @@ export function ComplaintRecord() {
             {can("complaints.edit") && !locked && !edit && <button className="btn" onClick={() => setEdit({ ...c })}>Edit</button>}
             {edit && <><button className="btn primary" onClick={() => act(async () => { await api(`/api/complaints/${id}`, { method: "PUT", body: body(edit) }); setEdit(null); })}>Save</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button></>}
             {!c.capaId && can("capa.edit") && <button className="btn" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/complaints/${id}/capa`, { method: "POST" }); navigate(`/m/capa/${r.id}`); })}>Open CAPA</button>}
+            {!d.ncr && can("ncr.create") && <button className="btn" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/complaints/${id}/ncr`, { method: "POST" }); navigate(`/m/ncr/${r.id}`); })}>Raise NCR</button>}
             <PrintButton />
             {can("complaints.delete") && <button className="btn ghost danger-text" onClick={() => confirm(`Delete ${c.number}? This can't be undone.`) && act(async () => { await api(`/api/complaints/${id}`, { method: "DELETE" }); navigate("/m/complaints"); })}>Delete</button>}
           </div>

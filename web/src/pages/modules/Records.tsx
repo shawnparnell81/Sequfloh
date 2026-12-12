@@ -12,13 +12,25 @@ import { ChangeHistory } from "../../components/ChangeHistory";
 import { PartHistory } from "../../components/PartHistory";
 import { fmtDate } from "../admin/AdminFrame";
 import { ModuleFrame, useLines } from "./Frame";
+import { SubStrip } from "../../components/Hero";
 import { PrintButton } from "../../components/RecordBar";
+import { fmtYmd } from "../../lib/dates";
 import { Loading, SkeletonRows } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
 import { MrbPanel } from "../qms/MrbPanel";
 
 type NcrRow = { id: string; number: string; partNumber: string | null; quantityAffected: number | null; repairable: string | null; disposition: string | null; status: string; createdAt: string; found: string | null };
-type Ncr = NcrRow & { partId: string | null; partDescription: string | null; drawingId: string | null; drawing: { id: string; drawingNumber: string; title: string | null } | null; foundByName: string | null; dispositionReason: string | null; decidedByName: string | null; decidedAt: string | null; workOrderId: string | null; workOrderNumber: string | null; inspectionRequestId: string | null; createdByName: string; updatedAt: string };
+type NcrSource = { type: string; id: string; label: string; href: string };
+type Ncr = NcrRow & { partId: string | null; partDescription: string | null; drawingId: string | null; drawing: { id: string; drawingNumber: string; title: string | null } | null; foundByName: string | null; foundOn: string | null; dispositionReason: string | null; decidedByName: string | null; decidedAt: string | null; workOrderId: string | null; workOrderNumber: string | null; inspectionRequestId: string | null; sourceWorkOrderId: string | null; sourceWorkOrder: { id: string; number: string } | null; source: NcrSource | null; createdByName: string; updatedAt: string };
+
+const ncrStrip = [
+  { path: "/m/ncr", label: "NCRs" },
+  { path: "/m/ncr/8d", label: "8D" },
+];
+
+function NcrStrip({ path }: { path: string }) {
+  return <SubStrip active={path} items={ncrStrip.map((i) => ({ ...i, on: path === i.path }))} />;
+}
 
 export function NcrHome() {
   const navigate = useNavigate();
@@ -36,6 +48,7 @@ export function NcrHome() {
     <>
       <ModuleFrame title="NCR" kicker="Needs a decision first" lineId="" onLine={() => undefined} showLines={false}
         actions={<><PrintButton />{can("ncr.create") && <button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button>}</>}>
+        <NcrStrip path="/m/ncr" />
         {error && <div className="error">{error}</div>}
         <div className="section-label">Needs a decision</div>
         {needs && needs.ncrs.length === 0 && needs.fai.length === 0 && <p className="muted">Nothing waiting.</p>}
@@ -86,13 +99,13 @@ function DrawingPick({ value, onChange }: { value: string; onChange: (id: string
 
 function NcrForm({ start, onClose, onSaved }: { start?: Ncr; onClose: () => void; onSaved: (id: string) => void }) {
   const [part, setPart] = useState<PartPick | null>(null);
-  const [f, setF] = useState({ number: start?.number ?? "", qty: start?.quantityAffected?.toString() ?? "", found: start?.found ?? "", foundBy: start?.foundByName ?? "", drawingId: start?.drawingId ?? "" });
+  const [f, setF] = useState({ number: start?.number ?? "", qty: start?.quantityAffected?.toString() ?? "", found: start?.found ?? "", foundBy: start?.foundByName ?? "", foundOn: start?.foundOn?.slice(0, 10) ?? "", drawingId: start?.drawingId ?? "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const save = async () => {
     setBusy(true); setError("");
     try {
-      const body = { partId: part?.id ?? start?.partId ?? null, partNumber: part?.partNumber ?? null, drawingId: f.drawingId || null, quantityAffected: f.qty ? Number(f.qty) : null, found: f.found.trim() || null, foundByName: f.foundBy.trim() || null, number: f.number.trim() || null };
+      const body = { partId: part?.id ?? start?.partId ?? null, partNumber: part?.partNumber ?? null, drawingId: f.drawingId || null, quantityAffected: f.qty ? Number(f.qty) : null, found: f.found.trim() || null, foundByName: f.foundBy.trim() || null, foundOn: f.foundOn || null, number: f.number.trim() || null };
       if (start) { await api(`/api/ncr/${start.id}`, { method: "PUT", body }); onSaved(start.id); }
       else { const r = await api<{ id: string }>("/api/ncr", { method: "POST", body }); onSaved(r.id); }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
@@ -108,6 +121,7 @@ function NcrForm({ start, onClose, onSaved }: { start?: Ncr; onClose: () => void
         <label>Drawing <small>optional · search the number</small><DrawingPick value={f.drawingId} onChange={(id) => setF({ ...f, drawingId: id })} /></label>
         <label>Quantity affected<input type="number" min="0" value={f.qty} onChange={(e) => setF({ ...f, qty: e.target.value })} /></label>
         <label>Who found it<input value={f.foundBy} onChange={(e) => setF({ ...f, foundBy: e.target.value })} /></label>
+        <label>Date found <small>optional</small><input type="date" value={f.foundOn} onChange={(e) => setF({ ...f, foundOn: e.target.value })} /></label>
         <label className="span2">What was found<textarea rows={3} value={f.found} onChange={(e) => setF({ ...f, found: e.target.value })} /></label>
       </div>
     </Modal>
@@ -158,6 +172,9 @@ export function NcrRecord() {
           <dt>Quantity affected</dt><dd>{r.quantityAffected ?? "—"}</dd>
           <dt>What was found</dt><dd className="pre">{r.found ?? "—"}</dd>
           <dt>Who found it</dt><dd>{r.foundByName ?? "—"}</dd>
+          <dt>Date found</dt><dd>{r.foundOn ? fmtYmd(r.foundOn) : "—"}</dd>
+          <dt>Source work order</dt><dd>{r.sourceWorkOrder ? <Link to={`/work-orders/${r.sourceWorkOrder.id}`}>{r.sourceWorkOrder.number}</Link> : "—"}</dd>
+          <dt>Raised from</dt><dd>{r.source ? <Link to={r.source.href}>{r.source.label}</Link> : "—"}</dd>
           <dt>Can it be repaired?</dt><dd>{r.repairable ?? "—"}{r.disposition && ` · ${r.disposition}`}{r.dispositionReason && ` · ${r.dispositionReason}`}</dd>
           <dt>Decided</dt><dd>{r.decidedByName ? `${r.decidedByName}${r.decidedAt ? ` · ${fmtDate(r.decidedAt)}` : ""}` : "—"}</dd>
           <dt>Repair order</dt><dd>{r.workOrderId ? <Link to={`/work-orders/${r.workOrderId}`}>{r.workOrderNumber}</Link> : "—"}</dd>

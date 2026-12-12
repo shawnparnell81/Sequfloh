@@ -43,6 +43,7 @@ export type WoDetail = {
   holdReason: string | null; startedAt: string | null; closedAt: string | null; closedByName: string | null; closeNote: string | null;
   cancelledAt: string | null; cancelledByName: string | null; cancelReason: string | null;
   faiResult: string | null; faiDisposition: string | null; faiConcessionReason: string | null; faiResultNote: string | null; faiResultAt: string | null; faiResultByName: string | null;
+  ncr: { id: string; number: string } | null;
   faiDecisionNote: string | null; faiDecidedAt: string | null; faiDecidedByName: string | null;
   createdAt: string; createdByName: string | null; updatedAt: string; updatedByName: string | null;
   parts: WoPartLine[]; time: WoTime[]; files: WoFile[];

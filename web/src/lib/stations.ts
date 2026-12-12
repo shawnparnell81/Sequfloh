@@ -11,6 +11,7 @@ export const stations: Station[] = [
   { path: "/m/suppliers", label: "Suppliers", title: "Supplier Quality", blurb: "Approved supplier list, scorecards and SCARs.", needs: "suppliers.view" },
   { path: "/m/apqp", label: "Planning", title: "Product Planning", blurb: "APQP projects, PPAP submissions with the 18-element workbook, PFMEAs and control plans.", needs: "planning.view" },
   { path: "/m/fai", label: "FAI", title: "FAI", blurb: "FAI work orders. Failed results still go to engineering review." },
+  { path: "/m/audits", label: "Audits", title: "Audits", blurb: "Audit forms started from the audit templates, filled in as records.", needs: ["forms.view", "forms.fill", "forms.manage"] },
   { path: "/m/development", label: "Development", title: "Development", blurb: "One packet per new part number, until it is released." },
   { path: "/my-day", label: "My Day", title: "My Day", blurb: "Your job clock, what needs you, your open orders and unread messages." },
   { path: "/", label: "Floor", title: "Shop Floor", blurb: "Every work order lands here the moment it's created, with who is on it and who closed it." },
@@ -162,6 +163,7 @@ export function titleFor(path: string): string {
   if (path === "/m/ncr") return "NCR";
   if (path.startsWith("/m/ncr/")) return "NCR";
   if (path === "/m/fai") return "FAI";
+  if (path === "/m/audits") return "Audits";
   if (path === "/m/development") return "Development";
   if (path.startsWith("/m/development/")) return "Development packet";
   if (path.startsWith("/files/")) return path.endsWith("/edit") ? "Editor" : "Files";

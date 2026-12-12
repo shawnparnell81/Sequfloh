@@ -4243,6 +4243,9 @@ namespace Torqd.Api.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("date");
 
@@ -4332,6 +4335,8 @@ namespace Torqd.Api.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ComplaintId");
+
+                    b.HasIndex("CustomerId");
 
                     b.HasIndex("NcrId");
 
@@ -5458,6 +5463,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<string>("FoundByName")
                         .HasColumnType("text");
 
+                    b.Property<DateOnly?>("FoundOn")
+                        .HasColumnType("date");
+
                     b.Property<Guid?>("InspectionRequestId")
                         .HasColumnType("uuid");
 
@@ -5488,6 +5496,16 @@ namespace Torqd.Api.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<Guid?>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceType")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid?>("SourceWorkOrderId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -5513,6 +5531,10 @@ namespace Torqd.Api.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("PartId");
+
+                    b.HasIndex("SourceWorkOrderId");
+
+                    b.HasIndex("SourceType", "SourceId");
 
                     b.ToTable("ncr_records", (string)null);
                 });
@@ -6327,6 +6349,11 @@ namespace Torqd.Api.Data.Migrations
                         .HasForeignKey("ComplaintId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("Torqd.Api.Domain.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Torqd.Api.Work.NcrRecord", null)
                         .WithMany()
                         .HasForeignKey("NcrId")
@@ -6469,6 +6496,11 @@ namespace Torqd.Api.Data.Migrations
                     b.HasOne("Torqd.Api.Domain.Part", null)
                         .WithMany()
                         .HasForeignKey("PartId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Torqd.Api.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("SourceWorkOrderId")
                         .OnDelete(DeleteBehavior.SetNull);
                 });
 

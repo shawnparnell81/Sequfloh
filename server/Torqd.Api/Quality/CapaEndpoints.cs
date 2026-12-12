@@ -9,7 +9,8 @@ namespace Torqd.Api.Quality;
 
 public record CapaSave(string? Number, string? Title, string? Kind, string? Source, string? Severity, Guid? PartId, string? PartNumber,
     Guid? NcrId, Guid? ComplaintId, Guid? SupplierId, string? Team, string? Problem, string? Containment, string? RootCauseMethod,
-    string? RootCause, string? EscapePoint, string? Verification, string? Prevention, string? Closure, string? OwnerName, DateOnly? DueDate);
+    string? RootCause, string? EscapePoint, string? Verification, string? Prevention, string? Closure, string? OwnerName, DateOnly? DueDate,
+    Guid? CustomerId = null);
 public record CapaMove(string Status, string? Reason);
 public record CapaActionSave(string? Kind, string? Description, string? OwnerName, DateOnly? DueDate);
 public record ActionMove(string Status);
@@ -38,6 +39,14 @@ public static class CapaEndpoints
         g.MapGet("/options", () => Results.Ok(new { kinds = CapaKinds, sources = CapaSources, severities = Severities, methods = RootCauseMethods, actionKinds = ActionKinds, moves = CapaMoves }))
             .RequireAny(Permissions.CapaView);
 
+        g.MapGet("/parties", async (TorqdDb db) =>
+        {
+            var customers = await db.Customers.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.NameKey)
+                .Select(c => new { c.Id, c.Name, c.IsHidden }).ToListAsync();
+            var suppliers = await db.Suppliers.AsNoTracking().OrderBy(s => s.Name).Select(s => new { s.Id, s.Code, s.Name }).ToListAsync();
+            return Results.Ok(new { customers, suppliers });
+        }).RequireAny(Permissions.CapaView);
+
         g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>
         {
             var c = await db.CapaRecords.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
@@ -46,7 +55,8 @@ public static class CapaEndpoints
             var ncr = c.NcrId is { } n ? await db.NcrRecords.AsNoTracking().Where(x => x.Id == n).Select(x => new { x.Id, x.Number, x.Status }).FirstOrDefaultAsync() : null;
             var complaint = c.ComplaintId is { } cc ? await db.Complaints.AsNoTracking().Where(x => x.Id == cc).Select(x => new { x.Id, x.Number, x.Status }).FirstOrDefaultAsync() : null;
             var supplier = c.SupplierId is { } s ? await db.Suppliers.AsNoTracking().Where(x => x.Id == s).Select(x => new { x.Id, x.Code, x.Name }).FirstOrDefaultAsync() : null;
-            return Results.Ok(new { capa = c, actions, ncr, complaint, supplier, next = CapaMoves.GetValueOrDefault(c.Status) ?? [] });
+            var customer = c.CustomerId is { } cust ? await db.Customers.AsNoTracking().Where(x => x.Id == cust).Select(x => new { x.Id, x.Name }).FirstOrDefaultAsync() : null;
+            return Results.Ok(new { capa = c, actions, ncr, complaint, supplier, customer, next = CapaMoves.GetValueOrDefault(c.Status) ?? [] });
         }).RequireAny(Permissions.CapaView);
 
         g.MapPost("", async (CapaSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
@@ -195,7 +205,8 @@ public static class CapaEndpoints
         if (s.NcrId is { } nid && !await db.NcrRecords.AnyAsync(x => x.Id == nid)) return "That NCR doesn't exist.";
         if (s.ComplaintId is { } cid && !await db.Complaints.AnyAsync(x => x.Id == cid)) return "That complaint doesn't exist.";
         if (s.SupplierId is { } sid && !await db.Suppliers.AnyAsync(x => x.Id == sid)) return "That supplier doesn't exist.";
-        c.NcrId = s.NcrId; c.ComplaintId = s.ComplaintId; c.SupplierId = s.SupplierId;
+        if (s.CustomerId is { } cust && !await db.Customers.AnyAsync(x => x.Id == cust)) return "That customer doesn't exist.";
+        c.NcrId = s.NcrId; c.ComplaintId = s.ComplaintId; c.SupplierId = s.SupplierId; c.CustomerId = s.CustomerId;
         c.Team = Clean(s.Team); c.Problem = Clean(s.Problem); c.Containment = Clean(s.Containment);
         c.RootCauseMethod = Clean(s.RootCauseMethod); c.RootCause = Clean(s.RootCause); c.EscapePoint = Clean(s.EscapePoint);
         c.Verification = Clean(s.Verification); c.Prevention = Clean(s.Prevention); c.Closure = Clean(s.Closure);

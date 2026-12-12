@@ -247,29 +247,19 @@ public static class InspectionEndpoints
 
         g.MapPost("/{id:guid}/ncr", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
-            if (!await current.HasAsync(Permissions.NcrCreate)) return Validate.Problem("You also need permission to make an NCR.", 403);
             var r = await db.InspectionRequests.FirstOrDefaultAsync(x => x.Id == id);
             if (r is null) return Results.NotFound();
-            if (!string.Equals(r.InspectionResult, "Rejected", StringComparison.OrdinalIgnoreCase))
-                return Validate.Problem("Record the result as Rejected before opening an NCR.", 409);
             if (await db.NcrRecords.AnyAsync(n => n.InspectionRequestId == id))
                 return Validate.Problem("An NCR is already open for this inspection.", 409);
             var me = (await current.GetAsync())!;
-            await using var tx = await db.Database.BeginTransactionAsync();
-            await db.Database.ExecuteSqlRawAsync("LOCK TABLE ncr_records IN SHARE ROW EXCLUSIVE MODE");
-            var ncr = new NcrRecord
-            {
-                Number = await NcrEndpoints.NextNumberAsync(db), CreatedById = me.Id, CreatedByName = me.DisplayName, UpdatedByName = me.DisplayName,
-                PartId = r.PartId, PartNumber = r.PartNumber, PartDescription = r.PartDescription, QuantityAffected = r.Quantity,
-                InspectionRequestId = r.Id,
-            };
-            ncr.NumberKey = ncr.Number.ToUpperInvariant();
-            db.NcrRecords.Add(ncr);
-            await db.SaveChangesAsync();
-            await tx.CommitAsync();
-            await audit.RecordAsync("create", "ncr", ncr.Id.ToString(), $"Opened {ncr.Number} from inspection {r.Number}");
-            return Results.Ok(new { id = ncr.Id, number = ncr.Number });
-        }).RequireAny(Permissions.InspCreate, Permissions.InspManage);
+            var lines = await db.InspectionReportLines.AsNoTracking().Where(l => l.InspectionRequestId == id).ToListAsync();
+            var (partId, number, description) = await NcrRaise.PartAsync(db, r.PartId, r.PartNumber, r.PartDescription);
+            var draft = new NcrRaise.Draft(
+                partId, number, description, await NcrRaise.DrawingAsync(db, r.WorkOrderId, partId),
+                r.Quantity, NcrRaise.InspectionFound(r, lines), NcrRaise.Who(null, me.DisplayName),
+                r.RequestedDate ?? NcrRaise.LocalDay(r.CreatedAt), r.WorkOrderId, r.Id);
+            return await NcrRaise.Open(db, current, audit, NcrRaise.Inspection, r.Id, draft, "An NCR is already open for this inspection.");
+        }).RequireAny(Permissions.NcrCreate);
 
         g.MapDelete("/{id:guid}", async (Guid id, TorqdDb db, AuditTrail audit, Files.FileService files) =>
         {

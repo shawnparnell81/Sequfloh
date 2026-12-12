@@ -17,6 +17,8 @@ public class CapaRecord
     public Guid? NcrId { get; set; }
     public Guid? ComplaintId { get; set; }
     public Guid? SupplierId { get; set; }
+    /// <summary>Optional customer this 8D is sent to. Blank until someone picks one from the customer list.</summary>
+    public Guid? CustomerId { get; set; }
     // The 8 disciplines. All optional until the step that needs them.
     public string? Team { get; set; }                 // D1
     public string? Problem { get; set; }              // D2
