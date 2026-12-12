@@ -47,5 +47,12 @@ public class CurrentUser(IHttpContextAccessor http, TorqdDb db)
             .Join(db.RolePermissions, ur => ur.RoleId, rp => rp.RoleId, (ur, rp) => rp.Permission)
             .Distinct().ToListAsync();
         _permissions = perms.ToHashSet();
+        // erp.view was added after the first-run Admin role was saved, so that role does not hold it.
+        // Someone who can already open Admin settings can open NetSuite too. Stored role rows are left as they are.
+        if (_permissions.Contains(Domain.Permissions.SettingsManage) || _permissions.Contains(Domain.Permissions.RolesManage))
+        {
+            _permissions.Add(Domain.Permissions.ErpView);
+            _permissions.Add(Domain.Permissions.ErpManage);
+        }
     }
 }
