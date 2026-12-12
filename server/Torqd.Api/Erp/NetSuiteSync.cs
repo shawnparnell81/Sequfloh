@@ -8,15 +8,14 @@ namespace Torqd.Api.Erp;
 
 /// <summary>
 /// Pulls NetSuite items, vendors, customers and return authorizations, and pushes queued write-backs.
-/// Pulls are incremental on lastmodifieddate and never change TORQD's own records: a NetSuite item is matched to a part by
-/// part number, a vendor to a supplier by code or name, a customer to a customer by name. A matched vendor fills the
-/// supplier's NetSuite id; a new RMA (with no complaint yet) opens a complaint in Received so quality can triage it.
+/// Nothing here calls NetSuite unless the connection's Enabled tick box is on.
 /// </summary>
-public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOptions> options, ILogger<NetSuiteSync> log)
+public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, NetSuiteSettingsStore store, ILogger<NetSuiteSync> log)
 {
     public static readonly string[] Kinds = ["item", "vendor", "customer", "rma"];
 
-    /// <summary>SuiteQL for each kind. Standard NetSuite record and field names (Records Catalog); bound parameter = last sync.</summary>
+    public const string NotEnabled = "Turn on Enabled and save before NetSuite is called. Nothing runs while it is off.";
+
     public static string QueryFor(string kind) => kind switch
     {
         "item" => "SELECT id, itemid, displayname, description, isinactive, itemtype, lastmodifieddate FROM item WHERE lastmodifieddate >= TO_DATE(?, 'YYYY-MM-DD HH24:MI:SS') ORDER BY id",
@@ -26,20 +25,25 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
         _ => throw new ArgumentException("Unknown NetSuite record kind."),
     };
 
-    public async Task<ErpSyncRun> PullAsync(string kind, string? startedBy, bool full, CancellationToken ct)
+    public async Task<ErpSyncRun> PullAsync(string kind, string? startedBy, bool full, string? profile, CancellationToken ct)
     {
+        var o = await store.ResolveAsync(profile, ct);
         var run = new ErpSyncRun { Direction = "pull", Kind = kind, StartedByName = startedBy };
         db.ErpSyncRuns.Add(run);
+        if (!o.Enabled || !o.Configured)
+        {
+            run.Outcome = "skipped"; run.Message = NotEnabled; run.FinishedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return run;
+        }
         await db.SaveChangesAsync(ct);
         try
         {
             var since = full ? DateTime.UnixEpoch : await db.ErpSyncRuns.Where(r => r.Kind == kind && r.Direction == "pull" && r.Outcome == "ok")
                 .OrderByDescending(r => r.StartedAt).Select(r => (DateTime?)r.StartedAt).FirstOrDefaultAsync(ct) ?? DateTime.UnixEpoch;
-            // NetSuite compares in the account's time zone; go back a day so nothing on the boundary is missed. Upserts make repeats harmless.
             var from = (since == DateTime.UnixEpoch ? since : since.AddDays(-1)).ToString("yyyy-MM-dd HH:mm:ss");
-            var rows = await ns.QueryAsync(QueryFor(kind), [from], ct: ct);
+            var rows = await ns.QueryAsync(o, QueryFor(kind), [from], ct: ct);
             run.Read = rows.Count;
-            // Work in batches of 500: load what's already stored for the batch in one query, save once per batch.
             foreach (var batch in rows.Chunk(500))
             {
                 var ids = batch.Select(r => S(r, "id")).Where(x => x != "").ToList();
@@ -61,7 +65,7 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
         {
             run = Reattach(run);
             run.Outcome = "failed"; run.Message = $"{e.Code}: {e.Message}";
-            log.LogWarning("NetSuite {Kind} pull failed: {Message}", kind, e.Message);
+            log.LogWarning("NetSuite {Kind} pull failed: {Code}", kind, e.Code);
         }
         run.FinishedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -70,7 +74,6 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
 
     static string S(JsonObject r, string f) => r[f]?.ToString()?.Trim() ?? "";
 
-    /// <summary>Batches clear the change tracker; put the run record back so its counts and outcome are saved.</summary>
     ErpSyncRun Reattach(ErpSyncRun run)
     {
         if (db.Entry(run).State == EntityState.Detached) db.ErpSyncRuns.Update(run);
@@ -96,7 +99,6 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
             switch (kind)
             {
                 case "item":
-                    // Part Master keys are lower case.
                     if (parts!.TryGetValue(rec.Number.Trim().ToLowerInvariant(), out var partId)) rec.LinkedId = partId;
                     break;
                 case "vendor":
@@ -136,16 +138,12 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
         }
     }
 
-    // ---- write-back ---------------------------------------------------------
-
-    /// <summary>Queues an MRB disposition as a NetSuite inventory adjustment. Only scrap moves quantity; the account and
-    /// location come from the NetSuite settings. Repeating it is safe: the external id is the disposition's id.</summary>
     public async Task<ErpOutbox> QueueMrbAsync(MrbDisposition d, string? partErpId, string who, CancellationToken ct)
     {
         var ext = $"TORQD-MRB-{d.Id:N}";
         var existing = await db.ErpOutbox.FirstOrDefaultAsync(x => x.ExternalId == ext, ct);
         if (existing is not null) return existing;
-        var settings = options.Value;
+        var settings = await store.ResolveAsync(null, ct);
         var ncr = await db.NcrRecords.AsNoTracking().FirstAsync(n => n.Id == d.NcrId, ct);
         var payload = new JsonObject
         {
@@ -165,18 +163,24 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
             },
         };
         if (payload["subsidiary"] is null) payload.Remove("subsidiary");
-        var o = new ErpOutbox { Kind = "mrb-adjustment", SourceType = "mrb", SourceId = d.Id, ExternalId = ext, RecordType = "inventoryAdjustment", Payload = payload.ToJsonString(), CreatedByName = who };
-        db.ErpOutbox.Add(o);
+        var row = new ErpOutbox { Kind = "mrb-adjustment", SourceType = "mrb", SourceId = d.Id, ExternalId = ext, RecordType = "inventoryAdjustment", Payload = payload.ToJsonString(), CreatedByName = who };
+        db.ErpOutbox.Add(row);
         await db.SaveChangesAsync(ct);
-        return o;
+        return row;
     }
 
-    /// <summary>Sends everything queued (or failed, up to 10 attempts). Upsert by external id, so a retry updates rather than duplicates.</summary>
-    public async Task<ErpSyncRun> PushAsync(string? who, CancellationToken ct)
+    public async Task<ErpSyncRun> PushAsync(string? who, string? profile, CancellationToken ct)
     {
+        var o = await store.ResolveAsync(profile, ct);
         var run = new ErpSyncRun { Direction = "push", Kind = "outbox", StartedByName = who };
         db.ErpSyncRuns.Add(run);
-        if (!options.Value.WriteBackEnabled)
+        if (!o.Enabled)
+        {
+            run.Outcome = "skipped"; run.Message = NotEnabled; run.FinishedAt = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return run;
+        }
+        if (!o.WriteBackEnabled)
         {
             run.Outcome = "skipped"; run.Message = "Write-back to NetSuite is turned off."; run.FinishedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
@@ -185,21 +189,21 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
         var items = await db.ErpOutbox.Where(x => x.Status == "queued" || (x.Status == "failed" && x.Attempts < 10)).OrderBy(x => x.CreatedAt).Take(50).ToListAsync(ct);
         run.Read = items.Count;
         var failed = 0;
-        foreach (var o in items)
+        foreach (var item in items)
         {
-            o.Attempts++;
+            item.Attempts++;
             try
             {
-                o.ErpId = await ns.UpsertByExternalIdAsync(o.RecordType, o.ExternalId, JsonNode.Parse(o.Payload)!.AsObject(), ct);
-                o.Status = "sent"; o.SentAt = DateTime.UtcNow; o.LastError = null;
-                if (o.SourceType == "mrb")
+                item.ErpId = await ns.UpsertByExternalIdAsync(o, item.RecordType, item.ExternalId, JsonNode.Parse(item.Payload)!.AsObject(), ct);
+                item.Status = "sent"; item.SentAt = DateTime.UtcNow; item.LastError = null;
+                if (item.SourceType == "mrb")
                 {
-                    var d = await db.MrbDispositions.FirstOrDefaultAsync(x => x.Id == o.SourceId, ct);
-                    if (d is not null) d.ErpReference = o.ErpId ?? o.ExternalId;
+                    var d = await db.MrbDispositions.FirstOrDefaultAsync(x => x.Id == item.SourceId, ct);
+                    if (d is not null) d.ErpReference = item.ErpId ?? item.ExternalId;
                 }
                 run.Updated++;
             }
-            catch (NetSuiteException e) { o.Status = "failed"; o.LastError = $"{e.Code}: {e.Message}"; failed++; }
+            catch (NetSuiteException e) { item.Status = "failed"; item.LastError = $"{e.Code}: {e.Message}"; failed++; }
             await db.SaveChangesAsync(ct);
         }
         run.Outcome = failed == 0 ? "ok" : "failed";
@@ -210,22 +214,24 @@ public class NetSuiteSync(TorqdDb db, NetSuiteClient ns, IOptions<NetSuiteOption
     }
 }
 
-/// <summary>Runs the pulls and pushes on a timer when NetSuite__SyncEnabled is true.</summary>
-public class NetSuiteScheduler(IServiceScopeFactory scopes, IOptions<NetSuiteOptions> options, ILogger<NetSuiteScheduler> log) : BackgroundService
+/// <summary>Wakes on a timer, then calls NetSuite only when the active connection's Enabled tick box is on.</summary>
+public class NetSuiteScheduler(IServiceScopeFactory scopes, IOptions<NetSuiteEnvSettings> env, ILogger<NetSuiteScheduler> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
-        var o = options.Value;
-        if (!o.SyncEnabled || !o.Configured) return;
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Clamp(o.SyncMinutes, 5, 1440)));
+        var minutes = Math.Clamp(env.Value.SyncMinutes <= 0 ? 30 : env.Value.SyncMinutes, 5, 1440);
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(minutes));
         while (await timer.WaitForNextTickAsync(stop))
         {
             try
             {
                 using var scope = scopes.CreateScope();
+                var store = scope.ServiceProvider.GetRequiredService<NetSuiteSettingsStore>();
+                var o = await store.ResolveAsync(null, stop);
+                if (!o.Enabled || !o.Configured) continue;
                 var sync = scope.ServiceProvider.GetRequiredService<NetSuiteSync>();
-                foreach (var k in NetSuiteSync.Kinds) await sync.PullAsync(k, "NetSuite schedule", false, stop);
-                await sync.PushAsync("NetSuite schedule", stop);
+                foreach (var k in NetSuiteSync.Kinds) await sync.PullAsync(k, "NetSuite schedule", false, o.Profile, stop);
+                await sync.PushAsync("NetSuite schedule", o.Profile, stop);
             }
             catch (OperationCanceledException) { break; }
             catch (Exception e) { log.LogWarning(e, "Scheduled NetSuite sync failed"); }

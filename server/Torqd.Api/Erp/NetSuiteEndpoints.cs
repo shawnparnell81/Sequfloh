@@ -1,5 +1,5 @@
+using System.Text;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
@@ -7,63 +7,109 @@ using Torqd.Api.Services;
 
 namespace Torqd.Api.Erp;
 
-public record SyncRequest(string? Kind, bool Full);
-
-/// <summary>Admin &gt; NetSuite: connection status (never secrets), test connection, run a sync, the sync log, NetSuite
-/// records and the write-back queue.</summary>
+/// <summary>Admin &gt; NetSuite: connection profiles, a test, and the sync log. Calls wait until Enabled is ticked.</summary>
 public static class NetSuiteEndpoints
 {
+
     public static void MapNetSuite(this WebApplication app)
     {
         var g = app.MapGroup("/api/netsuite");
 
-        g.MapGet("/status", async (IOptions<NetSuiteOptions> opt, TorqdDb db) =>
+        g.MapGet("/settings", async (NetSuiteSettingsStore store, CancellationToken ct) =>
         {
-            var o = opt.Value;
-            var last = await db.ErpSyncRuns.AsNoTracking().OrderByDescending(r => r.StartedAt).Take(1).FirstOrDefaultAsync();
-            return Results.Ok(new
-            {
-                configured = o.Configured,
-                account = string.IsNullOrWhiteSpace(o.AccountId) ? null : o.AccountId.Trim().ToUpperInvariant(),
-                sandbox = o.IsSandbox,
-                missing = new[] { ("NetSuite__AccountId", o.AccountId), ("NetSuite__ClientId", o.ClientId), ("NetSuite__CertificateId", o.CertificateId), ("NetSuite__PrivateKeyPem", o.PrivateKeyPem) }
-                    .Where(x => string.IsNullOrWhiteSpace(x.Item2)).Select(x => x.Item1),
-                scope = o.Scope, syncEnabled = o.SyncEnabled, syncMinutes = o.SyncMinutes, writeBackEnabled = o.WriteBackEnabled,
-                writeBackReady = !string.IsNullOrWhiteSpace(o.ScrapAccountId) && !string.IsNullOrWhiteSpace(o.LocationId),
-                counts = await db.ErpRecords.GroupBy(r => r.Kind).Select(x => new { kind = x.Key, total = x.Count(), linked = x.Count(r => r.LinkedId != null) }).ToListAsync(),
-                queued = await db.ErpOutbox.CountAsync(x => x.Status != "sent"),
-                last,
-            });
+            try { return Results.Ok(await store.PublicAsync(ct)); }
+            catch (NetSuiteException e) { return Validate.Problem(e.Message, 409); }
         }).RequireAny(Permissions.ErpView);
 
-        g.MapPost("/test", async (NetSuiteClient ns, AuditTrail audit, CancellationToken ct) =>
+        g.MapPut("/settings", async (NetSuiteSaveRequest req, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
             try
             {
-                var row = await ns.PingAsync(ct);
-                await audit.RecordAsync("test", "netsuite", "connection", "Tested the NetSuite connection: ok");
-                return Results.Ok(new { ok = true, subsidiary = row?["name"]?.ToString() });
+                var who = (await current.GetAsync())!.DisplayName;
+                await store.SaveAsync(req.Profile, who, ct);
+                await audit.RecordAsync("edit", "netsuite", req.Profile.Profile, $"Saved the NetSuite {req.Profile.Profile} connection.");
+                return Results.Ok(await store.PublicAsync(ct));
             }
-            catch (NetSuiteException e)
-            {
-                return Results.Ok(new { ok = false, code = e.Code, error = e.Message });
-            }
+            catch (NetSuiteException e) { return Validate.Problem(e.Message); }
         }).RequireAny(Permissions.ErpManage);
 
-        g.MapPost("/sync", async (SyncRequest req, NetSuiteSync sync, IOptions<NetSuiteOptions> opt, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        g.MapPut("/active", async (NetSuiteActiveRequest req, NetSuiteSettingsStore store, AuditTrail audit, CancellationToken ct) =>
         {
-            if (!opt.Value.Configured) return Validate.Problem("NetSuite isn't connected yet. Set the NetSuite settings on the server first.", 409);
+            try
+            {
+                await store.SetActiveAsync(req.Profile, ct);
+                await audit.RecordAsync("edit", "netsuite", req.Profile, $"Set the active NetSuite connection to {req.Profile}.");
+                return Results.Ok(await store.PublicAsync(ct));
+            }
+            catch (NetSuiteException e) { return Validate.Problem(e.Message); }
+        }).RequireAny(Permissions.ErpManage);
+
+        g.MapGet("/status", async (NetSuiteSettingsStore store, TorqdDb db, CancellationToken ct) =>
+        {
+            var o = await store.ResolveAsync(null, ct);
+            var counts = await db.ErpRecords.GroupBy(r => r.Kind).Select(x => new { kind = x.Key, total = x.Count(), linked = x.Count(r => r.LinkedId != null) }).ToListAsync(ct);
+            return Results.Ok(new
+            {
+                configured = o.Configured, enabled = o.Enabled,
+                account = string.IsNullOrWhiteSpace(o.AccountId) ? null : o.AccountId.Trim().ToUpperInvariant(),
+                sandbox = o.IsSandbox, scope = o.Scope, syncMinutes = o.SyncMinutes,
+                writeBackEnabled = o.WriteBackEnabled, writeBackReady = o.WriteBackReady,
+                counts, queued = await db.ErpOutbox.CountAsync(x => x.Status != "sent", ct),
+            });
+        }).RequireAny(Permissions.ErpView, Permissions.ErpManage);
+
+        g.MapPost("/test", async (NetSuiteTestRequest req, NetSuiteSettingsStore store, NetSuiteClient ns, AuditTrail audit, CancellationToken ct) =>
+        {
+            NetSuiteOptions o;
+            try { o = await store.ResolveAsync(req.Profile, ct); }
+            catch (NetSuiteException e) { return Results.Ok(new { ok = false, auth = new { ok = false, message = e.Message, code = e.Code }, read = (object?)null }); }
+            if (!o.Enabled)
+                return Results.Ok(new { ok = false, auth = new { ok = false, message = NetSuiteSync.NotEnabled, code = "NOT_ENABLED" }, read = (object?)null });
+            var result = await ns.TestAsync(o, ct);
+            var who = result.Auth.Ok ? (result.Read?.Ok == true ? "sign-in ok, read ok" : "sign-in ok, read failed") : "sign-in failed";
+            await audit.RecordAsync("test", "netsuite", o.Profile, $"Tested the NetSuite {o.Profile} connection: {who}.");
+            return Results.Ok(new { ok = result.Ok, auth = Step(result.Auth), read = result.Read is null ? null : Step(result.Read) });
+        }).RequireAny(Permissions.ErpManage);
+
+        g.MapPost("/certificate", async (NetSuiteCertRequest req, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            try
+            {
+                var who = (await current.GetAsync())!.DisplayName;
+                var (pem, notAfter, certificateIdCleared) = await store.GenerateAsync(req.Profile, req.Kind, who, ct);
+                await audit.RecordAsync("edit", "netsuite", req.Profile, $"Generated a NetSuite certificate for {req.Profile}.");
+                return Results.Ok(new { certificateNotAfter = notAfter, pem, certificateIdCleared });
+            }
+            catch (NetSuiteException e) { return Validate.Problem(e.Message); }
+        }).RequireAny(Permissions.ErpManage);
+
+        g.MapGet("/certificate", async (string profile, NetSuiteSettingsStore store, CancellationToken ct) =>
+        {
+            var pem = await store.CertificatePemAsync(profile, ct);
+            if (pem is null) return Validate.Problem("There is no certificate to download yet. Generate one, or paste a private key that includes its certificate.", 404);
+            return Results.File(Encoding.UTF8.GetBytes(pem), "application/x-pem-file", "torqd-netsuite-public.pem");
+        }).RequireAny(Permissions.ErpManage);
+
+        g.MapPost("/sync", async (SyncRequest req, NetSuiteSync sync, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        {
+            var o = await store.ResolveAsync(req.Profile, ct);
+            if (!o.Enabled) return Validate.Problem(NetSuiteSync.NotEnabled, 409);
+            if (!o.Configured) return Validate.Problem("NetSuite isn't connected yet. Save the connection or set the NetSuite settings on the server first.", 409);
             var kinds = string.IsNullOrWhiteSpace(req.Kind) ? NetSuiteSync.Kinds : [req.Kind];
             if (kinds.Any(k => !NetSuiteSync.Kinds.Contains(k))) return Validate.Problem("Kind must be item, vendor, customer or rma.");
             var who = (await current.GetAsync())!.DisplayName;
             var runs = new List<ErpSyncRun>();
-            foreach (var k in kinds) runs.Add(await sync.PullAsync(k, who, req.Full, ct));
+            foreach (var k in kinds) runs.Add(await sync.PullAsync(k, who, req.Full, req.Profile, ct));
             await audit.RecordAsync("sync", "netsuite", "pull", $"Pulled from NetSuite: {string.Join(", ", runs.Select(r => $"{r.Kind} {r.Outcome} ({r.Read})"))}");
             return Results.Ok(runs);
         }).RequireAny(Permissions.ErpManage);
 
-        g.MapPost("/push", async (NetSuiteSync sync, CurrentUser current, CancellationToken ct) =>
-            Results.Ok(await sync.PushAsync((await current.GetAsync())!.DisplayName, ct))).RequireAny(Permissions.ErpManage);
+        g.MapPost("/push", async (NetSuiteTestRequest req, NetSuiteSync sync, NetSuiteSettingsStore store, CurrentUser current, CancellationToken ct) =>
+        {
+            var o = await store.ResolveAsync(req.Profile, ct);
+            if (!o.Enabled) return Validate.Problem(NetSuiteSync.NotEnabled, 409);
+            return Results.Ok(await sync.PushAsync((await current.GetAsync())!.DisplayName, req.Profile, ct));
+        }).RequireAny(Permissions.ErpManage);
 
         g.MapGet("/runs", async (TorqdDb db) =>
             Results.Ok(await db.ErpSyncRuns.AsNoTracking().OrderByDescending(r => r.StartedAt).Take(100).ToListAsync())).RequireAny(Permissions.ErpView);
@@ -86,13 +132,13 @@ public static class NetSuiteEndpoints
                 .Select(x => new { x.Id, x.Kind, x.ExternalId, x.RecordType, x.Status, x.Attempts, x.LastError, x.ErpId, x.CreatedAt, x.CreatedByName, x.SentAt }).ToListAsync()))
             .RequireAny(Permissions.ErpView);
 
-        // Queue an MRB scrap disposition for NetSuite. Needs the part to be matched to a NetSuite item.
-        app.MapPost("/api/ncr/{id:guid}/mrb/{did:guid}/netsuite", async (Guid id, Guid did, TorqdDb db, NetSuiteSync sync, IOptions<NetSuiteOptions> opt, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
+        app.MapPost("/api/ncr/{id:guid}/mrb/{did:guid}/netsuite", async (Guid id, Guid did, TorqdDb db, NetSuiteSync sync, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
+            var o = await store.ResolveAsync(null, ct);
+            if (!o.Enabled) return Validate.Problem(NetSuiteSync.NotEnabled, 409);
             var d = await db.MrbDispositions.FirstOrDefaultAsync(x => x.Id == did && x.NcrId == id, ct);
             if (d is null) return Results.NotFound();
             if (d.Disposition != "Scrap") return Validate.Problem("Only scrap dispositions are sent to NetSuite as inventory adjustments. Others are handled in NetSuite as usual.", 409);
-            var o = opt.Value;
             if (string.IsNullOrWhiteSpace(o.ScrapAccountId) || string.IsNullOrWhiteSpace(o.LocationId)) return Validate.Problem("Set NetSuite__ScrapAccountId and NetSuite__LocationId on the server first.", 409);
             var ncr = await db.NcrRecords.AsNoTracking().FirstAsync(n => n.Id == id, ct);
             var item = ncr.PartId is { } pid ? await db.ErpRecords.AsNoTracking().FirstOrDefaultAsync(r => r.Kind == "item" && r.LinkedId == pid, ct) : null;
@@ -103,4 +149,12 @@ public static class NetSuiteEndpoints
             return Results.Ok(new { queued.Id, queued.ExternalId, queued.Status });
         }).RequireAny(Permissions.ErpManage);
     }
+
+    static object Step(NetSuiteStep s) => new { ok = s.Ok, message = s.Message, code = s.Code };
 }
+
+public record SyncRequest(string? Kind, bool Full, string? Profile);
+public record NetSuiteSaveRequest(NetSuiteProfileInput Profile);
+public record NetSuiteTestRequest(string? Profile);
+public record NetSuiteActiveRequest(string Profile);
+public record NetSuiteCertRequest(string Profile, string Kind);
