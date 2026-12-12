@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { hrs, money, scopeLabel, type CbRow } from "../../lib/projects";
-import { Hero, SubStrip } from "../../components/Hero";
+import { Hero, OwnedStrip } from "../../components/Hero";
 import { REPORT_TABS } from "../../lib/reports";
 import { fmtDate } from "../admin/AdminFrame";
 import { SkeletonRows } from "../../components/Skeleton";
@@ -26,7 +26,7 @@ export function Reports() {
   return (
     <>
       <Hero compact title="Chargeback Reports" kicker="Sequfloh's rules · totals from the linked work orders" actions={can("chargebacks.edit") && <button className="btn primary" onClick={() => navigate("/reports/chargebacks/new")}>+ New chargeback</button>} />
-      <SubStrip active="/reports" items={REPORT_TABS.filter((t) => t.path === "/reports" || can("reports.view")).map((t) => ({ ...t, on: t.path === "/reports" }))} />
+      <OwnedStrip active="/reports" items={REPORT_TABS.filter((t) => t.path === "/reports" || can("reports.view")).map((t) => ({ ...t, on: t.path === "/reports" }))} />
       <section className="content">
         {error && <div className="error">{error}</div>}
         <div className="pm-tools no-print">

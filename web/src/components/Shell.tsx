@@ -6,7 +6,9 @@ import { Face } from "./Face";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
-import { adminPages, applyRailOrder, defaultRail, menuOrderStorageKey, moveRail, parseMenuOrder, samePaths, serializeMenuOrder, type RailEntry } from "../lib/stations";
+import { adminPages, menuOrderStorageKey, moveRail, parseMenuOrder, samePaths, serializeMenuOrder } from "../lib/stations";
+import { moduleBar, showMessages, type BarModule } from "../lib/modules";
+import { ShellModuleStripProvider } from "../lib/moduleNav";
 import { SearchBar } from "./SearchBar";
 import { NotificationBell } from "./NotificationBell";
 import { AskButton } from "./AskButton";
@@ -19,6 +21,17 @@ import { Toaster } from "../lib/toast";
 import { PrintStamp } from "./PrintStamp";
 
 const phonePins = ["/", "/work-orders", "/files", "/messages"];
+const pinLabel: Record<string, string> = { "/": "Floor", "/work-orders": "Work Orders", "/files": "Files", "/messages": "Messages" };
+const pinNeeds: Record<string, string[]> = { "/": ["wo.view"], "/work-orders": ["wo.view"], "/files": ["files.view"], "/messages": ["messages.use"] };
+
+function MessagesIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="M3 7l9 6 9-6" />
+    </svg>
+  );
+}
 
 function readStoredOrder(userId: string): string[] | null {
   try {
@@ -93,12 +106,15 @@ export function Shell({ children }: { children: ReactNode }) {
     form.append("file", await squarePhoto(file), "photo.jpg");
     return upload<{ photoAt: string }>("/api/me/photo", form);
   });
-  const usual = defaultRail(showAdmin).filter((s) => !s.needs || [s.needs].flat().some(can));
-  const nav = applyRailOrder(usual, saved);
+  const bar = moduleBar(can, showAdmin, saved, location.pathname, location.search);
+  const usualPaths = moduleBar(can, showAdmin, null).map((m) => m.path);
+  const active = bar.find((m) => m.on);
+  const showStrip = !!active && active.pages.length > 0;
+  const messagesOn = showMessages(can);
 
   const storeOrder = (paths: string[]) => {
     if (!userId) return;
-    if (samePaths(paths, usual.map((s) => s.path))) {
+    if (samePaths(paths, usualPaths)) {
       writeStoredOrder(userId, null);
       setSaved(null);
     } else {
@@ -106,19 +122,27 @@ export function Shell({ children }: { children: ReactNode }) {
       setSaved(paths);
     }
   };
-  const moveItem = (path: string, dir: -1 | 1) => storeOrder(moveRail(nav.map((s) => s.path), path, dir));
-  const link = (s: RailEntry) => <Link key={s.path} to={s.path} className={isOn(s.path, location.pathname) ? "on" : ""}>{s.label}{badge(s.path)}</Link>;
+  const moveItem = (path: string, dir: -1 | 1) => storeOrder(moveRail(bar.map((m) => m.path), path, dir));
+  const pinLink = (path: string) => (
+    <Link key={path} to={path} className={isOn(path, location.pathname) ? "on" : ""}>{pinLabel[path]}{badge(path)}</Link>
+  );
+  const morePages = (m: BarModule) => m.id === "admin"
+    ? adminPages.filter((a) => a.perms.some(can)).map((a) => ({ path: a.path, label: a.label }))
+    : m.pages.filter((p) => !phonePins.includes(p.path.split("?")[0]));
 
   return (
-    <div className="app">
+    <ShellModuleStripProvider>
+    <div className={`app${showStrip ? " has-modstrip" : ""}`}>
       <PrintStamp />
       <div className="rail no-print">
         <Link to="/" className="logo" aria-label="TORQ'D home">{logo ? <img className="company-logo" src={logo} alt={company.name ?? "Company logo"} /> : <><span className="stamp">T</span><span className="word">TORQ'D</span></>}</Link>
-        <nav className="stations" aria-label="Stations">
-          {nav.map(link)}
+        <nav className="stations" aria-label="Modules">
+          {bar.map((m) => <Link key={m.id} to={m.landing} className={m.on ? "on" : ""}>{m.label}</Link>)}
         </nav>
-        <SearchBar />
-        {userId && <NotificationBell userId={userId} />}
+        <div className="rail-end">
+          {messagesOn && <Link to="/messages" className={`msg-link${isOn("/messages", location.pathname) ? " on" : ""}`} aria-label={unread > 0 ? `Messages, ${unread} unread` : "Messages"}><MessagesIcon />{badge("/messages")}</Link>}
+          <SearchBar />
+          {userId && <NotificationBell userId={userId} />}
         <div className="me-wrap">
           <button className="me" onClick={() => setMenu((m) => !m)} aria-label="Account"><Face id={me?.id} name={me?.displayName ?? ""} /></button>
           <input ref={photoInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
@@ -157,7 +181,13 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           )}
         </div>
+        </div>
       </div>
+      {showStrip && active && (
+        <nav className="substrip modstrip no-print" aria-label={`${active.label} pages`}>
+          {active.pages.map((p) => <Link key={p.path} to={p.path} className={p.on ? "on" : ""}>{p.label}</Link>)}
+        </nav>
+      )}
 
       <div className="tabbar no-print" role="tablist" aria-label="Open pages">
         {tabs.state.tabs.map((t) => (
@@ -172,24 +202,34 @@ export function Shell({ children }: { children: ReactNode }) {
       <Toaster />
 
       <nav className="dock no-print" aria-label="Stations">
-        {nav.filter((s) => phonePins.includes(s.path)).map(link)}
+        {phonePins.filter((path) => pinNeeds[path].some(can)).map(pinLink)}
         <button onClick={() => setMore((m) => !m)} className={more ? "on" : ""}>More</button>
         {more && (
           <div className="dock-more" onClick={() => setMore(false)}>
-            {nav.filter((s) => !phonePins.includes(s.path)).map((s) => <Link key={s.path} to={s.path}>{s.label}</Link>)}
+            {bar.map((m) => {
+              const pages = morePages(m);
+              if (!pages.length) return null;
+              return (
+                <div key={m.id}>
+                  <div className="dock-group">{m.label}</div>
+                  {pages.map((p) => <Link key={p.path} to={p.path}>{p.label}</Link>)}
+                </div>
+              );
+            })}
           </div>
         )}
       </nav>
       {arrange && (
         <ArrangeTopBar
-          items={nav}
+          items={bar.map((m) => ({ path: m.path, label: m.label }))}
           onMove={moveItem}
-          onReset={() => storeOrder(usual.map((s) => s.path))}
-          canReset={!samePaths(nav.map((s) => s.path), usual.map((s) => s.path))}
+          onReset={() => storeOrder(usualPaths)}
+          canReset={!samePaths(bar.map((m) => m.path), usualPaths)}
           onClose={() => setArrange(false)}
         />
       )}
       <AskButton />
     </div>
+    </ShellModuleStripProvider>
   );
 }

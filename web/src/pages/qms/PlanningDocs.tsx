@@ -7,7 +7,7 @@ import { Modal } from "../../components/Modal";
 import { PrintButton } from "../../components/RecordBar";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { Loading } from "../../components/Skeleton";
-import { SubStrip } from "../../components/Hero";
+import { OwnedStrip } from "../../components/Hero";
 import { PartPicker } from "../wo/Pickers";
 import type { PartPick } from "../../lib/wo";
 import { body, day, FieldsForm, Moves, Pill, Props, QmsList, type Field } from "./kit";
@@ -53,7 +53,7 @@ const apTone = (ap: string) => ap === "H" ? "t-bad" : ap === "M" ? "t-warn" : "t
 export function PfmeaHome() {
   const navigate = useNavigate(); const { can } = useAuth(); const [open, setOpen] = useState(false);
   return (<>
-    <QmsList<PfRow> title="Product Planning" kicker="Process FMEA" endpoint="/api/pfmea" extra={<SubStrip items={strip} active="/m/pfmea" />} statuses={DOC_STATUSES}
+    <QmsList<PfRow> title="Product Planning" kicker="Process FMEA" endpoint="/api/pfmea" extra={<OwnedStrip items={strip} active="/m/pfmea" />} statuses={DOC_STATUSES}
       canNew={can("planning.edit")} onNew={() => setOpen(true)} newLabel="+ New PFMEA" rowPath={(r) => `/m/pfmea/${r.id}`}
       columns={[{ label: "Number", cell: (r) => <b>{r.number}</b>, mono: true }, { label: "Title", cell: (r) => r.title }, { label: "Part", cell: (r) => r.partNumber ?? "—", mono: true },
         { label: "Rev", cell: (r) => r.revision }, { label: "Lines", cell: (r) => r.lines, num: true }, { label: "High AP", cell: (r) => r.high ? <b className="t-bad">{r.high}</b> : "—", num: true },
@@ -109,7 +109,7 @@ const cpFields: Field[] = [{ key: "number", label: "Number", hint: "blank for th
 export function ControlPlansHome() {
   const navigate = useNavigate(); const { can } = useAuth(); const [open, setOpen] = useState(false);
   return (<>
-    <QmsList<CpRow> title="Product Planning" kicker="Control plans" endpoint="/api/control-plans" extra={<SubStrip items={strip} active="/m/control-plans" />} statuses={DOC_STATUSES}
+    <QmsList<CpRow> title="Product Planning" kicker="Control plans" endpoint="/api/control-plans" extra={<OwnedStrip items={strip} active="/m/control-plans" />} statuses={DOC_STATUSES}
       canNew={can("planning.edit")} onNew={() => setOpen(true)} newLabel="+ New control plan" rowPath={(r) => `/m/control-plans/${r.id}`}
       columns={[{ label: "Number", cell: (r) => <b>{r.number}</b>, mono: true }, { label: "Title", cell: (r) => r.title }, { label: "Part", cell: (r) => r.partNumber ?? "—", mono: true },
         { label: "Phase", cell: (r) => r.phase }, { label: "Rev", cell: (r) => r.revision }, { label: "Characteristics", cell: (r) => r.lines, num: true }, { label: "Status", cell: (r) => <Pill status={r.status} /> }]} />

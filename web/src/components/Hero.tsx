@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useShellModuleStrip } from "../lib/moduleNav";
 
 /** The carbon page header: hazard edge, giant title (second word outlined), optional kicker and actions. */
 export function Hero({ title, kicker, actions, children, compact }: { title: string; kicker?: string; actions?: ReactNode; children?: ReactNode; compact?: boolean }) {
@@ -30,4 +31,11 @@ export function SubStrip({ items, active }: { items: { path: string; label: stri
       ))}
     </nav>
   );
+}
+
+/** The same strip, left out while the shell is already showing that module's pages. */
+export function OwnedStrip(props: { items: { path: string; label: string; on?: boolean }[]; active: string }) {
+  const owned = useShellModuleStrip();
+  if (owned) return null;
+  return <SubStrip {...props} />;
 }

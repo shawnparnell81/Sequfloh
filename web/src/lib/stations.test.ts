@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { adminPages, applyRailOrder, defaultRail, menuStations, moveRail, parseMenuOrder, serializeMenuOrder, stations, titleFor } from "./stations";
+import { moduleBar } from "./modules";
+import { adminPages, menuOrderStorageKey, moveRail, parseMenuOrder, serializeMenuOrder, stations, titleFor } from "./stations";
 
 describe("top menu", () => {
-  it("puts Shop Floor first and keeps every other label", () => {
-    expect(menuStations().map((s) => s.label)).toEqual([
-      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Audits", "Development", "Work Orders",
-      "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages",
-    ]);
-    expect(menuStations()[0]).toMatchObject({ path: "/", label: "Floor", title: "Shop Floor" });
-    expect(menuStations().some((s) => s.path === "/inspections")).toBe(false);
-    expect(menuStations().some((s) => s.path === "/m/inspection" && s.label === "Inspection")).toBe(true);
+  const all = () => true;
+
+  it("puts Shop Floor first and lists modules, not every page", () => {
+    const bar = moduleBar(all, true, null);
+    expect(bar.map((m) => m.label)).toEqual(["Shop Floor", "Quality", "Engineering", "Documents", "Reports", "Admin"]);
+    expect(bar[0]).toMatchObject({ path: "/", label: "Shop Floor", landing: "/" });
+    expect(bar.flatMap((m) => m.pages.map((p) => p.path))).not.toContain("/inspections");
+    expect(bar.find((m) => m.id === "quality")?.pages.some((p) => p.path === "/m/inspection" && p.label === "Inspection")).toBe(true);
+    expect(bar.find((m) => m.id === "quality")?.pages.some((p) => p.path === "/m/audits" && p.label === "Audits")).toBe(true);
+    expect(moduleBar(all, false, null).some((m) => m.path === "/admin")).toBe(false);
   });
 
   it("keeps the Inspection Requests address and its title", () => {
@@ -28,30 +31,12 @@ describe("top menu", () => {
     ]);
   });
 
-  it("applies a saved order and never brings Inspections back", () => {
-    const items = defaultRail(true);
-    expect(items.map((s) => s.label)).toEqual([
-      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Audits", "Development", "Work Orders",
-      "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages", "Admin",
-    ]);
-    expect(items.find((s) => s.path === "/m/ncr")?.needs).toBe("ncr.view");
-    expect(defaultRail(false).some((s) => s.path === "/admin")).toBe(false);
-    const custom = applyRailOrder(items, ["/messages", "/admin", "/", "/inspections", "/nope", "/messages"]);
-    expect(custom.map((s) => s.path)).toEqual([
-      "/messages", "/admin", "/",
-      "/my-day", "/quality", "/m/inspection", "/m/repair", "/m/ncr", "/m/capa", "/m/complaints", "/m/suppliers", "/m/apqp", "/m/fai", "/m/audits", "/m/development",
-      "/work-orders", "/projects", "/engineering", "/files", "/forms", "/time", "/reports",
-    ]);
-    expect(custom.some((s) => s.path === "/inspections")).toBe(false);
-    expect(applyRailOrder([...items, { path: "/inspections", label: "Inspections" }], null).some((s) => s.path === "/inspections")).toBe(false);
-  });
-
   it("moves one item up or down and leaves the ends alone", () => {
-    const paths = ["/", "/m/inspection", "/m/repair"];
-    expect(moveRail(paths, "/m/inspection", -1)).toEqual(["/m/inspection", "/", "/m/repair"]);
-    expect(moveRail(paths, "/m/repair", 1)).toEqual(paths);
+    const paths = ["/", "/quality", "/engineering"];
+    expect(moveRail(paths, "/quality", -1)).toEqual(["/quality", "/", "/engineering"]);
+    expect(moveRail(paths, "/engineering", 1)).toEqual(paths);
     expect(moveRail(paths, "/", -1)).toEqual(paths);
-    expect(paths).toEqual(["/", "/m/inspection", "/m/repair"]);
+    expect(paths).toEqual(["/", "/quality", "/engineering"]);
   });
 
   it("opens NetSuite from system settings or roles", () => {
@@ -63,5 +48,6 @@ describe("top menu", () => {
     expect(parseMenuOrder(null)).toBeNull();
     expect(parseMenuOrder("not json")).toBeNull();
     expect(parseMenuOrder(JSON.stringify({ paths: ["/inspections"] }))).toBeNull();
+    expect(menuOrderStorageKey("u1")).toBe("torqd.menuOrder.u1");
   });
 });

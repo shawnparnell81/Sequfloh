@@ -1,7 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { titleFor } from "./stations";
 import { closeTab, emptyTabs, loadTabs, MAX_TABS, openTab, restoreTabs, retitleTab, saveTabs } from "./tabs";
 
 describe("open-page tabs", () => {
+  it("keeps the existing title when a module page is opened", () => {
+    expect(titleFor("/")).toBe("Shop Floor");
+    expect(titleFor("/quality")).toBe("Quality Dashboard");
+    expect(titleFor("/engineering")).toBe("Engineering");
+    expect(titleFor("/m/capa")).toBe("CAPA / 8D");
+    const s = openTab(emptyTabs, "/quality", titleFor("/quality"));
+    expect(s.tabs[0]).toEqual({ path: "/quality", title: "Quality Dashboard" });
+    expect(s.active).toBe("/quality");
+  });
+
   it("opens each page once and makes it active", () => {
     let s = openTab(emptyTabs, "/", "Shop Floor");
     s = openTab(s, "/admin/users", "Users");

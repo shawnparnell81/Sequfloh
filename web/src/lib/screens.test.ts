@@ -47,4 +47,11 @@ describe("findScreens", () => {
   it("returns nothing for blank text", () => {
     expect(findScreens("  ", all)).toEqual([]);
   });
+
+  it("groups matching screens by module", () => {
+    expect(findScreens("time", all).map((h) => `${h.detail}: ${h.title}`)).toEqual([
+      "Shop Floor: Time",
+      "Reports: Time reports",
+    ]);
+  });
 });

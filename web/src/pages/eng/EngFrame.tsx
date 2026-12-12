@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import { Hero, SubStrip } from "../../components/Hero";
+import { Hero, OwnedStrip } from "../../components/Hero";
 
 export function engItems(path: string) {
   return [
@@ -21,7 +21,7 @@ export function EngFrame({ title, kicker, actions, children, wide }: { title: st
   return (
     <>
       <Hero title={title} kicker={kicker ?? "Engineering"} actions={actions} compact />
-      <SubStrip items={engItems(location.pathname)} active={location.pathname} />
+      <OwnedStrip items={engItems(location.pathname)} active={location.pathname} />
       <section className={`content print-area${wide ? " wide" : ""}`}>{children}</section>
     </>
   );
