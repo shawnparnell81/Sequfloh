@@ -15,16 +15,16 @@ public class BuiltFormLibraryTests(TestApp app) : IAsyncLifetime
     static async Task<JsonElement> Json(HttpResponseMessage r) => JsonSerializer.Deserialize<JsonElement>(await r.Content.ReadAsStringAsync());
 
     [Fact]
-    public void All_284_templates_load_and_NCR_complaint_and_audit_templates_are_hidden_but_repair_and_rework_stay()
+    public void All_287_templates_load_and_NCR_and_complaint_templates_are_hidden_but_audit_repair_and_rework_stay()
     {
-        Assert.Equal(284, TemplateLibrary.Templates.Count);
+        Assert.Equal(287, TemplateLibrary.Templates.Count);
         var hidden = TemplateLibrary.Templates.Where(HiddenTemplates.IsHidden).ToList();
-        Assert.All(TemplateLibrary.Templates.Where(t => t.Category == "AUDIT"), t => Assert.True(HiddenTemplates.IsHidden(t), t.Title));
+        Assert.All(TemplateLibrary.Templates.Where(t => t.Category == "AUDIT"), t => Assert.False(HiddenTemplates.IsHidden(t), t.Title));
         var kept = TemplateLibrary.Templates.Where(t => System.Text.RegularExpressions.Regex.IsMatch(t.Title, @"(?i)^\s*(repair|rework) authorization\b")).ToList();
         Assert.NotEmpty(kept);
         Assert.All(kept, t => Assert.False(HiddenTemplates.IsHidden(t), t.Title));
         Assert.DoesNotContain(HiddenTemplates.Listed, t => System.Text.RegularExpressions.Regex.IsMatch(t.Title, @"(?i)\bcomplaints?\b"));
-        Assert.InRange(hidden.Count, 30, 60);
+        Assert.InRange(hidden.Count, 10, 60);
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public class BuiltFormLibraryTests(TestApp app) : IAsyncLifetime
         var lib = await Json(await c.GetAsync("/api/forms/built/library"));
         var templates = lib.GetProperty("templates").EnumerateArray().ToList();
         Assert.Equal(HiddenTemplates.Listed.Count(), templates.Count);
-        Assert.DoesNotContain(lib.GetProperty("categories").EnumerateArray(), x => x.GetProperty("code").GetString() == "AUDIT");
+        Assert.Contains(lib.GetProperty("categories").EnumerateArray(), x => x.GetProperty("code").GetString() == "AUDIT");
         var key = templates.First(t => t.GetProperty("category").GetString() == "INSPECTION").GetProperty("key").GetString()!;
         var one = await Json(await c.GetAsync($"/api/forms/built/library/{key}"));
         Assert.True(one.GetProperty("definition").GetProperty("sections").GetArrayLength() > 0);
