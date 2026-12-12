@@ -278,6 +278,29 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_settings_admin_sees_netsuite_without_a_stored_erp_permission()
+    {
+        var admin = await app.SetupAdminAsync();
+        var role = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test settings only", permissions = new[] { "settings.manage" } }));
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Settings", email = "settings.only@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
+        var user = app.Client();
+        await user.PostAsJsonAsync("/api/auth/login", new { email = "settings.only@example.test", password = "test-password-2" });
+        var me = await Json(await user.GetAsync("/api/me"));
+        var perms = me.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()).ToHashSet();
+        Assert.Contains("erp.view", perms);
+        Assert.Contains("erp.manage", perms);
+        Assert.Equal(HttpStatusCode.OK, (await user.GetAsync("/api/netsuite/settings")).StatusCode);
+
+        var plain = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test floor only", permissions = new[] { "wo.view" } }));
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Floor", email = "floor.only@example.test", isActive = true, roleIds = new[] { plain.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
+        var other = app.Client();
+        await other.PostAsJsonAsync("/api/auth/login", new { email = "floor.only@example.test", password = "test-password-2" });
+        var otherMe = await Json(await other.GetAsync("/api/me"));
+        Assert.DoesNotContain("erp.view", otherMe.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync("/api/netsuite/settings")).StatusCode);
+    }
+
+    [Fact]
     public async Task Test_reports_sign_in_and_a_refused_read_separately()
     {
         var admin = await ns.SetupAdminAsync();
