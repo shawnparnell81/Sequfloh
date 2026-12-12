@@ -260,6 +260,8 @@ public static class TemplateLibrary
                 (x.Table ?? throw new InvalidOperationException("Column outside a table.")).Columns.Add(Field(c));
                 break;
             case "rows": Last().FixedRows = List(rest); Last().MinRows = 0; break;
+            // row Label text: one fixed row whose label may contain commas and semicolons (checklist questions).
+            case "row": (Last().FixedRows ??= []).Add(rest.Trim()); Last().MinRows = 0; break;
             case "groups": Last().HeaderGroups = List(rest).Select(g => { var p = g.Split(':'); return new HeaderGroup { Label = p[0].Trim(), Span = int.Parse(p[1]) }; }).ToList(); break;
             case "total": (Last().Totals ??= []).Add(new TableTotal { Column = c[0], Function = c[1], Label = c.Length > 2 ? c[2] : null }); break;
             case "running": (Last().RunningTotals ??= []).Add(c[0]); break;

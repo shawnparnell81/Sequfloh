@@ -1,0 +1,434 @@
+# ISO 9001:2026 internal audit set: checklist, annual schedule and report.
+# Question wording is original to TORQD; clause numbers follow ISO 9001:2026 (published 16 Sep 2026). Items marked [2026] are new or changed
+# in the 2026 edition. IATF 16949:2016 supplementary questions are in their own section, shown when 'Include IATF 16949' is Yes.
+# Each question is a fixed row the quality team can edit, add or remove in the form designer.
+
+template iso9001-2026-audit-checklist | Internal Audit Checklist (ISO 9001:2026) | AUDIT
+packs manufacturing
+tags internal audit, checklist, ISO 9001:2026, IATF 16949, clause by clause
+purpose Audit the quality management system clause by clause against ISO 9001:2026 and the organization's own requirements, record the objective evidence for every question and grade each result.
+scope Internal system audits of all or part of the QMS. Process and product audits can use the clauses that apply. IATF 16949 questions are added when the organization is certified to IATF 16949.
+instructions Before the audit, mark the clauses outside this audit's scope as Not audited. For every question record what you saw, read or heard (document numbers, record IDs, people interviewed, dates). Grade the result: Major nonconformity (requirement not met or system breakdown, or risk of nonconforming product reaching the customer), Minor nonconformity (single lapse), Opportunity for improvement, Conforms, or Not applicable. Give every nonconformity a finding number and carry it to the audit report. Items marked [2026] are new or changed in ISO 9001:2026.
+workflow Prepared by the lead auditor, used during the audit, findings carried to the audit report, signed by the auditor and auditee, approved by the quality manager.
+retention Keep with the audit report for at least three years, or longer where a customer requires it.
+landscape
+use audit_header
+section ck_basis | Audit basis | 3
+f ck_edition | Standard and edition | choice | * [ISO 9001:2026; ISO 9001:2015 (transition until 30 Sep 2029)]
+f ck_iatf | Include IATF 16949 questions | choice | * [No; Yes]
+f ck_processes | Processes and areas in scope | longtext | *
+f ck_documents | Procedures and records reviewed before the audit | longtext
+f ck_previous | Open findings from the previous audit | longtext
+section sec_c4 | Clause 4: Context of the organization | 1
+table ck_c4 | Clause 4: Context of the organization | 0
+row 4.1 | Has the organization determined the external and internal issues relevant to its purpose and strategic direction that affect its ability to achieve the intended results of the QMS?
+row 4.1 | [2026] Has the organization determined whether climate change is a relevant issue, and is the conclusion recorded?
+row 4.1 | Is information about these external and internal issues monitored and reviewed (for example at management review)?
+row 4.2 | Have the interested parties relevant to the QMS been determined (customers, regulators, suppliers, employees, owners, others)?
+row 4.2 | Have the relevant requirements of these interested parties been determined, including any climate-related requirements?
+row 4.2 | [2026] Has the organization determined which of these interested-party requirements will be addressed through the QMS?
+row 4.2 | Is information about interested parties and their requirements monitored and reviewed?
+row 4.3 | Is the scope of the QMS determined and available as documented information, stating the products and services covered?
+row 4.3 | Where a requirement is determined not applicable, is the justification documented, and does it not affect conformity of products or services or customer satisfaction?
+row 4.4 | Are the processes needed for the QMS determined, with their inputs, outputs, sequence and interaction?
+row 4.4 | Are criteria, methods, measures and performance indicators defined for each process to ensure effective operation and control?
+row 4.4 | Are resources, responsibilities and authorities assigned for each process?
+row 4.4 | Are the risks and opportunities of each process addressed, and are processes evaluated and changed when needed to achieve intended results?
+row 4.4 | Is documented information maintained to support process operation and retained to give confidence processes are carried out as planned?
+c c4_evidence | Objective evidence (records, interviews, observations) | longtext
+c c4_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c c4_finding | Finding no. | text | w=8
+c c4_score | Score | calc | {IF(c4_result = "Conforms", 2, IF(c4_result = "Opportunity for improvement", 2, IF(c4_result = "Minor nonconformity", 1, IF(c4_result = "Major nonconformity", 0, ""))))}
+rule ck_c4.c4_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_c4.c4_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_c4.c4_result | equals | Opportunity for improvement | #DCE6F1
+section sec_c5 | Clause 5: Leadership | 1
+table ck_c5 | Clause 5: Leadership | 0
+row 5.1.1 | Does top management take accountability for the effectiveness of the QMS?
+row 5.1.1 | Are the quality policy and quality objectives established and compatible with the context and strategic direction?
+row 5.1.1 | Are QMS requirements integrated into the organization's business processes?
+row 5.1.1 | Does top management promote the process approach and risk-based thinking?
+row 5.1.1 | Does top management ensure resources needed for the QMS are available?
+row 5.1.1 | Does top management communicate the importance of effective quality management and of conforming to QMS requirements?
+row 5.1.1 | Does top management ensure the QMS achieves its intended results and engage, direct and support people to contribute to its effectiveness?
+row 5.1.1 | Does top management promote improvement and support other management roles in their areas of responsibility?
+row 5.1.1 | [2026] Does top management promote a quality culture and ethical behaviour? What evidence shows this (communications, code of conduct, decisions, recognition)?
+row 5.1.2 | Are customer requirements and applicable statutory and regulatory requirements determined, understood and consistently met?
+row 5.1.2 | Are risks and opportunities that can affect conformity of products and services and customer satisfaction determined and addressed?
+row 5.1.2 | Is the focus on enhancing customer satisfaction maintained (evidence from targets, reviews, actions)?
+row 5.2.1 | [2026] Is the quality policy appropriate to the purpose and context of the organization and does it support its strategic direction?
+row 5.2.1 | Does the policy provide a framework for setting quality objectives and include commitments to satisfy applicable requirements and to continual improvement?
+row 5.2.2 | Is the quality policy available as documented information, communicated, understood and applied within the organization, and available to relevant interested parties?
+row 5.3 | Are responsibilities and authorities for relevant roles assigned, communicated and understood?
+row 5.3 | Is someone assigned to ensure the QMS conforms to ISO 9001 and that processes deliver their intended outputs?
+row 5.3 | [2026] Is someone assigned responsibility for reporting on the performance of the QMS and on opportunities for improvement to top management?
+row 5.3 | Is someone assigned to ensure customer focus is promoted and that QMS integrity is maintained when changes are planned and implemented?
+c c5_evidence | Objective evidence (records, interviews, observations) | longtext
+c c5_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c c5_finding | Finding no. | text | w=8
+c c5_score | Score | calc | {IF(c5_result = "Conforms", 2, IF(c5_result = "Opportunity for improvement", 2, IF(c5_result = "Minor nonconformity", 1, IF(c5_result = "Major nonconformity", 0, ""))))}
+rule ck_c5.c5_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_c5.c5_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_c5.c5_result | equals | Opportunity for improvement | #DCE6F1
+section sec_c6 | Clause 6: Planning | 1
+table ck_c6 | Clause 6: Planning | 0
+row 6.1.1 | [2026] When planning the QMS, has the organization considered the issues in 4.1 and requirements in 4.2 and determined the risks and opportunities that need to be addressed?
+row 6.1.1 | [2026] Are risks and opportunities determined separately, with the reasoning for which ones are addressed?
+row 6.1.2 | [2026] Are actions planned to address the risks, proportionate to their potential impact on conformity of products and services?
+row 6.1.2 | Are actions to address risks integrated into QMS processes and evaluated for effectiveness?
+row 6.1.3 | [2026] Are actions planned to address opportunities (for example new practices, products, markets, customers, partnerships, technologies)?
+row 6.1.3 | [2026] Are actions to address opportunities integrated into QMS processes and evaluated for effectiveness?
+row 6.2.1 | Are quality objectives established at relevant functions, levels and processes?
+row 6.2.1 | Are objectives consistent with the policy, measurable, relevant to conformity of products and services and to customer satisfaction, monitored, communicated and updated?
+row 6.2.1 | Is documented information on the quality objectives maintained?
+row 6.2.2 | For each objective, is it determined what will be done, what resources are needed, who is responsible, when it will be completed and how results will be evaluated?
+row 6.3 | When changes to the QMS are needed, are they carried out in a planned manner?
+row 6.3 | Were the purpose of the change and its potential consequences considered?
+row 6.3 | Were the integrity of the QMS, the availability of resources, and the allocation or reallocation of responsibilities considered?
+row 6.3 | [2026] Was it determined how the effectiveness of the change will be monitored and evaluated, and how the results will be reviewed?
+row 6.3 | [2026] Was the change communicated to the people and interested parties affected?
+c c6_evidence | Objective evidence (records, interviews, observations) | longtext
+c c6_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c c6_finding | Finding no. | text | w=8
+c c6_score | Score | calc | {IF(c6_result = "Conforms", 2, IF(c6_result = "Opportunity for improvement", 2, IF(c6_result = "Minor nonconformity", 1, IF(c6_result = "Major nonconformity", 0, ""))))}
+rule ck_c6.c6_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_c6.c6_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_c6.c6_result | equals | Opportunity for improvement | #DCE6F1
+section sec_c7 | Clause 7: Support | 1
+table ck_c7 | Clause 7: Support | 0
+row 7.1.1 | Have the resources needed for the QMS been determined and provided, considering internal capabilities and what is needed from external providers?
+row 7.1.2 | Are the persons needed for effective operation of the QMS and its processes determined and provided?
+row 7.1.3 | Is the infrastructure (buildings, equipment, software, transport, information and communication technology) determined, provided and maintained?
+row 7.1.4 | Is a suitable environment for the operation of processes determined, provided and maintained (social, psychological, physical factors)?
+row 7.1.4 | [2026] Does the organization recognise that some environmental factors depend on its quality culture, including ethical behaviour, and are they considered?
+row 7.1.5.1 | Are monitoring and measuring resources suitable for the type of activity and maintained to ensure continued fitness for purpose?
+row 7.1.5.1 | Is documented information retained as evidence of fitness for purpose of monitoring and measuring resources?
+row 7.1.5.2 | Where measurement traceability is required, is equipment calibrated or verified at specified intervals against standards traceable to international or national standards (or is the basis recorded)?
+row 7.1.5.2 | Is equipment identified to show its calibration status and safeguarded from adjustments, damage or deterioration that would invalidate results?
+row 7.1.5.2 | When equipment is found unfit, is the validity of previous results assessed and appropriate action taken?
+row 7.1.6 | Is the knowledge needed for operation of processes and conformity of products and services determined, maintained and made available?
+row 7.1.6 | When needs and trends change, does the organization consider its current knowledge and how to acquire or access additional knowledge and updates?
+row 7.2 | Is the competence needed by people doing work that affects QMS performance determined?
+row 7.2 | Are people competent on the basis of education, training or experience, and are actions taken to acquire competence and their effectiveness evaluated?
+row 7.2 | Is documented information retained as evidence of competence?
+row 7.3 | Are people aware of the quality policy and relevant quality objectives?
+row 7.3 | Are people aware of their contribution to QMS effectiveness, the benefits of improved performance, and the implications of not conforming to QMS requirements?
+row 7.3 | [2026] Are people aware of the organization's quality culture and ethical behaviour? (Ask people directly.)
+row 7.4 | Has the organization determined internal and external communications relevant to the QMS: what, when, with whom, how and who communicates?
+row 7.5.1 | [2026] Does the QMS include the documented information ISO 9001 requires (documents to be available and records as evidence) and that the organization determines necessary?
+row 7.5.2 | When documented information is created and updated, is it identified (title, date, author, reference), in a suitable format and media, and reviewed and approved for suitability?
+row 7.5.3.1 | Is documented information available and suitable for use where and when needed, and adequately protected (confidentiality, improper use, loss of integrity)?
+row 7.5.3.2 | Are distribution, access, retrieval, use, storage, preservation, change control (version control), retention and disposition addressed?
+row 7.5.3.2 | Is documented information of external origin identified and controlled, and are records protected from unintended alteration?
+c c7_evidence | Objective evidence (records, interviews, observations) | longtext
+c c7_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c c7_finding | Finding no. | text | w=8
+c c7_score | Score | calc | {IF(c7_result = "Conforms", 2, IF(c7_result = "Opportunity for improvement", 2, IF(c7_result = "Minor nonconformity", 1, IF(c7_result = "Major nonconformity", 0, ""))))}
+rule ck_c7.c7_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_c7.c7_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_c7.c7_result | equals | Opportunity for improvement | #DCE6F1
+section sec_c8 | Clause 8: Operation | 1
+table ck_c8 | Clause 8: Operation | 0
+row 8.1 | Are the processes needed to meet requirements for products and services planned, implemented and controlled, with requirements, criteria and resources determined?
+row 8.1 | [2026] Is documented information kept to the extent necessary to have confidence processes were carried out as planned and to demonstrate conformity of products and services?
+row 8.1 | Are planned changes controlled, and are the consequences of unintended changes reviewed and adverse effects mitigated?
+row 8.1 | [2026] Are externally provided processes controlled in accordance with 8.4?
+row 8.2.1 | Does communication with customers cover product information, enquiries, contracts and orders and changes, customer feedback and complaints, customer property, and contingency actions?
+row 8.2.2 | When determining requirements for products and services, are statutory and regulatory requirements and those the organization considers necessary defined, and can claims be met?
+row 8.2.3.1 | Before committing to supply, are requirements reviewed: customer-stated (including delivery and post-delivery), unstated but necessary, organization-specified, statutory and regulatory, and differences from previous orders?
+row 8.2.3.2 | Is documented information retained on the results of the review and on any new requirements?
+row 8.2.4 | When requirements change, is documented information amended and are relevant persons made aware?
+row 8.3.1 | Is a design and development process established, implemented and maintained, or is the exclusion justified?
+row 8.3.2 | Is design and development planned: stages, reviews, verification and validation, responsibilities, resources, interfaces, customer involvement, requirements for subsequent provision, control level and records?
+row 8.3.3 | Are design inputs determined (functional and performance requirements, previous similar designs, statutory and regulatory requirements, standards, consequences of failure), adequate, complete and unambiguous, with conflicts resolved?
+row 8.3.4 | Are design controls applied: results defined, reviews held, verification and validation done, problems acted on, and records retained?
+row 8.3.5 | Do design outputs meet input requirements, are they adequate for subsequent processes, do they reference monitoring and acceptance criteria, and specify essential characteristics for safe and proper use?
+row 8.3.6 | Are design changes identified, reviewed and controlled, with records of changes, reviews, authorization and actions taken to prevent adverse impacts?
+row 8.4.1 | [2026] Are externally provided processes, products and services that are incorporated into products, supplied directly to customers, or that are processes provided externally controlled?
+row 8.4.1 | Are criteria for evaluation, selection, monitoring of performance and re-evaluation of external providers determined and applied, with records retained?
+row 8.4.2 | Does the type and extent of control depend on the potential impact on the ability to meet requirements, and is verification of externally provided items defined?
+row 8.4.3 | [2026] Are requirements communicated to external providers, as applicable: processes, products and services; approval of products, methods, equipment and release; competence; interactions; control and monitoring; and verification at the provider's premises?
+row 8.4.3 | Is the adequacy of requirements ensured before they are communicated to the external provider?
+row 8.5.1 | Is production and service provision carried out under controlled conditions: documented characteristics and results, monitoring resources, verification at stages, infrastructure, competent people, validation of special processes, prevention of human error, release and delivery activities?
+row 8.5.2 | Are outputs identified where needed, is their status identified with respect to monitoring and measurement, and is traceability controlled and recorded where required?
+row 8.5.3 | Is property belonging to customers or external providers identified, verified, protected and safeguarded, and is the owner informed of loss or damage, with records retained?
+row 8.5.4 | Are outputs preserved during production and service provision (identification, handling, contamination control, packaging, storage, transmission, transport, protection)?
+row 8.5.5 | Are post-delivery requirements met, considering statutory requirements, potential undesired consequences, nature and lifetime of products, customer requirements and feedback?
+row 8.5.6 | Are changes for production or service provision reviewed and controlled, with records of the results of the review, the person authorizing the change and any necessary actions?
+row 8.6 | Are planned arrangements implemented at appropriate stages to verify requirements have been met, and is release withheld until they are satisfactorily completed (unless approved by a relevant authority and, as applicable, the customer)?
+row 8.6 | Is documented information retained on release: evidence of conformity with acceptance criteria and traceability to the person authorizing release?
+row 8.7.1 | Are nonconforming outputs identified and controlled to prevent unintended use or delivery?
+row 8.7.1 | Is appropriate action taken (correction, segregation, containment, return or suspension, informing the customer, authorization for acceptance under concession), and is conformity re-verified after correction?
+row 8.7.2 | Is documented information retained describing the nonconformity, actions taken, concessions obtained and the authority deciding the action?
+c c8_evidence | Objective evidence (records, interviews, observations) | longtext
+c c8_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c c8_finding | Finding no. | text | w=8
+c c8_score | Score | calc | {IF(c8_result = "Conforms", 2, IF(c8_result = "Opportunity for improvement", 2, IF(c8_result = "Minor nonconformity", 1, IF(c8_result = "Major nonconformity", 0, ""))))}
+rule ck_c8.c8_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_c8.c8_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_c8.c8_result | equals | Opportunity for improvement | #DCE6F1
+section sec_c9 | Clause 9: Performance evaluation | 1
+table ck_c9 | Clause 9: Performance evaluation | 0
+row 9.1.1 | Has the organization determined what needs monitoring and measurement, methods, when it is performed, and when results are analysed and evaluated, with records retained?
+row 9.1.2 | Is customers' perception of the degree to which their needs and expectations are fulfilled monitored, with methods for obtaining, monitoring and reviewing this information determined?
+row 9.1.3 | Are data from monitoring and measurement analysed and evaluated: conformity of products, customer satisfaction, QMS performance and effectiveness, planning, actions on risks and opportunities, external providers, and need for improvement?
+row 9.2.1 | Are internal audits conducted at planned intervals to determine whether the QMS conforms to the organization's own requirements and to ISO 9001, and is effectively implemented and maintained?
+row 9.2.2 | Is an audit programme planned, established and maintained, taking into account the importance of processes, changes affecting the organization, and results of previous audits?
+row 9.2.2 | Are audit criteria and scope defined for each audit, and are auditors selected to ensure objectivity and impartiality?
+row 9.2.2 | Are results reported to relevant management, necessary correction and corrective action taken without undue delay, and records retained of the programme and results?
+row 9.3.1 | Does top management review the QMS at planned intervals to ensure its continuing suitability, adequacy, effectiveness and alignment with strategic direction?
+row 9.3.2 | Do review inputs cover status of previous actions, changes in external and internal issues, changes in interested-party needs, QMS performance trends (customer satisfaction, objectives, process performance, nonconformities, monitoring results, audit results, external providers)?
+row 9.3.2 | [2026] Do review inputs include adequacy of resources, effectiveness of actions taken to address risks and to address opportunities, and opportunities for improvement?
+row 9.3.3 | Do review outputs include decisions and actions on opportunities for improvement, any need for changes to the QMS and resource needs, with records retained as evidence of the results?
+c c9_evidence | Objective evidence (records, interviews, observations) | longtext
+c c9_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c c9_finding | Finding no. | text | w=8
+c c9_score | Score | calc | {IF(c9_result = "Conforms", 2, IF(c9_result = "Opportunity for improvement", 2, IF(c9_result = "Minor nonconformity", 1, IF(c9_result = "Major nonconformity", 0, ""))))}
+rule ck_c9.c9_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_c9.c9_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_c9.c9_result | equals | Opportunity for improvement | #DCE6F1
+section sec_c10 | Clause 10: Improvement | 1
+table ck_c10 | Clause 10: Improvement | 0
+row 10.1 | [2026] Does the organization continually improve the suitability, adequacy and effectiveness of the QMS, considering results of analysis and evaluation and management review outputs?
+row 10.1 | [2026] Are opportunities for improvement determined and selected, and actions implemented to meet customer requirements and enhance customer satisfaction?
+row 10.2.1 | When a nonconformity (including from complaints) occurs, does the organization react: take action to control and correct it and deal with the consequences?
+row 10.2.1 | Is the need for action to eliminate the causes evaluated by reviewing and analysing the nonconformity, determining its causes, and whether similar nonconformities exist or could occur?
+row 10.2.1 | Are corrective actions implemented, their effectiveness reviewed, risks and opportunities updated, and the QMS changed if necessary? Are actions appropriate to the effects?
+row 10.2.2 | Is documented information retained on the nature of nonconformities, actions taken and the results of corrective action?
+c c10_evidence | Objective evidence (records, interviews, observations) | longtext
+c c10_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c c10_finding | Finding no. | text | w=8
+c c10_score | Score | calc | {IF(c10_result = "Conforms", 2, IF(c10_result = "Opportunity for improvement", 2, IF(c10_result = "Minor nonconformity", 1, IF(c10_result = "Major nonconformity", 0, ""))))}
+rule ck_c10.c10_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_c10.c10_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_c10.c10_result | equals | Opportunity for improvement | #DCE6F1
+section sec_ciatf | IATF 16949 supplementary requirements | 1
+showwhen ck_iatf=Yes
+table ck_ciatf | IATF 16949 supplementary requirements | 0
+tablewhen ck_iatf=Yes
+row IATF 4.4.1.2 | Is product safety managed: identified statutory requirements, special approvals, escalation, flow-down to the supply chain, lessons learned and traceability for safety-related parts?
+row IATF 5.1.1.1 | Has the organization defined and implemented corporate responsibility policies, including anti-bribery, an employee code of conduct and an ethics escalation (whistle-blowing) policy?
+row IATF 5.3.2 | Are personnel with responsibility for conformity to product requirements authorized to stop shipment and production to correct quality problems?
+row IATF 6.1.2.3 | Are contingency plans prepared, tested at least annually and reviewed, covering key equipment failures, supply interruptions, natural disasters, cyber-attacks, utilities, labour shortages and infrastructure disruptions?
+row IATF 7.1.5.1.1 | Are statistical studies (MSA) performed on each type of inspection, measurement and test equipment system identified in the control plan?
+row IATF 7.1.5.2.1 | Do calibration records include the required content, and when equipment is out of tolerance is the customer notified if suspect product was shipped?
+row IATF 7.1.5.3 | Do internal laboratories have a defined scope, and are external laboratories accredited to ISO/IEC 17025 or otherwise acceptable to the customer?
+row IATF 7.2.3 | Are internal auditors competent: understanding the automotive process approach, customer-specific requirements, ISO 9001/IATF 16949, core tools, and how to plan, conduct, report and close findings?
+row IATF 7.5.3.2.2 | Are engineering standards and specifications reviewed, distributed and implemented based on customer-required schedules, and are change dates recorded?
+row IATF 8.3.3.3 | Are special characteristics identified by a multidisciplinary approach, documented in the drawings, FMEAs and control plans, and marked with customer-specific symbols?
+row IATF 8.4.1.2 | Is there a documented supplier selection process including a risk assessment, quality and delivery performance, financial stability, and manufacturing capability?
+row IATF 8.4.2.4 | Is supplier performance monitored using delivered product conformity, customer disruptions (including field returns), delivery schedule performance and premium freight?
+row IATF 8.5.1.1 | Are control plans developed at system, subsystem, component and material level, for pre-launch and production, and reviewed and updated when triggered?
+row IATF 8.5.1.3 | Is set-up verification performed at each job set-up (first piece / last piece), with records retained?
+row IATF 8.5.1.5 | Is total productive maintenance in place: preventive and predictive maintenance, replacement parts, objectives (OEE, MTBF, MTTR) and periodic overhaul?
+row IATF 8.5.6.1 | Are production process changes (including at suppliers) documented, verified, validated and, when required, approved by the customer before implementation?
+row IATF 8.6.2 | Is layout inspection and functional verification performed for each product at the frequency in the control plan?
+row IATF 8.7.1.4 | Is rework controlled with a documented process, risk analysis, rework instructions and records, and is customer approval obtained where required?
+row IATF 9.2.2.1 | Does the internal audit programme cover all QMS processes over a three-year cycle, using a risk-based approach, including manufacturing process audits on all shifts and product audits?
+row IATF 10.2.3 | Is there a documented problem-solving process covering containment, root cause, systemic corrective action and verification, with customer-prescribed formats used when required?
+row IATF 10.2.4 | Is there a documented process to determine and use error-proofing methods, with failure-mode testing of error-proofing devices recorded?
+row IATF 10.2.5 | Is there a warranty management process, including warranty part analysis and no-trouble-found handling, when warranty is provided?
+c ciatf_evidence | Objective evidence (records, interviews, observations) | longtext
+c ciatf_result | Result | choice | [Conforms; Minor nonconformity; Major nonconformity; Opportunity for improvement; Not applicable; Not audited]
+c ciatf_finding | Finding no. | text | w=8
+c ciatf_score | Score | calc | {IF(ciatf_result = "Conforms", 2, IF(ciatf_result = "Opportunity for improvement", 2, IF(ciatf_result = "Minor nonconformity", 1, IF(ciatf_result = "Major nonconformity", 0, ""))))}
+rule ck_ciatf.ciatf_result | equals | Major nonconformity | #F8D3CF | bold
+rule ck_ciatf.ciatf_result | equals | Minor nonconformity | #FFF1C2 | bold
+rule ck_ciatf.ciatf_result | equals | Opportunity for improvement | #DCE6F1
+section ck_summary | Result | 4
+f ck_graded | Questions graded | calc | {COUNT(ck_c4.c4_score) + COUNT(ck_c5.c5_score) + COUNT(ck_c6.c6_score) + COUNT(ck_c7.c7_score) + COUNT(ck_c8.c8_score) + COUNT(ck_c9.c9_score) + COUNT(ck_c10.c10_score) + COUNT(ck_ciatf.ciatf_score)}
+f ck_major | Major nonconformities | calc | {COUNTIF(ck_c4.c4_result, "Major nonconformity") + COUNTIF(ck_c5.c5_result, "Major nonconformity") + COUNTIF(ck_c6.c6_result, "Major nonconformity") + COUNTIF(ck_c7.c7_result, "Major nonconformity") + COUNTIF(ck_c8.c8_result, "Major nonconformity") + COUNTIF(ck_c9.c9_result, "Major nonconformity") + COUNTIF(ck_c10.c10_result, "Major nonconformity") + COUNTIF(ck_ciatf.ciatf_result, "Major nonconformity")}
+f ck_minor | Minor nonconformities | calc | {COUNTIF(ck_c4.c4_result, "Minor nonconformity") + COUNTIF(ck_c5.c5_result, "Minor nonconformity") + COUNTIF(ck_c6.c6_result, "Minor nonconformity") + COUNTIF(ck_c7.c7_result, "Minor nonconformity") + COUNTIF(ck_c8.c8_result, "Minor nonconformity") + COUNTIF(ck_c9.c9_result, "Minor nonconformity") + COUNTIF(ck_c10.c10_result, "Minor nonconformity") + COUNTIF(ck_ciatf.ciatf_result, "Minor nonconformity")}
+f ck_ofi | Opportunities for improvement | calc | {COUNTIF(ck_c4.c4_result, "Opportunity for improvement") + COUNTIF(ck_c5.c5_result, "Opportunity for improvement") + COUNTIF(ck_c6.c6_result, "Opportunity for improvement") + COUNTIF(ck_c7.c7_result, "Opportunity for improvement") + COUNTIF(ck_c8.c8_result, "Opportunity for improvement") + COUNTIF(ck_c9.c9_result, "Opportunity for improvement") + COUNTIF(ck_c10.c10_result, "Opportunity for improvement") + COUNTIF(ck_ciatf.ciatf_result, "Opportunity for improvement")}
+f ck_notaud | Not audited this time | calc | {COUNTIF(ck_c4.c4_result, "Not audited") + COUNTIF(ck_c5.c5_result, "Not audited") + COUNTIF(ck_c6.c6_result, "Not audited") + COUNTIF(ck_c7.c7_result, "Not audited") + COUNTIF(ck_c8.c8_result, "Not audited") + COUNTIF(ck_c9.c9_result, "Not audited") + COUNTIF(ck_c10.c10_result, "Not audited") + COUNTIF(ck_ciatf.ciatf_result, "Not audited")}
+f ck_points | Points | calc | {SUM(ck_c4.c4_score) + SUM(ck_c5.c5_score) + SUM(ck_c6.c6_score) + SUM(ck_c7.c7_score) + SUM(ck_c8.c8_score) + SUM(ck_c9.c9_score) + SUM(ck_c10.c10_score) + SUM(ck_ciatf.ciatf_score)}
+f ck_pct | Conformance score | calc | {IF(ck_graded > 0, ck_points / (ck_graded * 2) * 100, "")} dec=0 unit=% | Conforms and OFI score 2, minor 1, major 0. N/A and Not audited are left out.
+f ck_verdict | Overall | calc | {IF(ck_graded = 0, "", IF(ck_major > 0, "Not conforming: major nonconformity", IF(ck_minor > 0, "Conforming with nonconformities to correct", "Conforming")))}
+rule ck_major | greaterThan | 0 | #F8D3CF | bold
+rule ck_minor | greaterThan | 0 | #FFF1C2 | bold
+rule ck_pct | lessThan | 85 | #FFF1C2 | bold
+use audit_signatures
+end
+
+template iso9001-2026-audit-schedule | Internal Audit Schedule (ISO 9001:2026) | AUDIT
+packs manufacturing
+tags audit schedule, audit programme, annual plan, ISO 9001:2026 9.2.2
+purpose Plan the year's internal audits so every QMS process and clause is audited, with frequency set by the importance of the process, changes affecting the organization and the results of previous audits (ISO 9001:2026 9.2.2).
+scope All processes in the QMS scope, every shift and every site in the certificate. Rows can be added, removed or renamed to match the organization's processes.
+instructions Rate each process High, Medium or Low on importance, recent changes and past results; High is audited at least twice a year, Medium at least once, Low at least once in three years. Mark P in the month an audit is planned. When an audit is held change P to C and enter the audit number. Use R for rescheduled and X for cancelled; give the reason in Notes. Auditors cannot audit their own work.
+workflow Drafted by the quality manager at the start of the year, approved by top management, updated each month, reviewed at management review.
+retention Keep for at least three years.
+landscape
+section sch_basis | Programme | 4
+f sch_year | Year | integer | * min=2026 max=2100
+f sch_owner | Programme owner | user | *
+f sch_edition | Standard | choice | * [ISO 9001:2026; ISO 9001:2026 and IATF 16949; ISO 9001:2015]
+f sch_rev | Schedule revision | text | w=6
+f sch_basis_text | How importance, changes and previous results set the frequency | longtext | *
+section sch_plan | Audit plan | 1
+table sch_rows | Processes and months | 0 | P = planned, C = completed, R = rescheduled, X = cancelled
+groups Process:5; Months:12; Result:5
+row Context, interested parties and scope (4.1-4.3)
+row QMS processes and process map (4.4)
+row Leadership, quality culture and ethics (5.1-5.3)
+row Risks and opportunities (6.1)
+row Quality objectives (6.2)
+row Planning and management of change (6.3)
+row Resources, infrastructure and work environment (7.1.1-7.1.4)
+row Calibration and measurement traceability (7.1.5)
+row Organizational knowledge (7.1.6)
+row Competence, training and awareness (7.2-7.3)
+row Communication (7.4)
+row Document and record control (7.5)
+row Operational planning and control (8.1)
+row Customer requirements, quotes and order review (8.2)
+row Design and development (8.3)
+row Purchasing and supplier control (8.4)
+row Production: machining and fabrication (8.5)
+row Production: assembly and test (8.5)
+row Identification, traceability and preservation (8.5.2-8.5.4)
+row Control of changes in production (8.5.6)
+row Inspection and release (8.6)
+row Nonconforming product and MRB (8.7)
+row Monitoring, measurement and customer satisfaction (9.1)
+row Internal audit programme (9.2)
+row Management review (9.3)
+row Continual improvement (10.1)
+row Corrective action and CAPA (10.2)
+row Warranty, complaints and returns (8.2.1 / 10.2)
+c sr_owner | Process owner | text
+c sr_risk | Risk | choice | [High; Medium; Low]
+c sr_auditor | Lead auditor | text
+c sr_freq | Times per year | integer | min=0 max=12
+c sr_jan | Jan | choice | [P; C; R; X] w=4
+c sr_feb | Feb | choice | [P; C; R; X] w=4
+c sr_mar | Mar | choice | [P; C; R; X] w=4
+c sr_apr | Apr | choice | [P; C; R; X] w=4
+c sr_may | May | choice | [P; C; R; X] w=4
+c sr_jun | Jun | choice | [P; C; R; X] w=4
+c sr_jul | Jul | choice | [P; C; R; X] w=4
+c sr_aug | Aug | choice | [P; C; R; X] w=4
+c sr_sep | Sep | choice | [P; C; R; X] w=4
+c sr_oct | Oct | choice | [P; C; R; X] w=4
+c sr_nov | Nov | choice | [P; C; R; X] w=4
+c sr_dec | Dec | choice | [P; C; R; X] w=4
+c sr_planned | Planned | calc | {COUNTIF(CELLS(sr_jan, sr_feb, sr_mar, sr_apr, sr_may, sr_jun, sr_jul, sr_aug, sr_sep, sr_oct, sr_nov, sr_dec), "P") + COUNTIF(CELLS(sr_jan, sr_feb, sr_mar, sr_apr, sr_may, sr_jun, sr_jul, sr_aug, sr_sep, sr_oct, sr_nov, sr_dec), "C") + COUNTIF(CELLS(sr_jan, sr_feb, sr_mar, sr_apr, sr_may, sr_jun, sr_jul, sr_aug, sr_sep, sr_oct, sr_nov, sr_dec), "R")}
+c sr_done | Completed | calc | {COUNTIF(CELLS(sr_jan, sr_feb, sr_mar, sr_apr, sr_may, sr_jun, sr_jul, sr_aug, sr_sep, sr_oct, sr_nov, sr_dec), "C")}
+c sr_short | Below required frequency | calc | {IF(sr_freq > sr_planned, "Yes", "No")}
+c sr_audits | Audit numbers | text
+c sr_notes | Notes | text
+rule sch_rows.sr_jan | equals | C | #D9F2DF | bold
+rule sch_rows.sr_feb | equals | C | #D9F2DF | bold
+rule sch_rows.sr_mar | equals | C | #D9F2DF | bold
+rule sch_rows.sr_apr | equals | C | #D9F2DF | bold
+rule sch_rows.sr_may | equals | C | #D9F2DF | bold
+rule sch_rows.sr_jun | equals | C | #D9F2DF | bold
+rule sch_rows.sr_jul | equals | C | #D9F2DF | bold
+rule sch_rows.sr_aug | equals | C | #D9F2DF | bold
+rule sch_rows.sr_sep | equals | C | #D9F2DF | bold
+rule sch_rows.sr_oct | equals | C | #D9F2DF | bold
+rule sch_rows.sr_nov | equals | C | #D9F2DF | bold
+rule sch_rows.sr_dec | equals | C | #D9F2DF | bold
+rule sch_rows.sr_jan | equals | X | #F8D3CF
+rule sch_rows.sr_feb | equals | X | #F8D3CF
+rule sch_rows.sr_mar | equals | X | #F8D3CF
+rule sch_rows.sr_apr | equals | X | #F8D3CF
+rule sch_rows.sr_may | equals | X | #F8D3CF
+rule sch_rows.sr_jun | equals | X | #F8D3CF
+rule sch_rows.sr_jul | equals | X | #F8D3CF
+rule sch_rows.sr_aug | equals | X | #F8D3CF
+rule sch_rows.sr_sep | equals | X | #F8D3CF
+rule sch_rows.sr_oct | equals | X | #F8D3CF
+rule sch_rows.sr_nov | equals | X | #F8D3CF
+rule sch_rows.sr_dec | equals | X | #F8D3CF
+rule sch_rows.sr_short | equals | Yes | #FFF1C2 | bold
+rule sch_rows.sr_risk | equals | High | #F8D3CF
+total sr_planned | sum | Audits planned
+total sr_done | sum | Audits completed
+section sch_result | Programme status | 4
+f sch_planned_total | Audits planned | calc | {SUM(sch_rows.sr_planned)}
+f sch_done_total | Audits completed | calc | {SUM(sch_rows.sr_done)}
+f sch_pct | Programme completion | calc | {IF(sch_planned_total > 0, sch_done_total / sch_planned_total * 100, 0)} dec=0 unit=%
+f sch_short_total | Processes below required frequency | calc | {COUNTIF(sch_rows.sr_short, "Yes")}
+rule sch_short_total | greaterThan | 0 | #FFF1C2 | bold
+section sch_auditors | Qualified internal auditors | 1
+table sch_team | Auditors | 2
+c st_name | Auditor | user | *
+c st_dept | Department | text
+c st_training | Qualification / training | text
+c st_trained_on | Trained on | date
+c st_may_not | May not audit (own work) | text
+use approval_trio
+end
+
+template iso9001-2026-audit-report | Internal Audit Report (ISO 9001:2026) | AUDIT
+packs manufacturing
+tags audit report, findings, ISO 9001:2026 9.2
+purpose Report the results of an internal audit to relevant management: what was audited, against what, by whom, what was found with objective evidence, and the conclusion on conformity and effectiveness (ISO 9001:2026 9.2.2).
+scope Every internal system, process and product audit.
+instructions Issue the report within five working days of the closing meeting. Each finding states the requirement, what was found and the objective evidence. Major and minor nonconformities need a corrective action (CAPA) with an owner and due date; correction and corrective action are taken without undue delay. Record auditor independence.
+workflow Drafted by the lead auditor, reviewed with the auditee at the closing meeting, approved by the quality manager, distributed to relevant management, findings tracked to closure and verified.
+retention Keep for at least three years, or longer where a customer requires it.
+use audit_header
+section rp_basis | Audit details | 3
+f rp_edition | Standard and edition | choice | * [ISO 9001:2026; ISO 9001:2026 and IATF 16949; ISO 9001:2015]
+f rp_clauses | Clauses audited | text | *
+f rp_processes | Processes, areas and shifts audited | longtext | *
+f rp_objectives | Audit objectives | longtext | *
+f rp_previous | Previous audit findings verified | longtext
+section rp_team | Audit team and people interviewed | 1
+table rp_team_rows | Audit team | 1
+c rt_name | Name | user | *
+c rt_role | Role | choice | * [Lead auditor; Auditor; Technical expert; Auditor in training; Observer]
+c rt_independent | Independent of the area audited | boolean | *
+rule rp_team_rows.rt_independent | equals | false | #F8D3CF | bold
+table rp_people | People interviewed | 1
+c rpi_name | Name | text | *
+c rpi_role | Role / department | text
+c rpi_topic | Topics covered | text
+section rp_meetings | Meetings | 2
+f rp_opening | Opening meeting held on | date
+f rp_closing | Closing meeting held on | date
+f rp_attendees | Closing meeting attendees | longtext
+check rp_closing | greaterOrEqual | rp_opening | The closing meeting can't be before the opening meeting.
+section rp_summary | Summary | 1
+f rp_exec | Executive summary | longtext | *
+f rp_strengths | Strengths and good practices | longtext
+f rp_sampling | Sampling, limitations and areas not covered | longtext
+f rp_culture | Observations on quality culture and ethical behaviour (5.1.1, 7.3) | longtext
+section rp_findings | Findings | 1
+table rp_finding_rows | Findings | 0
+groups Finding:4; Evidence:2; Action:4
+c rf_no | No. | text | * w=6
+c rf_grade | Grade | choice | * [Major nonconformity; Minor nonconformity; Opportunity for improvement; Positive practice]
+c rf_clause | Clause | text | *
+c rf_process | Process / area | text
+c rf_requirement | Requirement | longtext | *
+c rf_statement | Statement of finding | longtext | *
+c rf_owner | Owner | user
+c rf_due | Response due | date
+c rf_capa | CAPA | record
+c rf_status | Status | choice | [Open; Action in progress; Verified effective; Closed]
+rule rp_finding_rows.rf_grade | equals | Major nonconformity | #F8D3CF | bold
+rule rp_finding_rows.rf_grade | equals | Minor nonconformity | #FFF1C2 | bold
+rule rp_finding_rows.rf_status | equals | Closed | #D9F2DF
+section rp_tally | Findings summary | 4
+f rp_major | Major nonconformities | calc | {COUNTIF(rp_finding_rows.rf_grade, "Major nonconformity")}
+f rp_minor | Minor nonconformities | calc | {COUNTIF(rp_finding_rows.rf_grade, "Minor nonconformity")}
+f rp_ofi | Opportunities for improvement | calc | {COUNTIF(rp_finding_rows.rf_grade, "Opportunity for improvement")}
+f rp_open | Findings not closed | calc | {COUNTA(rp_finding_rows.rf_no) - COUNTIF(rp_finding_rows.rf_status, "Closed")}
+rule rp_major | greaterThan | 0 | #F8D3CF | bold
+rule rp_open | greaterThan | 0 | #FFF1C2 | bold
+section rp_conclusion | Conclusion | 2
+f rp_conforms | The QMS within scope conforms to the organization's requirements and the standard | choice | * [Yes; Yes, with nonconformities to correct; No]
+f rp_effective | The QMS within scope is effectively implemented and maintained | choice | * [Yes; Partly; No]
+f rp_conclusion_text | Conclusion statement | longtext | *
+f rp_followup | Follow-up audit needed | calc | {IF(rp_major > 0, "Yes: verify majors within 90 days", "No")}
+f rp_next | Recommended next audit of this area | date
+rule rp_conforms | equals | No | #F8D3CF | bold
+rule rp_effective | equals | No | #F8D3CF | bold
+section rp_distribution | Distribution | 2
+f rp_dist | Report distributed to | longtext | *
+f rp_issued | Issued on | date | *
+use audit_signatures
+end
