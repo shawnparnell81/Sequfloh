@@ -11,6 +11,7 @@ import { SubStrip } from "../../components/Hero";
 import { PartPicker } from "../wo/Pickers";
 import type { PartPick } from "../../lib/wo";
 import { body, day, FieldsForm, Moves, Pill, Props, QmsList, type Field } from "./kit";
+import { PlanningForm } from "./PlanningForm";
 
 const strip = [
   { path: "/m/apqp", label: "APQP" }, { path: "/m/ppap", label: "PPAP" },
@@ -47,15 +48,6 @@ function NewDoc({ title, url, fields, onClose, onSaved }: { title: string; url: 
 type PfRow = { id: string; number: string; title: string; partNumber: string | null; revision: string; status: string; nextReview: string | null; lines: number; high: number; maxRpn: number };
 type PfLine = { id: string; seq: number; processStep: string; function: string | null; failureMode: string; effect: string; severity: number; classification: string; cause: string; preventionControls: string | null; occurrence: number; detectionControls: string | null; detection: number; rpn: number; actionPriority: string; recommendedAction: string | null; responsible: string | null; targetDate: string | null; actionTaken: string | null };
 const pfFields: Field[] = [{ key: "number", label: "Number", hint: "blank for the next PFMEA-year-xxxx", mono: true }, { key: "title", label: "Title" }, { key: "team", label: "Team" }, { key: "nextReview", label: "Next review", kind: "date" }];
-const rating = Array.from({ length: 10 }, (_, i) => String(i + 1));
-const lineFields: Field[] = [
-  { key: "processStep", label: "Process step" }, { key: "function", label: "Function / requirement" }, { key: "failureMode", label: "Failure mode" }, { key: "effect", label: "Effect" },
-  { key: "severity", label: "Severity (S)", kind: "select", options: rating }, { key: "classification", label: "Class", kind: "select", options: ["none", "SC", "CC"] },
-  { key: "cause", label: "Cause" }, { key: "preventionControls", label: "Prevention controls" }, { key: "occurrence", label: "Occurrence (O)", kind: "select", options: rating },
-  { key: "detectionControls", label: "Detection controls" }, { key: "detection", label: "Detection (D)", kind: "select", options: rating },
-  { key: "responsible", label: "Responsible" }, { key: "targetDate", label: "Target date", kind: "date" },
-  { key: "recommendedAction", label: "Recommended action", kind: "long" }, { key: "actionTaken", label: "Action taken", kind: "long" },
-];
 const apTone = (ap: string) => ap === "H" ? "t-bad" : ap === "M" ? "t-warn" : "t-ok";
 
 export function PfmeaHome() {
@@ -74,15 +66,9 @@ export function PfmeaRecord() {
   const { id = "" } = useParams(); const navigate = useNavigate(); const { can } = useAuth();
   const { d, error, setError, act } = useRecord<{ pfmea: PfRow & Record<string, unknown>; lines: PfLine[]; plans: { id: string; number: string; phase: string; status: string }[]; next: string[] }>(`/api/pfmea/${id}`);
   const [edit, setEdit] = useState<Record<string, unknown> | null>(null);
-  const [line, setLine] = useState<Record<string, unknown> | null>(null);
   useTabTitle(d?.pfmea.number);
   if (!d) return <section className="content">{error ? <div className="error">{error}</div> : <Loading />}</section>;
   const f = d.pfmea; const draft = f.status === "Draft" && can("planning.edit");
-  const saveLine = () => act(async () => {
-    const b = { ...body(line!), severity: Number(line!.severity), occurrence: Number(line!.occurrence), detection: Number(line!.detection) };
-    if (line!.id) await api(`/api/pfmea/${id}/lines/${line!.id}`, { method: "PUT", body: b }); else await api(`/api/pfmea/${id}/lines`, { method: "POST", body: b });
-    setLine(null);
-  });
   return (
     <section className="content">
       <nav className="crumbs"><Link to="/m/pfmea">PFMEA</Link><span><i>/</i><a>{f.number}</a></span></nav>
@@ -99,21 +85,17 @@ export function PfmeaRecord() {
       </article>
       {(can("planning.edit") || can("planning.approve")) && <Moves next={d.next} needsReason={f.status === "Released" ? ["Draft", "Obsolete"] : ["Obsolete"]} disabled={!!edit}
         onMove={(to, reason) => act(() => api(`/api/pfmea/${id}/status`, { method: "POST", body: { status: to, reason } }))} />}
-      <div className="section-label">Failure chains {draft && <button className="mini no-print" onClick={() => setLine({ severity: "5", occurrence: "3", detection: "5", classification: "none" })}>+ Add line</button>}</div>
-      <p className="muted">RPN = S × O × D. Action priority follows the AIAG-VDA order (severity, then occurrence, then detection). Severity 9–10 is always a critical characteristic. High-priority lines need a recommended action before release.</p>
+      <PlanningForm kind="pfmea" id={id} recordUpdatedAt={String(f.updatedAt ?? "")} onSaved={() => act(async () => undefined)} />
+      <div className="section-label">Failure chains saved from the form</div>
+      <p className="muted">One row per failure chain. RPN and action priority work themselves out from S, O and D. A chain is kept here once the step, failure mode, effect, cause and all three ratings are filled. High-priority lines need a recommended action before release.</p>
       <div style={{ overflowX: "auto" }}><table className="grid-table"><thead><tr><th>#</th><th>Step</th><th>Failure mode</th><th>Effect</th><th className="num">S</th><th>Class</th><th>Cause</th><th className="num">O</th><th className="num">D</th><th className="num">RPN</th><th>AP</th><th>Recommended action</th></tr></thead>
         <tbody>{d.lines.map((l) => (
-          <tr key={l.id} className={draft ? undefined : "static"} onClick={() => draft && setLine({ ...l, severity: String(l.severity), occurrence: String(l.occurrence), detection: String(l.detection) })}>
+          <tr key={l.id} className="static">
             <td>{l.seq}</td><td>{l.processStep}</td><td>{l.failureMode}</td><td>{l.effect}</td><td className="num">{l.severity}</td><td>{l.classification === "none" ? "" : <b>{l.classification}</b>}</td>
             <td>{l.cause}</td><td className="num">{l.occurrence}</td><td className="num">{l.detection}</td><td className="num"><b>{l.rpn}</b></td><td><span className={`qms-pill ${apTone(l.actionPriority)}`}>{l.actionPriority}</span></td><td>{l.recommendedAction ?? ""}</td></tr>
-        ))}{d.lines.length === 0 && <tr className="static"><td colSpan={12} className="muted">No lines yet.</td></tr>}</tbody></table></div>
+        ))}{d.lines.length === 0 && <tr className="static"><td colSpan={12} className="muted">No complete chains saved yet.</td></tr>}</tbody></table></div>
       {d.plans.length > 0 && <p>Control plans using this PFMEA: {d.plans.map((c) => <Link key={c.id} to={`/m/control-plans/${c.id}`} className="mini">{c.number} ({c.phase}) <Pill status={c.status} /></Link>)}</p>}
       <ChangeHistory type="pfmea" id={id} />
-      {line && <Modal wide title={line.id ? "Edit line" : "Add line"} onClose={() => setLine(null)} actions={<>
-        {line.id ? <button className="rb danger" onClick={() => confirm("Delete this line?") && act(async () => { await api(`/api/pfmea/${id}/lines/${line.id}`, { method: "DELETE" }); setLine(null); })}>Delete</button> : null}
-        <button className="rb primary" onClick={saveLine}>Save</button></>}>
-        <FieldsForm fields={lineFields} value={line} onChange={setLine} />
-      </Modal>}
     </section>
   );
 }
@@ -142,22 +124,11 @@ export function ControlPlanRecord() {
   const { id = "" } = useParams(); const navigate = useNavigate(); const { can } = useAuth();
   const { d, error, setError, act } = useRecord<CpDetail>(`/api/control-plans/${id}`);
   const [edit, setEdit] = useState<Record<string, unknown> | null>(null);
-  const [line, setLine] = useState<Record<string, unknown> | null>(null);
   const [pfmeas, setPfmeas] = useState<{ id: string; number: string; title: string; partNumber: string | null }[]>([]);
   useEffect(() => { api<{ id: string; number: string; title: string; partNumber: string | null }[]>("/api/pfmea?status=").then(setPfmeas).catch(() => undefined); }, []);
   useTabTitle(d?.plan.number);
   if (!d) return <section className="content">{error ? <div className="error">{error}</div> : <Loading />}</section>;
   const c = d.plan; const draft = c.status === "Draft" && can("planning.edit");
-  const lineFields: Field[] = [
-    { key: "operationNo", label: "Operation no." }, { key: "processStep", label: "Process step" }, { key: "machineTooling", label: "Machine / tooling" },
-    { key: "characteristic", label: "Characteristic" }, { key: "characteristicType", label: "Type", kind: "select", options: ["Product", "Process"] },
-    { key: "specialCharacteristic", label: "Special characteristic", kind: "select", options: ["none", "SC", "CC"] },
-    { key: "specification", label: "Specification / tolerance" }, { key: "lsl", label: "LSL", kind: "number" }, { key: "usl", label: "USL", kind: "number" },
-    { key: "measurementMethod", label: "Measurement method" }, { key: "sampleSize", label: "Sample size" }, { key: "frequency", label: "Frequency" },
-    { key: "controlMethod", label: "Control method" }, { key: "responsible", label: "Responsible" },
-    { key: "pfmeaLineId", label: "PFMEA line", kind: "select", options: d.pfmeaLines.map((p) => p.id), labels: Object.fromEntries(d.pfmeaLines.map((p) => [p.id, `${p.processStep}: ${p.failureMode}${p.classification !== "none" ? ` (${p.classification})` : ""} AP ${p.actionPriority}`])), hint: d.pfmeaLines.length ? "pick the failure chain this controls" : "link a PFMEA first" },
-    { key: "reactionPlan", label: "Reaction plan", kind: "long" },
-  ];
   const pfLabel = (pid: string | null) => { const p = d.pfmeaLines.find((x) => x.id === pid); return p ? `${p.processStep}: ${p.failureMode}` : ""; };
   return (
     <section className="content">
@@ -180,20 +151,18 @@ export function ControlPlanRecord() {
       </article>
       {(can("planning.edit") || can("planning.approve")) && <Moves next={d.next} needsReason={c.status === "Released" ? ["Draft", "Obsolete"] : ["Obsolete"]} disabled={!!edit}
         onMove={(to, reason) => act(() => api(`/api/control-plans/${id}/status`, { method: "POST", body: { status: to, reason } }))} />}
+      <PlanningForm kind="control-plan" id={id} recordUpdatedAt={String(c.updatedAt ?? "")} onSaved={() => act(async () => undefined)} />
       {d.gaps.length > 0 && <div className="error">Not yet covered (high priority or SC/CC on the PFMEA): {d.gaps.map((g) => `${g.processStep}: ${g.failureMode}`).join("; ")}</div>}
-      <div className="section-label">Characteristics {draft && <button className="mini no-print" onClick={() => setLine({ characteristicType: "Product", specialCharacteristic: "none" })}>+ Add characteristic</button>}</div>
+      <div className="section-label">Characteristics saved from the form</div>
       <div style={{ overflowX: "auto" }}><table className="grid-table"><thead><tr><th>Op</th><th>Process step</th><th>Characteristic</th><th>Class</th><th>Specification</th><th>Method</th><th>Sample</th><th>Frequency</th><th>Control method</th><th>Reaction plan</th><th>PFMEA line</th></tr></thead>
         <tbody>{d.lines.map((l) => (
-          <tr key={l.id} className={draft ? undefined : "static"} onClick={() => draft && setLine({ ...l })}>
+          <tr key={l.id} className="static">
             <td className="mono">{l.operationNo}</td><td>{l.processStep}</td><td>{l.characteristic} <small className="muted">{l.characteristicType}</small></td><td>{l.specialCharacteristic === "none" ? "" : <b>{l.specialCharacteristic}</b>}</td>
-            <td>{l.specification}</td><td>{l.measurementMethod}</td><td>{l.sampleSize}</td><td>{l.frequency}</td><td>{l.controlMethod ?? ""}</td><td className="pre">{l.reactionPlan}</td><td>{pfLabel(l.pfmeaLineId)}</td></tr>
-        ))}{d.lines.length === 0 && <tr className="static"><td colSpan={11} className="muted">No characteristics yet.</td></tr>}</tbody></table></div>
+            <td>{l.specification}</td><td>{l.measurementMethod}</td><td>{l.sampleSize}</td><td>{l.frequency}</td><td>{l.controlMethod ?? ""}</td><td className="pre">{l.reactionPlan}</td>
+            <td>{draft && d.pfmeaLines.length > 0 ? <select aria-label="PFMEA line" value={l.pfmeaLineId ?? ""} onChange={(e) => act(() => api(`/api/control-plans/${id}/lines/${l.id}`, { method: "PUT", body: { ...l, pfmeaLineId: e.target.value || null } }))}>
+              <option value="">None</option>{d.pfmeaLines.map((p) => <option key={p.id} value={p.id}>{p.processStep}: {p.failureMode}{p.classification !== "none" ? ` (${p.classification})` : ""}</option>)}</select> : pfLabel(l.pfmeaLineId)}</td></tr>
+        ))}{d.lines.length === 0 && <tr className="static"><td colSpan={11} className="muted">No complete characteristics saved yet.</td></tr>}</tbody></table></div>
       <ChangeHistory type="control-plan" id={id} />
-      {line && <Modal wide title={line.id ? "Edit characteristic" : "Add characteristic"} onClose={() => setLine(null)} actions={<>
-        {line.id ? <button className="rb danger" onClick={() => confirm("Delete this characteristic?") && act(async () => { await api(`/api/control-plans/${id}/lines/${line.id}`, { method: "DELETE" }); setLine(null); })}>Delete</button> : null}
-        <button className="rb primary" onClick={() => act(async () => { const b = body(line); if (line.id) await api(`/api/control-plans/${id}/lines/${line.id}`, { method: "PUT", body: b }); else await api(`/api/control-plans/${id}/lines`, { method: "POST", body: b }); setLine(null); })}>Save</button></>}>
-        <FieldsForm fields={lineFields} value={line} onChange={setLine} />
-      </Modal>}
     </section>
   );
 }

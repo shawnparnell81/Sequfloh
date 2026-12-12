@@ -1469,3 +1469,29 @@ label.pick-row.person { cursor: pointer; }
 .late { color: var(--bad); font-weight: 600; }
 .qms-chart { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 @media print { .qms-pill { border: 1px solid #000; background: none; } }
+
+/* Planning forms: the workbook, filled on the page. Yellow is typed, grey is worked out. */
+.psheet-actions, .psheet-tabs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.psheet-tabs { gap: 0; border-bottom: 1px solid #c5ced6; }
+.psheet-tabs button { border: 1px solid transparent; border-bottom: 0; background: transparent; padding: 6px 10px; font: inherit; cursor: pointer; }
+.psheet-tabs button.on { background: #fff; border-color: #c5ced6; font-weight: 700; }
+.psheet { background: #fff; border: 1px solid #c5ced6; margin: 0 0 16px; overflow: auto; }
+.psheet.other { display: none; }
+.psheet table { border-collapse: collapse; font-family: Calibri, "Segoe UI", Arial, sans-serif; font-size: 12px; color: #1F2937; min-width: 100%; }
+.psheet td { border: 1px solid #b7c3d0; padding: 2px 4px; vertical-align: top; }
+.psheet td.head, .psheet .fill-head { background: #DCE6F1; font-weight: 700; text-align: center; }
+.psheet .fill-input { background: #FFFDE7; }
+.psheet .fill-calc { background: #EEF2F7; font-weight: 700; text-align: center; }
+.psheet .k-title { background: #1E3A5F; color: #fff; font-weight: 700; font-size: 16px; text-align: center; padding: 6px; }
+.psheet .tone-good { background: #D9F2DF; }
+.psheet .tone-warn { background: #FFF1C2; }
+.psheet .tone-bad { background: #F8D3CF; }
+.psheet .b { font-weight: 700; }
+.psheet .i { font-style: italic; }
+.psheet input, .psheet select { width: 100%; border: 0; background: transparent; font: inherit; color: inherit; min-width: 4em; }
+.psheet .row-x { width: 28px; border: 0; background: transparent; }
+@media print {
+  .psheet.other { display: block; break-before: page; }
+  .psheet { overflow: visible; border: 0; }
+  .psheet table { font-size: 9pt; }
+}
