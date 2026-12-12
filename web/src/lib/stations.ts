@@ -30,43 +30,6 @@ export const stations: Station[] = [
 // It is not a menu item. Inspection at /m/inspection is the one in the menu.
 const hiddenMenuPaths = new Set(["/inspections"]);
 
-const frontPaths = ["/", "/my-day"];
-
-/** Top bar items. Shop Floor (labeled Floor) is first, then My Day. The older Inspections item stays hidden. */
-export function menuStations(): Station[] {
-  const visible = stations.filter((s) => !hiddenMenuPaths.has(s.path));
-  const front = frontPaths.map((p) => visible.find((s) => s.path === p)!);
-  const rest = visible.filter((s) => !frontPaths.includes(s.path));
-  return [...front, ...rest];
-}
-
-export type RailEntry = { path: string; label: string; needs?: string | string[] };
-
-/** Usual top bar, Shop Floor first. Admin stays last when this person can open it. */
-export function defaultRail(includeAdmin: boolean): RailEntry[] {
-  const items: RailEntry[] = menuStations().map((s) => ({ path: s.path, label: s.label, needs: s.needs }));
-  if (includeAdmin) items.push({ path: "/admin", label: "Admin" });
-  return items;
-}
-
-/** Saved paths first, then any item the save does not mention, in the usual order. A hidden menu path is never shown. */
-export function applyRailOrder<T extends { path: string }>(items: T[], saved: string[] | null): T[] {
-  const allowed = items.filter((item) => !hiddenMenuPaths.has(item.path));
-  if (!saved?.length) return allowed;
-  const byPath = new Map(allowed.map((item) => [item.path, item]));
-  const used = new Set<string>();
-  const out: T[] = [];
-  for (const path of saved) {
-    if (hiddenMenuPaths.has(path) || used.has(path)) continue;
-    const item = byPath.get(path);
-    if (!item) continue;
-    used.add(path);
-    out.push(item);
-  }
-  for (const item of allowed) if (!used.has(item.path)) out.push(item);
-  return out;
-}
-
 /** Moves one path up (-1) or down (1). The ends stay put. */
 export function moveRail(paths: string[], path: string, dir: -1 | 1): string[] {
   const i = paths.indexOf(path);
@@ -163,8 +126,8 @@ export function titleFor(path: string): string {
   if (path === "/m/ncr") return "NCR";
   if (path.startsWith("/m/ncr/")) return "NCR";
   if (path === "/m/fai") return "FAI";
-  if (path === "/m/audits") return "Audits";
   if (path === "/m/development") return "Development";
+  if (path === "/m/audits" || path.startsWith("/m/audits/")) return "Audits";
   if (path.startsWith("/m/development/")) return "Development packet";
   if (path.startsWith("/files/")) return path.endsWith("/edit") ? "Editor" : "Files";
   if (path.endsWith("/new")) return "New";

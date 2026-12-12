@@ -7,7 +7,7 @@ import { Modal } from "../../components/Modal";
 import { PrintButton } from "../../components/RecordBar";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { Loading } from "../../components/Skeleton";
-import { SubStrip } from "../../components/Hero";
+import { OwnedStrip } from "../../components/Hero";
 import { PartPicker } from "../wo/Pickers";
 import type { PartPick } from "../../lib/wo";
 import { body, day, FieldsForm, Moves, Pill, Props, QmsList, type Field } from "./kit";
@@ -63,7 +63,7 @@ const apqpFields: Field[] = [
 export function ApqpHome() {
   const navigate = useNavigate(); const { can } = useAuth(); const [open, setOpen] = useState(false);
   return (<>
-    <QmsList<ApqpRow> title="Product Planning" kicker="APQP projects" endpoint="/api/apqp" extra={<><SubStrip items={strip} active="/m/apqp" /><Templates /></>}
+    <QmsList<ApqpRow> title="Product Planning" kicker="APQP projects" endpoint="/api/apqp" extra={<><OwnedStrip items={strip} active="/m/apqp" /><Templates /></>}
       statuses={["Plan and define", "Product design", "Process design", "Validation", "Launch and feedback", "Completed", "Cancelled"]}
       canNew={can("planning.edit")} onNew={() => setOpen(true)} newLabel="+ New APQP project" rowPath={(r) => `/m/apqp/${r.id}`}
       columns={[{ label: "Number", cell: (r) => <b>{r.number}</b>, mono: true }, { label: "Title", cell: (r) => r.title }, { label: "Part", cell: (r) => r.partNumber ?? "—", mono: true },
@@ -121,7 +121,7 @@ const ppapFields: Field[] = [
 export function PpapHome() {
   const navigate = useNavigate(); const { can } = useAuth(); const [open, setOpen] = useState(false);
   return (<>
-    <QmsList<PpapRow> title="Product Planning" kicker="PPAP submissions" endpoint="/api/ppap" extra={<><SubStrip items={strip} active="/m/ppap" /><Templates /></>}
+    <QmsList<PpapRow> title="Product Planning" kicker="PPAP submissions" endpoint="/api/ppap" extra={<><OwnedStrip items={strip} active="/m/ppap" /><Templates /></>}
       statuses={["Draft", "Submitted", "Interim approval", "Approved", "Rejected"]}
       canNew={can("planning.edit")} onNew={() => setOpen(true)} newLabel="+ New PPAP" rowPath={(r) => `/m/ppap/${r.id}`}
       columns={[{ label: "Number", cell: (r) => <b>{r.number}</b>, mono: true }, { label: "Part", cell: (r) => `${r.partNumber ?? ""} ${r.partRevision ?? ""}`, mono: true },

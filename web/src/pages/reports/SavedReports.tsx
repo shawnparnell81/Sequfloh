@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { KINDS, REPORT_TABS, kindLabel, type ReportKind, type ReportRow } from "../../lib/reports";
-import { Hero, SubStrip } from "../../components/Hero";
+import { Hero, OwnedStrip } from "../../components/Hero";
 import { fmtDate } from "../admin/AdminFrame";
 import { SkeletonRows } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
@@ -29,7 +29,7 @@ export function SavedReports({ kind }: { kind: ReportKind }) {
   return (
     <>
       <Hero compact title={`${k.label} Reports`} kicker={k.blurb} actions={can("reports.edit") && <button className="btn primary" onClick={() => navigate(`/reports/r/new?kind=${kind}`)}>+ New {kindLabel(kind).toLowerCase()}</button>} />
-      <SubStrip active={k.path} items={tabs} />
+      <OwnedStrip active={k.path} items={tabs} />
       <section className="content">
         {error && <div className="error">{error}</div>}
         <div className="pm-tools no-print">

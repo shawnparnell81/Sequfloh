@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import { Hero, SubStrip } from "../../components/Hero";
+import { Hero, OwnedStrip } from "../../components/Hero";
 
 export function FormsFrame({ title, kicker, actions, children }: { title: string; kicker?: string; actions?: ReactNode; children: ReactNode }) {
   const { pathname } = useLocation();
@@ -15,7 +15,7 @@ export function FormsFrame({ title, kicker, actions, children }: { title: string
   return (
     <>
       <Hero title={title} kicker={kicker ?? "Forms"} actions={actions} compact />
-      <SubStrip items={items} active={pathname} />
+      <OwnedStrip items={items} active={pathname} />
       <section className="content print-area">{children}</section>
     </>
   );

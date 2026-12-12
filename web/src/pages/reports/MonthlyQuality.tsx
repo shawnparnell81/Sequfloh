@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api, upload as send } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { REPORT_TABS } from "../../lib/reports";
-import { Hero, SubStrip } from "../../components/Hero";
+import { Hero, OwnedStrip } from "../../components/Hero";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { PrintButton } from "../../components/RecordBar";
@@ -98,7 +98,7 @@ export function MonthlyQualityList() {
     <>
       <Hero compact title="Monthly Quality Reports" kicker="One quality report per month in the TMP-ENG-001 layout, filled from the trackers you upload. Word and PDF exports."
         actions={<><PrintButton />{can("reports.edit") && <button className="btn primary" onClick={() => setOpen(true)}>+ New monthly quality report</button>}</>} />
-      <SubStrip active={PATH} items={tabs} />
+      <OwnedStrip active={PATH} items={tabs} />
       <section className="content">
         {error && !open && <div className="error">{error}</div>}
         {!rows && <SkeletonRows />}
@@ -178,7 +178,7 @@ function Reader({ detail, v, reload, canReopen }: { detail: Detail; v: number; r
     <>
       <Hero compact title={detail.title} kicker={detail.status === "Final" ? `Final${detail.finalizedByName ? ` · finalized by ${detail.finalizedByName}` : ""}` : "Draft"}
         actions={<><PrintButton /><Downloads id={detail.id} />{detail.status === "Final" && canReopen && <button className="btn" onClick={() => setAsk(true)}>Reopen</button>}{detail.status !== "Final" && can("reports.delete") && <DeleteDraft detail={detail} onError={setError} />}</>} />
-      <SubStrip active={PATH} items={tabs} />
+      <OwnedStrip active={PATH} items={tabs} />
       <section className="content mq-view">
         {error && <div className="error">{error}</div>}
         {detail.reopenReason && <p className="hint">Last reopen reason: {detail.reopenReason}</p>}
@@ -248,7 +248,7 @@ function Editor({ detail, v, reload }: { detail: Detail; v: number; reload: () =
     <>
       <Hero compact title={detail.title} kicker="Draft. Upload the trackers, check every section, Save, then export or Finalize."
         actions={<><PrintButton /><Downloads id={detail.id} />{can("reports.delete") && <DeleteDraft detail={detail} onError={setError} />}<button className="btn" onClick={finalize}>Finalize</button><button className="btn primary" disabled={busy} onClick={save}>Save</button></>} />
-      <SubStrip active={PATH} items={tabs} />
+      <OwnedStrip active={PATH} items={tabs} />
       <section className="content mq-edit">
         {error && <div className="error">{error}</div>}
         {saved && <p className="hint">{saved}</p>}

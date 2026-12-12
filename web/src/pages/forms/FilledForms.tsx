@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { FILLED_KIND_FOLDERS, TEST_DATA_ROOT, filledAtFolder, kindLabel, type FilledRow } from "../../lib/forms";
 import { useAuth } from "../../lib/auth";
@@ -17,7 +17,14 @@ export function FilledForms() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const [rows, setRows] = useState<FilledRow[] | null>(null);
-  const [kind, setKind] = useState("");
+  const [params, setParams] = useSearchParams();
+  const rawKind = params.get("kind") ?? "";
+  const kind = SECTIONS.some(([k]) => k === rawKind) ? rawKind : "";
+  const setKind = (k: string) => {
+    const next = new URLSearchParams(params);
+    if (k) next.set("kind", k); else next.delete("kind");
+    setParams(next, { replace: true });
+  };
   const [folder, setFolder] = useState<string[]>([]);
   const [q, setQ] = useState("");
   const [error, setError] = useState("");
