@@ -172,7 +172,7 @@ public static class CapaEndpoints
             db.CapaActions.Remove(a);
             await db.SaveChangesAsync();
             return Results.NoContent();
-        }).RequireAny(Permissions.CapaEdit);
+        }).RequireAny(Permissions.CapaDelete);
     }
 
     static async Task<string?> ApplyAsync(TorqdDb db, CapaRecord c, CapaSave s)

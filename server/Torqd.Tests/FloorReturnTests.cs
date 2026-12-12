@@ -80,6 +80,6 @@ public class FloorReturnTests(TestApp app) : IAsyncLifetime
         Assert.All(time, t => Assert.Equal("clock", t.GetProperty("source").GetString()));
         Assert.Single((await Json(await admin.GetAsync("/api/day/team"))).EnumerateArray());
         Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync("/api/day/team")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await tech.GetAsync("/api/inspections")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await tech.GetAsync("/api/inspections")).StatusCode);
     }
 }

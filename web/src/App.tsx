@@ -223,7 +223,7 @@ export function App() {
           {can("settings.manage") && <Route path="/admin/documents" element={<DocumentSettings />} />}
           {can("settings.manage") && <Route path="/admin/imports" element={<ImportsSettings />} />}
           {can("settings.manage") && <Route path="/admin/xdrive-sync" element={<XDriveSync />} />}
-          {can("erp.view") && <Route path="/admin/netsuite" element={<NetSuiteAdmin />} />}
+          {(can("settings.manage") || can("roles.manage")) && <Route path="/admin/netsuite" element={<NetSuiteAdmin />} />}
           {can("settings.manage") && <Route path="/admin/company" element={<CompanySettings />} />}
           {can("settings.manage") && <Route path="/admin/settings" element={<AppSettings />} />}
           {can("settings.manage") && <Route path="/admin/dropdowns" element={<DropdownLists />} />}

@@ -67,7 +67,7 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
         var (bId, b) = await Person(admin, "Test Bob", "bob@example.test", ["messages.use"]);
         var (cId, c) = await Person(admin, "Test Cal", "cal@example.test", ["wo.view"]);
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/api/messages/conversations")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/messages/conversations")).StatusCode);
         Assert.Equal(0, (await Json(await c.GetAsync("/api/messages/unread"))).GetProperty("total").GetInt32());
         Assert.Equal(HttpStatusCode.NotFound, (await a.PostAsJsonAsync("/api/messages/direct", new { userId = cId })).StatusCode); // Cal can't use messages
         var people = await Json(await a.GetAsync("/api/messages/people"));
@@ -133,12 +133,11 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
         var admin = await app.SetupAdminAsync();
         var (aId, a) = await Person(admin, "Test Ann", "ann@example.test", ["messages.use"]);
         var (bId, b) = await Person(admin, "Test Bob", "bob@example.test", ["messages.use"]);
-        Assert.Equal(HttpStatusCode.Forbidden, (await a.PostAsJsonAsync("/api/messages/groups", new { name = "Test Crew", memberIds = new[] { bId } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await a.PostAsJsonAsync("/api/messages/groups", new { name = "Test Ann crew", memberIds = new[] { bId } })).StatusCode);
         var g = (await Json(await admin.PostAsJsonAsync("/api/messages/groups", new { name = "Test Crew", memberIds = new[] { aId, bId } }))).GetProperty("id").GetGuid();
         var detail = await Json(await a.GetAsync($"/api/messages/conversations/{g}"));
         Assert.Equal(3, detail.GetProperty("members").GetArrayLength());
-        Assert.False(detail.GetProperty("canManage").GetBoolean());
-        Assert.Equal(HttpStatusCode.Forbidden, (await a.DeleteAsync($"/api/messages/conversations/{g}/members/{bId}")).StatusCode);
+        Assert.True(detail.GetProperty("canManage").GetBoolean());
         (await Send(admin, g, "Test shift note")).EnsureSuccessStatusCode();
         Assert.Equal(1, (await Json(await b.GetAsync("/api/messages/unread"))).GetProperty("total").GetInt32());
         Assert.Equal(HttpStatusCode.NoContent, (await b.DeleteAsync($"/api/messages/conversations/{g}/members/{bId}")).StatusCode);
@@ -263,21 +262,21 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
         var wo = await Json(await admin.PostAsJsonAsync("/api/wo", new { typeId = type, title = "Test chat order", quantity = 1, signOffRequired = false }));
         var woId = wo.GetProperty("id").GetGuid();
 
-        // One chat per order, named after it; opening it joins you. People without work order access can't.
+        // One chat per order, named after it; opening it joins you. A missing order is not found.
         var chat = (await Json(await a.PostAsync($"/api/messages/wo/{woId}", null))).GetProperty("id").GetGuid();
         Assert.Equal(chat, (await Json(await a.PostAsync($"/api/messages/wo/{woId}", null))).GetProperty("id").GetGuid());
-        Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/wo/{woId}", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await a.PostAsync($"/api/messages/wo/{Guid.NewGuid()}", null)).StatusCode);
         var detail = await Json(await a.GetAsync($"/api/messages/conversations/{chat}"));
         Assert.Equal("wo", detail.GetProperty("kind").GetString());
         Assert.Equal(woId, detail.GetProperty("workOrderId").GetGuid());
         Assert.Equal(wo.GetProperty("number").GetString(), detail.GetProperty("name").GetString());
 
-        // @naming someone brings them in and rings their bell; Cal can't see work orders, so naming him does nothing.
+        // @naming someone with a stored work-order row brings them in. Cal has no stored wo.view row, so naming him does not.
         Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
         (await Send(a, chat, "@Test Bob and @Test Cal please look")).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.OK, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
+        Assert.Equal(chat, (await Json(await c.PostAsync($"/api/messages/wo/{woId}", null))).GetProperty("id").GetGuid());
         var bell = (await Json(await b.GetAsync("/api/notifications"))).GetProperty("items").EnumerateArray().Where(n => n.GetProperty("kind").GetString() == "mention").ToList();
         Assert.Single(bell);
         Assert.Equal(1, (await Json(await b.GetAsync("/api/messages/unread"))).GetProperty("total").GetInt32());
@@ -303,13 +302,15 @@ public class Phase7Tests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await a.DeleteAsync($"/api/messages/conversations/{chan}/members/{bId}")).StatusCode); // can't remove others
         Assert.Equal(HttpStatusCode.NotFound, (await c.PostAsync($"/api/messages/channels/{Guid.NewGuid()}/join", null)).StatusCode);
 
-        // Losing work order access shuts the order's chat, its unread count and its bell.
+        // A role save that omits wo.view keeps that stored row, so the order chat stays open.
         var bobRole = (await Json(await admin.GetAsync("/api/roles"))).EnumerateArray().Single(r => r.GetProperty("name").GetString() == "Test Bob role").GetProperty("id").GetGuid();
         (await Send(a, chat, "@Test Bob one more")).EnsureSuccessStatusCode();
         (await admin.PutAsJsonAsync($"/api/roles/{bobRole}", new { name = "Test Bob role", permissions = new[] { "messages.use" } })).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await b.GetAsync($"/api/messages/conversations/{chat}/messages")).StatusCode);
-        Assert.DoesNotContain((await Json(await b.GetAsync("/api/messages/conversations"))).EnumerateArray(), x => x.GetProperty("id").GetGuid() == chat);
+        var kept = (await Json(await admin.GetAsync($"/api/roles/{bobRole}"))).GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).ToHashSet();
+        Assert.Contains("wo.view", kept);
+        Assert.Contains("messages.use", kept);
+        Assert.Equal(HttpStatusCode.OK, (await b.GetAsync($"/api/messages/conversations/{chat}")).StatusCode);
+        Assert.Contains((await Json(await b.GetAsync("/api/messages/conversations"))).EnumerateArray(), x => x.GetProperty("id").GetGuid() == chat);
         _ = aId;
     }
 

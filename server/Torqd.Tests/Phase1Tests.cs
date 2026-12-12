@@ -94,7 +94,11 @@ public class Phase1Tests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await v.GetAsync("/api/admin/audit")).StatusCode);
 
         var n = await SignIn("test.norole@example.test", "test-password-2");
-        Assert.Equal(0, (await Json(await n.GetAsync("/api/me"))).GetProperty("permissions").GetArrayLength());
+        var none = (await Json(await n.GetAsync("/api/me"))).GetProperty("permissions").EnumerateArray().Select(p => p.GetString()).ToHashSet();
+        Assert.Equal(Torqd.Api.Domain.Permissions.Standard.Count, none.Count);
+        Assert.Contains("ncr.view", none);
+        Assert.DoesNotContain("ncr.delete", none);
+        Assert.DoesNotContain("users.view", none);
         Assert.Equal(HttpStatusCode.Forbidden, (await n.GetAsync("/api/users")).StatusCode);
 
         // Granting the permission to the role takes effect without any code change.

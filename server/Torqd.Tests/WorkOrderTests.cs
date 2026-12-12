@@ -193,8 +193,8 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.Equal(2, d.GetProperty("card").GetProperty("running").GetArrayLength());
         Assert.Equal(2, (await Json(await admin.GetAsync("/api/wo/board"))).GetProperty("onFloor").GetArrayLength());
 
-        // The tech can't close; sign-off was turned on, so close waits for it.
-        Assert.Equal(HttpStatusCode.Forbidden, (await tech.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = (string?)null })).StatusCode);
+        // Closing is standard. Sign-off was turned on, so close still waits for it.
+        Assert.Equal(HttpStatusCode.Conflict, (await tech.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = (string?)null })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = (string?)null })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/wo/{id}/signoff", new { reason = "Test sign-off" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/wo/{id}/close", new { reason = "Test done" })).StatusCode);
@@ -304,7 +304,8 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
         Assert.True((await c.PutAsJsonAsync($"/api/wo/{id}/number", new { number = " TEST-WO-1 " })).IsSuccessStatusCode);
         Assert.Equal("TEST-WO-1", (await Json(await c.GetAsync($"/api/wo/{id}"))).GetProperty("number").GetString());
         var viewer = await UserWith(c, "viewer@test.local", "wo.view");
-        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync($"/api/wo/{id}/number", new { number = "TEST-WO-2" })).StatusCode);
+        Assert.True((await viewer.PutAsJsonAsync($"/api/wo/{id}/number", new { number = "TEST-WO-2" })).IsSuccessStatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/wo/{id}")).StatusCode);
     }
 
     [Fact]

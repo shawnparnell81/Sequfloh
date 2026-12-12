@@ -281,7 +281,7 @@ public static class InspectionEndpoints
             foreach (var f in attached) await files.DeleteFileAsync(f, default);
             await audit.RecordAsync("delete", "inspection", id.ToString(), $"Deleted inspection request {r.Number}");
             return Results.NoContent();
-        }).RequireAny(Permissions.InspManage);
+        }).RequireAny(Permissions.InspDelete);
     }
 
     static async Task<string?> ApplyAsync(TorqdDb db, InspectionRequest r, InspSave s)

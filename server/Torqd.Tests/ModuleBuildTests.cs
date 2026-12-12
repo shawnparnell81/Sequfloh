@@ -212,5 +212,7 @@ public class ModuleBuildTests(TestApp app) : IAsyncLifetime
             Assert.True(await db.RolePermissions.AnyAsync(x => x.RoleId == admin && x.Permission == p));
             Assert.False(await db.RolePermissions.AnyAsync(x => x.RoleId == other && x.Permission == p));
         }
+        Assert.True(await db.RolePermissions.AnyAsync(x => x.RoleId == admin && x.Permission == "inspections.delete"));
+        Assert.False(await db.RolePermissions.AnyAsync(x => x.RoleId == other && x.Permission == "inspections.delete"));
     }
 }

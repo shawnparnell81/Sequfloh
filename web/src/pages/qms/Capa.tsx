@@ -138,7 +138,7 @@ export function CapaRecord() {
                     {!locked && a.status === "Open" && can("capa.edit") && <button className="mini" onClick={() => act(() => api(`/api/capa/${id}/actions/${a.id}/status`, { method: "POST", body: { status: "Done" } }))}>Done</button>}
                     {!locked && a.status === "Done" && can("capa.close") && <button className="mini" onClick={() => act(() => api(`/api/capa/${id}/actions/${a.id}/status`, { method: "POST", body: { status: "Verified" } }))}>Verify</button>}
                     {!locked && a.status !== "Open" && can("capa.edit") && <button className="mini ghost" onClick={() => act(() => api(`/api/capa/${id}/actions/${a.id}/status`, { method: "POST", body: { status: "Open" } }))}>Reopen</button>}
-                    {!locked && a.status !== "Verified" && can("capa.edit") && <button className="mini ghost danger-text" onClick={() => confirm("Delete this action?") && act(() => api(`/api/capa/${id}/actions/${a.id}`, { method: "DELETE" }))}>Delete</button>}
+                    {!locked && a.status !== "Verified" && can("capa.delete") && <button className="mini ghost danger-text" onClick={() => confirm("Delete this action?") && act(() => api(`/api/capa/${id}/actions/${a.id}`, { method: "DELETE" }))}>Delete</button>}
                   </td>
                 </tr>
               ))}</tbody></table>

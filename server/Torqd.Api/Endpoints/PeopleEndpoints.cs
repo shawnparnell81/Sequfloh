@@ -10,7 +10,7 @@ public static class PeopleEndpoints
 {
     public static void MapPeople(this WebApplication app)
     {
-        app.MapGet("/api/permissions", () => Permissions.Catalog)
+        app.MapGet("/api/permissions", () => Permissions.Catalog.Where(p => !Permissions.HiddenFromCatalog.Contains(p.Key)))
             .RequireAny(Permissions.RolesManage, Permissions.UsersManage, Permissions.UsersView);
 
         // ---------- Users ----------
@@ -155,6 +155,9 @@ public static class PeopleEndpoints
             role.Description = Clean(req.Description);
             role.UpdatedAt = DateTime.UtcNow;
             var wanted = (req.Permissions ?? new()).ToHashSet();
+            // The Roles screen no longer sends standard or NetSuite keys. Keep those stored rows so a save cannot wipe them.
+            foreach (var stored in role.Permissions)
+                if (Permissions.HiddenFromCatalog.Contains(stored.Permission)) wanted.Add(stored.Permission);
             db.RolePermissions.RemoveRange(role.Permissions.Where(p => !wanted.Contains(p.Permission)));
             foreach (var p in wanted.Where(p => role.Permissions.All(x => x.Permission != p)))
                 db.RolePermissions.Add(new RolePermission { RoleId = role.Id, Permission = p });

@@ -47,6 +47,7 @@ public static class Permissions
     public const string InspView = "inspections.view";
     public const string InspCreate = "inspections.create";
     public const string InspManage = "inspections.manage";
+    public const string InspDelete = "inspections.delete";
     public const string TimeManage = "time.manage";
     public const string FormsView = "forms.view";
     public const string FormsManage = "forms.manage";
@@ -152,6 +153,7 @@ public static class Permissions
         new(InspView, "Inspection requests", "See inspection requests", "Open the inspection request list and each request."),
         new(InspCreate, "Inspection requests", "Make inspection requests", "Fill in a new inspection request."),
         new(InspManage, "Inspection requests", "Manage inspection requests", "Edit, assign, change status, turn a request into a work order, and delete requests."),
+        new(InspDelete, "Inspection requests", "Delete inspection requests", "Delete an inspection request. A work order made from it stays."),
         new(TimeLog, "Time", "Track my time", "Clock on and off, add past time for yourself and ask for corrections."),
         new(TimeManage, "Time", "Manage everyone's time", "See everyone's time, edit and delete entries, and approve or reject corrections."),
         new(FormsView, "Forms", "See forms", "Open the forms library, blank and filled forms, and download them."),
@@ -204,4 +206,32 @@ public static class Permissions
     };
 
     public static readonly HashSet<string> Keys = Catalog.Select(p => p.Key).ToHashSet();
+
+    /// <summary>
+    /// Everyday QMS work. Every active signed-in user has these, on top of whatever their roles store.
+    /// They stay in <see cref="Keys"/> so a role save can still accept them, and off the Roles screen.
+    /// </summary>
+    public static readonly HashSet<string> Standard = new(StringComparer.Ordinal)
+    {
+        FilesView, EngView, PartsEdit,
+        WoView, WoCreate, WoEdit, WoWork, WoClose,
+        InspView, InspCreate, InspManage,
+        TimeLog,
+        FormsView, FormsFill,
+        ProjectsView, ProjectsEdit,
+        ReportsView, ReportsEdit,
+        NcrView, NcrCreate, NcrEdit,
+        CapaView, CapaEdit,
+        ComplaintsView, ComplaintsEdit,
+        SuppliersView, SuppliersEdit,
+        ScarEdit,
+        PlanningView, PlanningEdit,
+        MessagesUse, MessagesGroups,
+    };
+
+    /// <summary>
+    /// Hidden on the Roles screen. A role save keeps stored rows for these keys, so the screen cannot wipe them.
+    /// NetSuite is opened from Admin (settings or roles) and is no longer its own tick box.
+    /// </summary>
+    public static readonly HashSet<string> HiddenFromCatalog = new(Standard, StringComparer.Ordinal) { ErpView, ErpManage };
 }

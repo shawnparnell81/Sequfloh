@@ -287,9 +287,17 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
         await user.PostAsJsonAsync("/api/auth/login", new { email = "settings.only@example.test", password = "test-password-2" });
         var me = await Json(await user.GetAsync("/api/me"));
         var perms = me.GetProperty("permissions").EnumerateArray().Select(x => x.GetString()).ToHashSet();
-        Assert.Contains("erp.view", perms);
-        Assert.Contains("erp.manage", perms);
+        Assert.Contains("settings.manage", perms);
+        Assert.DoesNotContain("erp.view", perms);
+        Assert.DoesNotContain("erp.manage", perms);
         Assert.Equal(HttpStatusCode.OK, (await user.GetAsync("/api/netsuite/settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await user.PostAsJsonAsync("/api/netsuite/test", new { profile = "sandbox" })).StatusCode);
+
+        var rolesOnly = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test roles only", permissions = new[] { "roles.manage" } }));
+        await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Roles", email = "roles.only@example.test", isActive = true, roleIds = new[] { rolesOnly.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
+        var rolesUser = app.Client();
+        await rolesUser.PostAsJsonAsync("/api/auth/login", new { email = "roles.only@example.test", password = "test-password-2" });
+        Assert.Equal(HttpStatusCode.OK, (await rolesUser.GetAsync("/api/netsuite/settings")).StatusCode);
 
         var plain = await Json(await admin.PostAsJsonAsync("/api/roles", new { name = "Test floor only", permissions = new[] { "wo.view" } }));
         await admin.PostAsJsonAsync("/api/users", new { displayName = "Test Floor", email = "floor.only@example.test", isActive = true, roleIds = new[] { plain.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
@@ -408,7 +416,7 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
         await admin.PostAsJsonAsync("/api/users", new { displayName = "Test NS", email = "ns.viewer@example.test", isActive = true, roleIds = new[] { role.GetProperty("id").GetGuid() }, mustChangePassword = false, password = "test-password-2" });
         var viewer = ns.Client();
         await viewer.PostAsJsonAsync("/api/auth/login", new { email = "ns.viewer@example.test", password = "test-password-2" });
-        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/netsuite/settings")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync("/api/netsuite/settings")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/netsuite/test", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync("/api/netsuite/settings", new { active = "sandbox", profile = Profile("m2m") })).StatusCode);
     }

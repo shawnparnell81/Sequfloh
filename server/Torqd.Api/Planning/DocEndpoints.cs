@@ -110,7 +110,7 @@ public static class PlanningDocEndpoints
             if (x.Status != "Draft") return Validate.Problem("Only a Draft PFMEA can be changed.", 409);
             db.Remove(l); await db.SaveChangesAsync();
             return Results.NoContent();
-        }).RequireAny(Permissions.PlanningEdit);
+        }).RequireAny(Permissions.PlanningDelete);
 
         f.MapPost("/{id:guid}/status", async (Guid id, StatusMove r, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
@@ -230,7 +230,7 @@ public static class PlanningDocEndpoints
             if (x.Status != "Draft") return Validate.Problem("Only a Draft control plan can be changed.", 409);
             db.Remove(l); await db.SaveChangesAsync();
             return Results.NoContent();
-        }).RequireAny(Permissions.PlanningEdit);
+        }).RequireAny(Permissions.PlanningDelete);
 
         c.MapPost("/{id:guid}/status", async (Guid id, StatusMove r, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {

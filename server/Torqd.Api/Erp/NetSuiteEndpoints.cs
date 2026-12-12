@@ -19,7 +19,7 @@ public static class NetSuiteEndpoints
         {
             try { return Results.Ok(await store.PublicAsync(ct)); }
             catch (NetSuiteException e) { return Validate.Problem(e.Message, 409); }
-        }).RequireAny(Permissions.ErpView);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapPut("/settings", async (NetSuiteSaveRequest req, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
@@ -31,7 +31,7 @@ public static class NetSuiteEndpoints
                 return Results.Ok(await store.PublicAsync(ct));
             }
             catch (NetSuiteException e) { return Validate.Problem(e.Message); }
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapPut("/active", async (NetSuiteActiveRequest req, NetSuiteSettingsStore store, AuditTrail audit, CancellationToken ct) =>
         {
@@ -42,7 +42,7 @@ public static class NetSuiteEndpoints
                 return Results.Ok(await store.PublicAsync(ct));
             }
             catch (NetSuiteException e) { return Validate.Problem(e.Message); }
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapGet("/status", async (NetSuiteSettingsStore store, TorqdDb db, CancellationToken ct) =>
         {
@@ -56,7 +56,7 @@ public static class NetSuiteEndpoints
                 writeBackEnabled = o.WriteBackEnabled, writeBackReady = o.WriteBackReady,
                 counts, queued = await db.ErpOutbox.CountAsync(x => x.Status != "sent", ct),
             });
-        }).RequireAny(Permissions.ErpView, Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapPost("/test", async (NetSuiteTestRequest req, NetSuiteSettingsStore store, NetSuiteClient ns, AuditTrail audit, CancellationToken ct) =>
         {
@@ -69,7 +69,7 @@ public static class NetSuiteEndpoints
             var who = result.Auth.Ok ? (result.Read?.Ok == true ? "sign-in ok, read ok" : "sign-in ok, read failed") : "sign-in failed";
             await audit.RecordAsync("test", "netsuite", o.Profile, $"Tested the NetSuite {o.Profile} connection: {who}.");
             return Results.Ok(new { ok = result.Ok, auth = Step(result.Auth), read = result.Read is null ? null : Step(result.Read) });
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapPost("/certificate", async (NetSuiteCertRequest req, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
@@ -81,14 +81,14 @@ public static class NetSuiteEndpoints
                 return Results.Ok(new { certificateNotAfter = notAfter, pem, certificateIdCleared });
             }
             catch (NetSuiteException e) { return Validate.Problem(e.Message); }
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapGet("/certificate", async (string profile, NetSuiteSettingsStore store, CancellationToken ct) =>
         {
             var pem = await store.CertificatePemAsync(profile, ct);
             if (pem is null) return Validate.Problem("There is no certificate to download yet. Generate one, or paste a private key that includes its certificate.", 404);
             return Results.File(Encoding.UTF8.GetBytes(pem), "application/x-pem-file", "torqd-netsuite-public.pem");
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapPost("/sync", async (SyncRequest req, NetSuiteSync sync, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
@@ -102,17 +102,17 @@ public static class NetSuiteEndpoints
             foreach (var k in kinds) runs.Add(await sync.PullAsync(k, who, req.Full, req.Profile, ct));
             await audit.RecordAsync("sync", "netsuite", "pull", $"Pulled from NetSuite: {string.Join(", ", runs.Select(r => $"{r.Kind} {r.Outcome} ({r.Read})"))}");
             return Results.Ok(runs);
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapPost("/push", async (NetSuiteTestRequest req, NetSuiteSync sync, NetSuiteSettingsStore store, CurrentUser current, CancellationToken ct) =>
         {
             var o = await store.ResolveAsync(req.Profile, ct);
             if (!o.Enabled) return Validate.Problem(NetSuiteSync.NotEnabled, 409);
             return Results.Ok(await sync.PushAsync((await current.GetAsync())!.DisplayName, req.Profile, ct));
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapGet("/runs", async (TorqdDb db) =>
-            Results.Ok(await db.ErpSyncRuns.AsNoTracking().OrderByDescending(r => r.StartedAt).Take(100).ToListAsync())).RequireAny(Permissions.ErpView);
+            Results.Ok(await db.ErpSyncRuns.AsNoTracking().OrderByDescending(r => r.StartedAt).Take(100).ToListAsync())).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapGet("/records", async (string? kind, string? q, TorqdDb db) =>
         {
@@ -125,12 +125,12 @@ public static class NetSuiteEndpoints
             }
             return Results.Ok(await rows.OrderBy(r => r.Kind).ThenBy(r => r.NumberKey).Take(500)
                 .Select(r => new { r.Id, r.Kind, r.ErpId, r.Number, r.Name, r.IsInactive, r.LinkedId, r.SyncedAt }).ToListAsync());
-        }).RequireAny(Permissions.ErpView);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         g.MapGet("/outbox", async (TorqdDb db) =>
             Results.Ok(await db.ErpOutbox.AsNoTracking().OrderByDescending(x => x.CreatedAt).Take(200)
                 .Select(x => new { x.Id, x.Kind, x.ExternalId, x.RecordType, x.Status, x.Attempts, x.LastError, x.ErpId, x.CreatedAt, x.CreatedByName, x.SentAt }).ToListAsync()))
-            .RequireAny(Permissions.ErpView);
+            .RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
 
         app.MapPost("/api/ncr/{id:guid}/mrb/{did:guid}/netsuite", async (Guid id, Guid did, TorqdDb db, NetSuiteSync sync, NetSuiteSettingsStore store, CurrentUser current, AuditTrail audit, CancellationToken ct) =>
         {
@@ -147,7 +147,7 @@ public static class NetSuiteEndpoints
             var queued = await sync.QueueMrbAsync(d, item.ErpId, who, ct);
             await audit.RecordAsync("edit", "ncr", id.ToString(), $"Queued MRB scrap × {d.Quantity} for NetSuite ({queued.ExternalId})");
             return Results.Ok(new { queued.Id, queued.ExternalId, queued.Status });
-        }).RequireAny(Permissions.ErpManage);
+        }).RequireAny(Permissions.SettingsManage, Permissions.RolesManage);
     }
 
     static object Step(NetSuiteStep s) => new { ok = s.Ok, message = s.Message, code = s.Code };
