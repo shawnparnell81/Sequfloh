@@ -5,6 +5,7 @@ import type { SearchHit } from "./api";
 const stationPerms: Record<string, string[]> = {
   "/": ["wo.view"], "/work-orders": ["wo.view"], "/m/repair": ["wo.view"], "/m/fai": ["wo.view"],
   "/m/inspection": ["inspections.view"], "/inspections": ["inspections.view"], "/m/ncr": ["ncr.view"],
+  "/m/audits": ["forms.view", "forms.fill", "forms.manage"],
   "/projects": ["projects.view"], "/engineering": ["engineering.view"], "/files": ["files.view"],
   "/forms": ["forms.view"], "/reports": ["chargebacks.view", "reports.view"], "/messages": ["messages.use"],
 };

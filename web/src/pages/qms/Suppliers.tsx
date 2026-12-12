@@ -12,7 +12,7 @@ import { body, day, FieldsForm, isLate, Moves, Pill, Props, QmsList, type Field 
 
 type SupRow = { id: string; code: string; name: string; commodity: string | null; supplierType: string; certification: string; certificateExpires: string | null; risk: string; status: string; rating: string | null; score: number | null; openScars: number; erpId: string | null };
 type Card = { id: string; period: string; qualityPpm: number; onTimePercent: number; responsiveness: number; scarCount: number; score: number; rating: string; comments: string | null; createdByName: string };
-type SupDetail = { supplier: SupRow & Record<string, unknown>; scorecards: Card[]; scars: { id: string; number: string; title: string; status: string; issuedOn: string; responseDue: string | null }[]; next: string[] };
+type SupDetail = { supplier: SupRow & Record<string, unknown>; scorecards: Card[]; scars: { id: string; number: string; title: string; status: string; issuedOn: string; responseDue: string | null }[]; ncrs: { id: string; number: string; status: string }[]; next: string[] };
 type ScarRow = { id: string; number: string; title: string; status: string; issuedOn: string; responseDue: string | null; partNumber: string | null; supplierName: string | null };
 type ScarDetail = { scar: ScarRow & Record<string, unknown>; supplier: { id: string; code: string; name: string }; ncr: { id: string; number: string } | null; next: string[] };
 
@@ -110,6 +110,7 @@ export function SupplierRecord() {
             {can("suppliers.edit") && !edit && <button className="btn" onClick={() => setEdit({ ...s })}>Edit</button>}
             {edit && <><button className="btn primary" onClick={() => act(async () => { await api(`/api/suppliers/${id}`, { method: "PUT", body: body(edit) }); setEdit(null); })}>Save</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button></>}
             {can("scar.edit") && <button className="btn" onClick={() => setScar({ issuedOn: new Date().toISOString().slice(0, 10) })}>Issue SCAR</button>}
+            {can("ncr.create") && <button className="btn" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/suppliers/${id}/ncr`, { method: "POST" }); navigate(`/m/ncr/${r.id}`); })}>Raise NCR</button>}
             <PrintButton />
             {can("suppliers.delete") && <button className="btn ghost danger-text" onClick={() => confirm(`Delete ${s.code}? This can't be undone.`) && act(async () => { await api(`/api/suppliers/${id}`, { method: "DELETE" }); navigate("/m/suppliers"); })}>Delete</button>}
           </div>
@@ -122,6 +123,11 @@ export function SupplierRecord() {
       {d.scorecards.length === 0 ? <p className="muted">No scorecards yet.</p> : (
         <table className="grid-table"><thead><tr><th>Period</th><th className="num">PPM</th><th className="num">On time %</th><th className="num">Responsiveness</th><th className="num">Open SCARs</th><th className="num">Score</th><th>Rating</th><th>By</th></tr></thead>
           <tbody>{d.scorecards.map((c) => <tr key={c.id} className="static"><td>{c.period}</td><td className="num">{c.qualityPpm}</td><td className="num">{c.onTimePercent}</td><td className="num">{c.responsiveness}</td><td className="num">{c.scarCount}</td><td className="num">{c.score}</td><td><b className={c.rating === "D" ? "t-bad" : c.rating === "A" ? "t-ok" : undefined}>{c.rating}</b></td><td>{c.createdByName}</td></tr>)}</tbody></table>
+      )}
+      <div className="section-label">NCRs</div>
+      {d.ncrs.length === 0 ? <p className="muted">No NCRs raised from this supplier.</p> : (
+        <table className="grid-table"><thead><tr><th>Number</th><th>Status</th></tr></thead>
+          <tbody>{d.ncrs.map((n) => <tr key={n.id} onClick={() => navigate(`/m/ncr/${n.id}`)}><td className="mono"><b>{n.number}</b></td><td><Pill status={n.status} /></td></tr>)}</tbody></table>
       )}
       <div className="section-label">SCARs</div>
       {d.scars.length === 0 ? <p className="muted">No SCARs.</p> : (
@@ -188,6 +194,7 @@ export function ScarRecord() {
           <div className="wo-actions no-print">
             {can("scar.edit") && !closed && !edit && <button className="btn" onClick={() => setEdit({ ...x })}>Edit</button>}
             {edit && <><button className="btn primary" onClick={() => act(async () => { await api(`/api/scars/${id}`, { method: "PUT", body: body(edit) }); setEdit(null); })}>Save</button><button className="btn" onClick={() => setEdit(null)}>Cancel</button></>}
+            {!d.ncr && can("ncr.create") && <button className="btn" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/scars/${id}/ncr`, { method: "POST" }); navigate(`/m/ncr/${r.id}`); })}>Raise NCR</button>}
             <PrintButton />
             {!closed && (can("suppliers.delete") || can("scar.close")) && <button className="btn ghost danger-text" onClick={() => confirm(`Delete ${x.number}?`) && act(async () => { await api(`/api/scars/${id}`, { method: "DELETE" }); navigate("/m/scars"); })}>Delete</button>}
           </div>

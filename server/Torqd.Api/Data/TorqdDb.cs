@@ -878,10 +878,13 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.Property(x => x.Disposition).HasMaxLength(200);
             e.Property(x => x.DispositionReason).HasMaxLength(2000);
             e.Property(x => x.Found).HasMaxLength(4000);
+            e.Property(x => x.SourceType).HasMaxLength(40);
             e.Property(x => x.Status).HasMaxLength(20);
             e.HasIndex(x => x.NumberKey).IsUnique();
+            e.HasIndex(x => new { x.SourceType, x.SourceId });
             e.HasOne<Part>().WithMany().HasForeignKey(x => x.PartId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Drawing>().WithMany().HasForeignKey(x => x.DrawingId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.SourceWorkOrderId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<DevelopmentPacket>(e =>
         {

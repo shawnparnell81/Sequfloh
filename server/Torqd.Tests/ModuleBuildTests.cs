@@ -90,7 +90,7 @@ public class ModuleBuildTests(TestApp app) : IAsyncLifetime
         var record = await Json(await c.GetAsync($"/api/ncr/{ncr.GetProperty("id").GetGuid()}"));
         Assert.Equal("TEST-AQL", record.GetProperty("partNumber").GetString());
         Assert.Equal(40, record.GetProperty("quantityAffected").GetInt32());
-        Assert.Equal(JsonValueKind.Null, record.GetProperty("found").ValueKind);
+        Assert.Equal("Sample\nLength, spec 10 mm, actual 11 mm, Fail\nAQL defects: found 1", record.GetProperty("found").GetString());
         Assert.Equal(JsonValueKind.Null, record.GetProperty("repairable").ValueKind);
     }
 

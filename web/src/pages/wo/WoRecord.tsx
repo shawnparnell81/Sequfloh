@@ -134,6 +134,8 @@ export function WoRecord() {
           <button className="btn" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
           {can("wo.create") && <button className="btn ghost" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}
           {open && can("wo.cancel") && <button className="btn ghost danger-text" onClick={() => ask("cancel", w)}>Cancel order</button>}
+          {can("ncr.create") && !w.ncr && <button className="btn" onClick={() => act(async () => { const n = await api<{ id: string }>(`/api/wo/${w.id}/${w.kind === "fai" ? "fai-ncr" : "ncr"}`, { method: "POST" }); navigate(`/m/ncr/${n.id}`); })}>Raise NCR</button>}
+          {w.ncr && <Link className="btn" to={`/m/ncr/${w.ncr.id}`}>{w.ncr.number}</Link>}
         </div>
 
         {editing ? (

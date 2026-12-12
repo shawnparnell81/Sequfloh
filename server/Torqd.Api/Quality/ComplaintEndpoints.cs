@@ -3,6 +3,7 @@ using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
 using Torqd.Api.Services;
+using Torqd.Api.Work;
 using static Torqd.Api.Quality.QmsRules;
 
 namespace Torqd.Api.Quality;
@@ -45,6 +46,21 @@ public static class ComplaintEndpoints
             var capa = c.CapaId is { } cc ? await db.CapaRecords.AsNoTracking().Where(x => x.Id == cc).Select(x => new { x.Id, x.Number, x.Status }).FirstOrDefaultAsync() : null;
             return Results.Ok(new { complaint = c, ncr, capa, next = ComplaintMoves.GetValueOrDefault(c.Status) ?? [] });
         }).RequireAny(Permissions.ComplaintsView);
+
+        g.MapPost("/{id:guid}/ncr", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var c = await db.Complaints.FirstOrDefaultAsync(x => x.Id == id);
+            if (c is null) return Results.NotFound();
+            if (c.NcrId is not null) return Validate.Problem("An NCR is already open for this complaint.", 409);
+            var me = (await current.GetAsync())!;
+            var (partId, number, description) = await NcrRaise.PartAsync(db, c.PartId, c.PartNumber, null);
+            var draft = new NcrRaise.Draft(
+                partId, number, description, await NcrRaise.DrawingAsync(db, null, partId),
+                c.QuantityAffected, NcrRaise.JoinFound([c.Description]), NcrRaise.Who(null, me.DisplayName),
+                c.ReceivedOn, null, null);
+            return await NcrRaise.Open(db, current, audit, NcrRaise.Complaint, c.Id, draft, "An NCR is already open for this complaint.",
+                async ncr => { c.NcrId = ncr.Id; await Task.CompletedTask; });
+        }).RequireAny(Permissions.NcrCreate);
 
         g.MapPost("", async (ComplaintSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {

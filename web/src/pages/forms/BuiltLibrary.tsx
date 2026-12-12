@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import type { LibraryDetail, LibraryIndex } from "../../lib/builtForms";
 import { FormsFrame } from "./FormsFrame";
@@ -16,7 +16,15 @@ export function BuiltLibrary() {
   const [open, setOpen] = useState<LibraryDetail | null>(null);
   const [starting, setStarting] = useState<LibraryDetail | null>(null);
   const [error, setError] = useState("");
+  const [params] = useSearchParams();
+  const opened = useRef(false);
   useEffect(() => { api<LibraryIndex>("/api/forms/built/library").then(setLib).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    const key = params.get("template");
+    if (!key || opened.current) return;
+    opened.current = true;
+    api<LibraryDetail>(`/api/forms/built/library/${encodeURIComponent(key)}`).then(setStarting).catch((e) => setError(e.message));
+  }, [params]);
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return (lib?.templates ?? []).filter((t) => (!cat || t.category === cat) && (!needle || t.title.toLowerCase().includes(needle) || t.purpose.toLowerCase().includes(needle)));

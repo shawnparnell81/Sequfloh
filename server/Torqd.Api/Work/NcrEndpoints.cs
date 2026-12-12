@@ -9,7 +9,7 @@ using Torqd.Api.Services;
 
 namespace Torqd.Api.Work;
 
-public record NcrSave(Guid? PartId, string? PartNumber, Guid? DrawingId, int? QuantityAffected, string? Found, string? FoundByName, string? Number);
+public record NcrSave(Guid? PartId, string? PartNumber, Guid? DrawingId, int? QuantityAffected, string? Found, string? FoundByName, string? Number, DateOnly? FoundOn = null);
 public record NcrDecision(string? Repairable, string? Disposition, string? Reason);
 public record NcrRepair(Guid TypeId, Guid? AssignedUserId = null, Guid? SiteId = null);
 
@@ -229,6 +229,7 @@ public static partial class NcrEndpoints
         r.QuantityAffected = s.QuantityAffected;
         r.Found = string.IsNullOrWhiteSpace(s.Found) ? null : s.Found.Trim();
         r.FoundByName = string.IsNullOrWhiteSpace(s.FoundByName) ? null : s.FoundByName.Trim();
+        r.FoundOn = s.FoundOn;
         return null;
     }
 
@@ -242,18 +243,22 @@ public static partial class NcrEndpoints
 
     static object Dto(NcrRecord x) => new
     {
-        x.Id, x.Number, x.PartId, x.PartNumber, x.PartDescription, x.DrawingId, x.QuantityAffected, x.Found, x.FoundByName,
-        x.Repairable, x.Disposition, x.Status, x.WorkOrderId, x.WorkOrderNumber, x.InspectionRequestId, x.CreatedAt, x.CreatedByName,
+        x.Id, x.Number, x.PartId, x.PartNumber, x.PartDescription, x.DrawingId, x.QuantityAffected, x.Found, x.FoundByName, x.FoundOn,
+        x.Repairable, x.Disposition, x.Status, x.WorkOrderId, x.WorkOrderNumber, x.InspectionRequestId, x.SourceWorkOrderId, x.SourceType, x.SourceId, x.CreatedAt, x.CreatedByName,
     };
 
     static async Task<object> DetailAsync(TorqdDb db, NcrRecord x)
     {
         var drawing = x.DrawingId is { } d ? await db.Drawings.AsNoTracking().Where(i => i.Id == d).Select(i => new { i.Id, i.DrawingNumber, i.Title }).FirstOrDefaultAsync() : null;
+        var sourceWorkOrder = x.SourceWorkOrderId is { } wid
+            ? await db.WorkOrders.AsNoTracking().Where(w => w.Id == wid).Select(w => new { w.Id, w.Number }).FirstOrDefaultAsync() : null;
         return new
         {
-            x.Id, x.Number, x.PartId, x.PartNumber, x.PartDescription, x.DrawingId, drawing, x.QuantityAffected, x.Found, x.FoundByName,
+            x.Id, x.Number, x.PartId, x.PartNumber, x.PartDescription, x.DrawingId, drawing, x.QuantityAffected, x.Found, x.FoundByName, x.FoundOn,
             x.Repairable, x.Disposition, x.DispositionReason, x.DecidedByName, x.DecidedAt, x.Status,
-            x.WorkOrderId, x.WorkOrderNumber, x.InspectionRequestId, x.CreatedAt, x.CreatedByName, x.UpdatedAt, x.UpdatedByName,
+            x.WorkOrderId, x.WorkOrderNumber, x.InspectionRequestId, x.SourceWorkOrderId, sourceWorkOrder, x.SourceType, x.SourceId,
+            source = await NcrRaise.SourceAsync(db, x),
+            x.CreatedAt, x.CreatedByName, x.UpdatedAt, x.UpdatedByName,
         };
     }
 }

@@ -3,6 +3,7 @@ using Torqd.Api.Data;
 using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
 using Torqd.Api.Services;
+using Torqd.Api.Work;
 using static Torqd.Api.Quality.QmsRules;
 
 namespace Torqd.Api.Quality;
@@ -53,8 +54,18 @@ public static class SupplierEndpoints
             var cards = await db.SupplierScorecards.AsNoTracking().Where(x => x.SupplierId == id).OrderByDescending(x => x.CreatedAt).ToListAsync();
             var scars = await db.Scars.AsNoTracking().Where(x => x.SupplierId == id).OrderByDescending(x => x.CreatedAt)
                 .Select(x => new { x.Id, x.Number, x.Title, x.Status, x.IssuedOn, x.ResponseDue }).ToListAsync();
-            return Results.Ok(new { supplier = s, scorecards = cards, scars, next = SupplierMoves.GetValueOrDefault(s.Status) ?? [] });
+            var ncrs = await db.NcrRecords.AsNoTracking().Where(n => n.SourceType == NcrRaise.Supplier && n.SourceId == id)
+                .OrderByDescending(n => n.CreatedAt).Select(n => new { n.Id, n.Number, n.Status }).ToListAsync();
+            return Results.Ok(new { supplier = s, scorecards = cards, scars, ncrs, next = SupplierMoves.GetValueOrDefault(s.Status) ?? [] });
         }).RequireAny(Permissions.SuppliersView);
+
+        g.MapPost("/{id:guid}/ncr", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            if (!await db.Suppliers.AnyAsync(x => x.Id == id)) return Results.NotFound();
+            var me = (await current.GetAsync())!;
+            var draft = new NcrRaise.Draft(null, null, null, null, null, null, NcrRaise.Who(null, me.DisplayName), NcrRaise.Today(), null, null);
+            return await NcrRaise.Open(db, current, audit, NcrRaise.Supplier, id, draft, "An NCR is already open for this supplier.", once: false);
+        }).RequireAny(Permissions.NcrCreate);
 
         g.MapPost("", async (SupplierSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {
@@ -157,6 +168,21 @@ public static class SupplierEndpoints
             var next = x.Status == "Escalated" ? new[] { "Containment" } : at >= 0 && at + 1 < ScarStages.Length ? new[] { ScarStages[at + 1], "Escalated" } : Array.Empty<string>();
             return Results.Ok(new { scar = x, supplier, ncr, next });
         }).RequireAny(Permissions.SuppliersView);
+
+        scar.MapPost("/{id:guid}/ncr", async (Guid id, TorqdDb db, CurrentUser current, AuditTrail audit) =>
+        {
+            var x = await db.Scars.FirstOrDefaultAsync(s => s.Id == id);
+            if (x is null) return Results.NotFound();
+            if (x.NcrId is not null) return Validate.Problem("An NCR is already open for this SCAR.", 409);
+            var me = (await current.GetAsync())!;
+            var (partId, number, description) = await NcrRaise.PartAsync(db, x.PartId, x.PartNumber, null);
+            var draft = new NcrRaise.Draft(
+                partId, number, description, await NcrRaise.DrawingAsync(db, null, partId),
+                x.QuantityAffected, NcrRaise.JoinFound([x.Problem]), NcrRaise.Who(null, me.DisplayName),
+                NcrRaise.Today(), null, null);
+            return await NcrRaise.Open(db, current, audit, NcrRaise.Scar, x.Id, draft, "An NCR is already open for this SCAR.",
+                async ncr => { x.NcrId = ncr.Id; await Task.CompletedTask; });
+        }).RequireAny(Permissions.NcrCreate);
 
         scar.MapPost("", async (ScarSave req, TorqdDb db, CurrentUser current, AuditTrail audit) =>
         {

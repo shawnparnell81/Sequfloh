@@ -148,7 +148,9 @@ function InspectionReport({ request: r, canEdit, onSaved, onError }: { request: 
       {canEdit && <div className="row no-print">
         <button type="button" className="btn ghost" onClick={() => setF({ ...f, lines: [...f.lines, { parameter: "", specification: "", actual: "", result: "" }] })}>+ Add line</button>
         <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save report"}</button>
-        {r.report?.result === "Rejected" && can("ncr.create") && !r.ncr && <button type="button" className="btn" onClick={openNcr}>Open an NCR</button>}
+      </div>}
+      {(can("ncr.create") || r.ncr) && <div className="row no-print">
+        {can("ncr.create") && !r.ncr && <button type="button" className="btn" onClick={openNcr}>Raise NCR</button>}
         {r.ncr && <Link className="btn" to={`/m/ncr/${r.ncr.id}`}>{r.ncr.number}</Link>}
       </div>}
     </article>

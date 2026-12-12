@@ -4,7 +4,7 @@ import { adminPages, applyRailOrder, defaultRail, menuStations, moveRail, parseM
 describe("top menu", () => {
   it("puts Shop Floor first and keeps every other label", () => {
     expect(menuStations().map((s) => s.label)).toEqual([
-      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Development", "Work Orders",
+      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Audits", "Development", "Work Orders",
       "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages",
     ]);
     expect(menuStations()[0]).toMatchObject({ path: "/", label: "Floor", title: "Shop Floor" });
@@ -18,11 +18,12 @@ describe("top menu", () => {
     expect(older?.title).toBe("Inspection Requests");
     expect(titleFor("/inspections")).toBe("Inspection Requests");
     expect(titleFor("/m/inspection")).toBe("Inspection");
+    expect(titleFor("/m/audits")).toBe("Audits");
   });
 
   it("leaves the station records themselves in their existing order", () => {
     expect(stations.map((s) => s.label)).toEqual([
-      "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Development", "My Day", "Floor", "Work Orders", "Inspections",
+      "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Audits", "Development", "My Day", "Floor", "Work Orders", "Inspections",
       "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages",
     ]);
   });
@@ -30,7 +31,7 @@ describe("top menu", () => {
   it("applies a saved order and never brings Inspections back", () => {
     const items = defaultRail(true);
     expect(items.map((s) => s.label)).toEqual([
-      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Development", "Work Orders",
+      "Floor", "My Day", "Quality", "Inspection", "Repair", "NCR", "CAPA", "Complaints", "Suppliers", "Planning", "FAI", "Audits", "Development", "Work Orders",
       "Projects", "Engineering", "Files", "Forms", "Time", "Reports", "Messages", "Admin",
     ]);
     expect(items.find((s) => s.path === "/m/ncr")?.needs).toBe("ncr.view");
@@ -38,7 +39,7 @@ describe("top menu", () => {
     const custom = applyRailOrder(items, ["/messages", "/admin", "/", "/inspections", "/nope", "/messages"]);
     expect(custom.map((s) => s.path)).toEqual([
       "/messages", "/admin", "/",
-      "/my-day", "/quality", "/m/inspection", "/m/repair", "/m/ncr", "/m/capa", "/m/complaints", "/m/suppliers", "/m/apqp", "/m/fai", "/m/development",
+      "/my-day", "/quality", "/m/inspection", "/m/repair", "/m/ncr", "/m/capa", "/m/complaints", "/m/suppliers", "/m/apqp", "/m/fai", "/m/audits", "/m/development",
       "/work-orders", "/projects", "/engineering", "/files", "/forms", "/time", "/reports",
     ]);
     expect(custom.some((s) => s.path === "/inspections")).toBe(false);

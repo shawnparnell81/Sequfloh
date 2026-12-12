@@ -29,6 +29,7 @@ public static class QmsModel
             e.HasOne<NcrRecord>().WithMany().HasForeignKey(x => x.NcrId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<ComplaintRecord>().WithMany().HasForeignKey(x => x.ComplaintId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<Supplier>().WithMany().HasForeignKey(x => x.SupplierId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<CapaAction>(e =>
         {
