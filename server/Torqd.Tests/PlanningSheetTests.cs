@@ -36,6 +36,12 @@ public class PlanningSheetTests
         var after = Sheet(PlanningSheetEngine.Read(filled), "PFMEA");
         Assert.Equal("270", Text(after, row, 12));
         Assert.Equal("H", Text(after, row, 13));
+        Assert.Equal("CC", Text(after, row, 6));
+        Assert.Equal("input", after.Rows.First(r => r.Number == row).Cells.First(c => c.Col == 6).Kind);
+        var chosen = PlanningSheetEngine.Fill(blank, null, [new("PFMEA", row, 5, "9"), new("PFMEA", row, 6, "SC")]);
+        Assert.Equal("SC", Text(Sheet(PlanningSheetEngine.Read(chosen), "PFMEA"), row, 6));
+        var mild = PlanningSheetEngine.Fill(blank, null, [new("PFMEA", row, 5, "8"), new("PFMEA", row, 6, "SC")]);
+        Assert.Equal("SC", Text(Sheet(PlanningSheetEngine.Read(mild), "PFMEA"), row, 6));
         // one rating left blank stays blank; it is not treated as zero
         var partial = PlanningSheetEngine.Fill(blank, null, [new("PFMEA", row, 5, "9"), new("PFMEA", row, 9, "5")]);
         Assert.Equal("", Text(Sheet(PlanningSheetEngine.Read(partial), "PFMEA"), row, 12));

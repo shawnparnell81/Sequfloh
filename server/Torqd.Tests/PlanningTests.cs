@@ -176,7 +176,7 @@ public class PlanningTests(TestApp app) : IAsyncLifetime
         var line = Assert.Single(after.GetProperty("lines").EnumerateArray());
         Assert.Equal(108, line.GetProperty("rpn").GetInt32());
         Assert.Equal("H", line.GetProperty("actionPriority").GetString());
-        Assert.Equal("none", line.GetProperty("classification").GetString());
+        Assert.Equal("CC", line.GetProperty("classification").GetString());
         using (var wb = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync($"/api/pfmea/{pf}/workbook"))))
         {
             Assert.Equal("Thin wall", wb.Worksheet("PFMEA").Cell(row, 3).GetString());

@@ -64,9 +64,21 @@ export function removeGridRow(sheet: SheetPage, rowNumber: number): SheetPage {
   return { ...sheet, rows, gridLast: sheet.gridLast - 1 };
 }
 
+/** Severity and Class columns on the FMEA grid, in the workbook's order. */
+const FMEA_SEVERITY = 5;
+const FMEA_CLASS = 6;
+
 export function setCell(sheet: SheetPage, rowNumber: number, col: number, text: string): SheetPage {
+  const fillCc = /fmea/i.test(sheet.name) && col === FMEA_SEVERITY && (text.trim() === "9" || text.trim() === "10");
   return {
     ...sheet,
-    rows: sheet.rows.map((r) => r.number !== rowNumber ? r : { ...r, cells: r.cells.map((c) => c.col === col ? { ...c, text } : c) }),
+    rows: sheet.rows.map((r) => r.number !== rowNumber ? r : {
+      ...r,
+      cells: r.cells.map((c) => {
+        if (c.col === col) return { ...c, text };
+        if (fillCc && c.col === FMEA_CLASS) return { ...c, text: "CC" };
+        return c;
+      }),
+    }),
   };
 }

@@ -301,7 +301,8 @@ public static class PlanningSheetEndpoints
                 if (step.Length == 0 && mode.Length == 0 && effect.Length == 0 && cause.Length == 0 && G(5).Length == 0) continue;
                 if (!Score(G(5), out var sev) || !Score(G(9), out var occ) || !Score(G(11), out var det)) continue;
                 if (step.Length == 0 || mode.Length == 0 || effect.Length == 0 || cause.Length == 0) continue;
-                var cls = G(6) is "SC" or "CC" ? G(6) : "none";
+                var typed = G(6);
+                var cls = typed is "SC" or "CC" ? typed : sev >= 9 ? "CC" : "none";
                 var ap = G(13) is "H" or "M" or "L" ? G(13) : PlanningRules.ActionPriority(sev, occ, det);
                 var rpn = int.TryParse(G(12), out var n) ? n : sev * occ * det;
                 db.Add(new PfmeaLine

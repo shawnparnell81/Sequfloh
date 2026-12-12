@@ -27,7 +27,17 @@ describe("planning sheets", () => {
     expect(fromDateInput("")).toBe("");
   });
 
-  it("adds and removes rows without losing the rows outside the grid", () => {
+    it("fills Class with CC when FMEA severity is 9 or 10 and leaves the cell editable", () => {
+      const sheet: SheetPage = { ...grid(), rows: [{ number: 2, cells: [row(2, "input", "", 5).cells[0], row(2, "input", "SC", 6).cells[0]] }] };
+      const high = setCell(sheet, 2, 5, "9");
+      expect(high.rows[0].cells.find((c) => c.col === 6)?.text).toBe("CC");
+      expect(high.rows[0].cells.find((c) => c.col === 6)?.kind).toBe("input");
+      expect(setCell(high, 2, 6, "SC").rows[0].cells.find((c) => c.col === 6)?.text).toBe("SC");
+      expect(setCell(sheet, 2, 5, "8").rows[0].cells.find((c) => c.col === 6)?.text).toBe("SC");
+      expect(setCell(sheet, 2, 5, "10").rows[0].cells.find((c) => c.col === 6)?.text).toBe("CC");
+    });
+
+    it("adds and removes rows without losing the rows outside the grid", () => {
     const added = addGridRow(grid());
     expect(added.gridLast).toBe(4);
     expect(added.rows.map((r) => r.number)).toEqual([1, 2, 3, 4, 5]);

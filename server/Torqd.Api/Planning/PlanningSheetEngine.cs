@@ -61,9 +61,36 @@ public static class PlanningSheetEngine
             if (cell.HasFormula || cell.Style.Protection.Locked) continue;
             Write(cell, i.Value);
         }
+        MarkCritical(wb);
         TryRecalc(wb);
         foreach (var ws in wb.Worksheets) Wb.Lock(ws);
         return Wb.Bytes(wb);
+    }
+
+    /// <summary>Severity 9 or 10 fills a blank Class cell with CC. A class the person already typed is left as they typed it.</summary>
+    static void MarkCritical(XLWorkbook wb)
+    {
+        foreach (var ws in wb.Worksheets.Where(w => w.Name.Contains("FMEA", StringComparison.OrdinalIgnoreCase)))
+        {
+            var (first, last) = FindGrid(ws);
+            if (first is null || last is null) continue;
+            for (var r = first.Value; r <= last.Value; r++)
+            {
+                var severity = ws.Cell(r, 5);
+                if (severity.HasFormula || !IsNineOrTen(severity)) continue;
+                var cls = ws.Cell(r, 6);
+                if (cls.HasFormula || cls.Style.Protection.Locked || !string.IsNullOrWhiteSpace(cls.GetString())) continue;
+                cls.Value = "CC";
+            }
+        }
+    }
+
+    static bool IsNineOrTen(IXLCell cell)
+    {
+        if (cell.IsEmpty()) return false;
+        if (cell.TryGetValue(out double n) && n is 9 or 10) return true;
+        var text = cell.GetString().Trim();
+        return text is "9" or "10";
     }
 
     static Sheet ReadSheet(IXLWorksheet ws)
