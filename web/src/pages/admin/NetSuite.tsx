@@ -12,7 +12,11 @@ type Profile = {
   hasCertificate: boolean; certificateNotAfter: string | null; configured: boolean;
   suiteTalkHost: string | null; restletUrl: string | null;
 };
-type Settings = { active: ProfileName; profiles: Profile[] };
+type Settings = { active: ProfileName | null; profiles: Profile[] };
+type Run = { id: string; direction: string; kind: string; startedAt: string; finishedAt: string | null; read: number; added: number; updated: number; linked: number; outcome: string; message: string | null; startedByName: string | null };
+type NsStatus = { configured: boolean; enabled: boolean; account: string | null; sandbox: boolean; syncMinutes: number; writeBackEnabled: boolean; writeBackReady: boolean; counts: { kind: string; total: number; linked: number }[]; queued: number };
+type Outbox = { id: string; kind: string; externalId: string; recordType: string; status: string; attempts: number; lastError: string | null; erpId: string | null; createdAt: string; createdByName: string; sentAt: string | null };
+const KIND: Record<string, string> = { item: "Items → Part Master", vendor: "Vendors → Suppliers", customer: "Customers → Customers", rma: "Return authorizations → Complaints" };
 type Draft = Profile & {
   clientId: string; certificateId: string; privateKeyPem: string;
   consumerKey: string; consumerSecret: string; tokenId: string; tokenSecret: string;
@@ -27,48 +31,79 @@ export function NetSuiteAdmin() {
   const { can } = useAuth();
   const manage = can("erp.manage");
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [shown, setShown] = useState<ProfileName>("sandbox");
+  const [editing, setEditing] = useState<ProfileName>("sandbox");
+  const [active, setActive] = useState<ProfileName | null>(null);
   const [drafts, setDrafts] = useState<Record<ProfileName, Draft> | null>(null);
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [outbox, setOutbox] = useState<Outbox[]>([]);
+  const [status, setStatus] = useState<NsStatus | null>(null);
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
-  const [kind, setKind] = useState("rsa4096");
-  const load = (keep?: ProfileName) => api<Settings>("/api/netsuite/settings").then((s) => {
-    setSettings(s);
-    setShown(keep ?? s.active);
-    setDrafts({ sandbox: emptyDraft(s.profiles.find((p) => p.profile === "sandbox")!), production: emptyDraft(s.profiles.find((p) => p.profile === "production")!) });
-  }).catch((e) => setError(e.message));
+  const [kind, setKind] = useState("p256");
+  const load = () => {
+    api<Settings>("/api/netsuite/settings").then((s) => {
+      setSettings(s);
+      setActive(s.active);
+      setDrafts((d) => d ?? { sandbox: emptyDraft(s.profiles.find((p) => p.profile === "sandbox")!), production: emptyDraft(s.profiles.find((p) => p.profile === "production")!) });
+    }).catch((e) => setError(e.message));
+    api<Run[]>("/api/netsuite/runs").then(setRuns).catch(() => undefined);
+    api<Outbox[]>("/api/netsuite/outbox").then(setOutbox).catch(() => undefined);
+    api<NsStatus>("/api/netsuite/status").then(setStatus).catch(() => undefined);
+  };
   useEffect(() => { load(); }, []);
-  const draft = drafts?.[shown];
-  const set = (patch: Partial<Draft>) => setDrafts((d) => d ? { ...d, [shown]: { ...d[shown], ...patch } } : d);
+  const draft = drafts?.[editing];
+  const savedProfile = settings?.profiles.find((p) => p.profile === editing);
+  const callsOn = savedProfile?.enabled === true && savedProfile.configured;
+  const set = (patch: Partial<Draft>) => setDrafts((d) => d ? { ...d, [editing]: { ...d[editing], ...patch } } : d);
+  const chooseActive = async (profile: ProfileName) => {
+    setBusy(true); setError("");
+    try { const s = await api<Settings>("/api/netsuite/active", { method: "PUT", body: { profile } }); setSettings(s); setActive(s.active); }
+    catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
   const save = async () => {
     if (!draft) return;
     setBusy(true); setError(""); setMsg(""); setResult(null);
     try {
-      const s = await api<Settings>("/api/netsuite/settings", { method: "PUT", body: { active: shown, profile: draft } });
+      const s = await api<Settings>("/api/netsuite/settings", { method: "PUT", body: { profile: draft } });
       setSettings(s);
-      setDrafts({ sandbox: emptyDraft(s.profiles.find((p) => p.profile === "sandbox")!), production: emptyDraft(s.profiles.find((p) => p.profile === "production")!) });
+      setActive(s.active);
+      const saved = editing;
+      setDrafts((d) => {
+        if (!d) return d;
+        const server = s.profiles.find((p) => p.profile === saved)!;
+        return { ...d, [saved]: emptyDraft(server) };
+      });
       setMsg("Saved.");
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const test = async () => {
     setBusy(true); setError(""); setMsg(""); setResult(null);
-    try { setResult(await api<TestResult>("/api/netsuite/test", { method: "POST", body: { profile: shown } })); }
+    try { setResult(await api<TestResult>("/api/netsuite/test", { method: "POST", body: { profile: editing } })); load(); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const generate = async () => {
     setBusy(true); setError(""); setMsg("");
     try {
-      const r = await api<{ pem: string; certificateNotAfter: string }>("/api/netsuite/certificate", { method: "POST", body: { profile: shown, kind } });
+      const r = await api<{ pem: string; certificateNotAfter: string; certificateIdCleared: boolean }>("/api/netsuite/certificate", { method: "POST", body: { profile: editing, kind } });
       downloadPem(r.pem);
-      setMsg("Certificate created. The public certificate downloaded. Upload that file in NetSuite. The private key stays here.");
-      await load(shown);
+      const s = await api<Settings>("/api/netsuite/settings");
+      const generated = editing;
+      setSettings(s);
+      setDrafts((d) => {
+        if (!d) return d;
+        const server = s.profiles.find((p) => p.profile === generated)!;
+        return { ...d, [generated]: { ...d[generated], hasPrivateKey: server.hasPrivateKey, hasCertificate: server.hasCertificate, certificateNotAfter: server.certificateNotAfter, certificateId: "", certificateIdMask: server.certificateIdMask, privateKeyPem: "" } };
+      });
+      setMsg(r.certificateIdCleared
+        ? "Certificate created and downloaded. The previous certificate ID was cleared so sign-in does not use the old one. Upload this file in NetSuite, then paste the new Certificate ID and save."
+        : "Certificate created. The public certificate downloaded. Upload that file in NetSuite, then paste the Certificate ID. The private key stays here.");
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const downloadSaved = async () => {
     setError("");
-    const res = await fetch(`/api/netsuite/certificate?profile=${shown}`, { credentials: "same-origin", headers: { "X-Torqd": "1" } });
+    const res = await fetch(`/api/netsuite/certificate?profile=${editing}`, { credentials: "same-origin", headers: { "X-Torqd": "1" } });
     if (!res.ok) { setError("There is no certificate to download yet."); return; }
     downloadPem(await res.text());
   };
@@ -80,16 +115,21 @@ export function NetSuiteAdmin() {
     <AdminFrame title="NetSuite" actions={manage ? <button className="btn primary" disabled={busy || !draft} onClick={save}>Save</button> : undefined}>
       {error && <div className="error" onClick={() => setError("")}>{error}</div>}
       {msg && <p className="save-note">{msg}</p>}
-      <p className="muted">Inventory, warehouse, shipping and receiving stay in NetSuite. This page stores the connection and can test it. It does not sync records.</p>
+      <p className="muted">Inventory, warehouse, shipping and receiving stay in NetSuite. Pulls and write-backs stay off until Enabled is ticked and saved.</p>
       {draft && settings && <>
         <div className="setting-row">
-          <div><b>Active connection</b><small>Sandbox and production are stored separately. Only the one selected here is used when you test. Nothing runs on its own.</small></div>
-          <label className="check"><input type="radio" name="ns-active" checked={shown === "sandbox"} onChange={() => { setShown("sandbox"); setResult(null); }} /> Sandbox</label>
-          <label className="check"><input type="radio" name="ns-active" checked={shown === "production"} onChange={() => { setShown("production"); setResult(null); }} /> Production</label>
+          <div><b>Connection you are editing</b><small>Switching this only changes the form. It does not change which connection is active.</small></div>
+          <label className="check"><input type="radio" name="ns-edit" checked={editing === "sandbox"} onChange={() => { setEditing("sandbox"); setResult(null); }} /> Sandbox</label>
+          <label className="check"><input type="radio" name="ns-edit" checked={editing === "production"} onChange={() => { setEditing("production"); setResult(null); }} /> Production</label>
+        </div>
+        <div className="setting-row">
+          <div><b>Active connection</b><small>Only this one is used by the schedule. It changes only when you choose it here.{active ? "" : " None is active yet."}</small></div>
+          <label className="check"><input type="radio" name="ns-active" checked={active === "sandbox"} onChange={() => chooseActive("sandbox")} /> Sandbox</label>
+          <label className="check"><input type="radio" name="ns-active" checked={active === "production"} onChange={() => chooseActive("production")} /> Production</label>
         </div>
         {manage ? <div className="company-form">
           <div className="setting-row">
-            <div><b>Enabled</b><small>Starts unticked. Ticking it does not read or write anything in NetSuite.</small></div>
+            <div><b>Enabled</b><small>Starts unticked. While it is off, nothing calls NetSuite. After you save it on, pull and the schedule can run.</small></div>
             <label className="check"><input type="checkbox" checked={draft.enabled} onChange={(e) => set({ enabled: e.target.checked })} aria-label="Enabled" /> Enabled</label>
           </div>
           <div className="setting-row">
@@ -118,11 +158,11 @@ export function NetSuiteAdmin() {
             <div className="setting-row">
               <div><b>Create a certificate</b><small>TORQ'D makes the key pair and a self-signed certificate, keeps the private key, and downloads the public certificate for you to upload in NetSuite. {draft.certificateNotAfter ? `The saved certificate expires ${fmtDate(draft.certificateNotAfter)}.` : "No certificate is stored yet."}</small></div>
               <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Certificate key type">
-                <option value="rsa4096">RSA 4096 (PS256)</option>
-                <option value="rsa3072">RSA 3072 (PS256)</option>
                 <option value="p256">EC P-256 (ES256)</option>
                 <option value="p384">EC P-384 (ES384)</option>
                 <option value="p521">EC P-521 (ES512)</option>
+                <option value="rsa4096">RSA 4096 (PS256)</option>
+                <option value="rsa3072">RSA 3072 (PS256)</option>
               </select>
               <button className="btn" type="button" disabled={busy} onClick={generate}>Generate</button>
               {draft.hasCertificate && <button className="btn" type="button" disabled={busy} onClick={downloadSaved}>Download public certificate</button>}
@@ -143,13 +183,34 @@ export function NetSuiteAdmin() {
           </div>
           {draft.restletScriptId.trim() && draft.restletDeployId.trim() && draft.accountId.trim() && <p className="muted">RESTlet URL {`https://${hostFor(draft.accountId)}.restlets.api.netsuite.com/app/site/hosting/restlet.nl?script=${encodeURIComponent(draft.restletScriptId.trim())}&deploy=${encodeURIComponent(draft.restletDeployId.trim())}`}</p>}
           <div className="qms-moves no-print">
-            <button className="btn" type="button" disabled={busy || !settings.profiles.find((p) => p.profile === shown)?.configured} onClick={test}>Test connection</button>
+            {!callsOn && <p className="muted">Turn on Enabled and save before testing, pulling, or sending. Nothing is called while it is off.</p>}
+            <button className="btn" type="button" disabled={busy || !callsOn} onClick={test}>Test connection</button>
+            <button className="btn primary" type="button" disabled={busy || !callsOn} onClick={async () => { setBusy(true); setError(""); try { await api("/api/netsuite/sync", { method: "POST", body: { full: false, profile: editing } }); setMsg("Pulled from NetSuite."); load(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}>{busy ? "Working…" : "Pull now"}</button>
+            <button className="btn" type="button" disabled={busy || !callsOn} onClick={() => confirm("Read every record again from the start? This can take a few minutes.") && (async () => { setBusy(true); setError(""); try { await api("/api/netsuite/sync", { method: "POST", body: { full: true, profile: editing } }); setMsg("Full pull finished."); load(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } })()}>Full pull</button>
+            <button className="btn" type="button" disabled={busy || !callsOn || !status?.writeBackEnabled} onClick={async () => { setBusy(true); setError(""); try { await api("/api/netsuite/push", { method: "POST", body: { profile: editing } }); setMsg("Sent the queue to NetSuite."); load(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }}>Send queued</button>
           </div>
           {result && <div>
             <p><b>Sign-in: {result.auth.ok ? "Succeeded" : "Failed"}.</b> {result.auth.message}</p>
             {result.read && <p><b>Read: {result.read.ok ? "Succeeded" : "Failed"}.</b> {result.read.message}</p>}
           </div>}
-        </div> : <Summary p={settings.profiles.find((p) => p.profile === shown)!} />}
+        </div> : <Summary p={settings.profiles.find((p) => p.profile === editing)!} />}
+        {status && <>
+          <div className="section-label">Records from NetSuite</div>
+          <table className="grid-table"><thead><tr><th>What</th><th className="num">Read</th><th className="num">Matched in TORQD</th></tr></thead>
+            <tbody>{Object.keys(KIND).map((k) => { const c = status.counts.find((x) => x.kind === k); return <tr key={k} className="static"><td>{KIND[k]}</td><td className="num">{c?.total ?? 0}</td><td className="num">{c?.linked ?? 0}</td></tr>; })}</tbody></table>
+        </>}
+        <div className="section-label">Sync log</div>
+        {runs.length === 0 ? <p className="muted">Nothing has run yet.</p> : (
+          <table className="grid-table"><thead><tr><th>Started</th><th>What</th><th className="num">Read</th><th className="num">New</th><th className="num">Updated</th><th className="num">Matched</th><th>Result</th><th>By</th></tr></thead>
+            <tbody>{runs.map((r) => <tr key={r.id} className="static"><td>{fmtDate(r.startedAt)}</td><td>{r.direction === "push" ? "Send to NetSuite" : KIND[r.kind] ?? r.kind}</td><td className="num">{r.read}</td><td className="num">{r.added}</td><td className="num">{r.updated}</td><td className="num">{r.linked}</td>
+              <td><b className={r.outcome === "ok" ? "t-ok" : r.outcome === "failed" ? "t-bad" : "t-mute"}>{r.outcome}</b>{r.message && <div className="muted">{r.message}</div>}</td><td>{r.startedByName ?? "—"}</td></tr>)}</tbody></table>
+        )}
+        <div className="section-label">Write-back queue</div>
+        {outbox.length === 0 ? <p className="muted">Nothing queued. An MRB scrap disposition can be sent from its NCR once Enabled is on.</p> : (
+          <table className="grid-table"><thead><tr><th>Queued</th><th>What</th><th>External ID</th><th>Status</th><th className="num">Tries</th><th>NetSuite id</th></tr></thead>
+            <tbody>{outbox.map((o) => <tr key={o.id} className="static"><td>{fmtDate(o.createdAt)} · {o.createdByName}</td><td>{o.recordType}</td><td className="mono">{o.externalId}</td>
+              <td><b className={o.status === "sent" ? "t-ok" : o.status === "failed" ? "t-bad" : "t-warn"}>{o.status}</b>{o.lastError && <div className="muted">{o.lastError}</div>}</td><td className="num">{o.attempts}</td><td className="mono">{o.erpId ?? "—"}</td></tr>)}</tbody></table>
+        )}
         <SetupHelp />
       </>}
     </AdminFrame>
@@ -198,11 +259,11 @@ function SetupHelp() {
       </div></div>
       <div className="setting-row"><div>
         <b>OAuth 2.0 machine-to-machine</b>
-        <small>1. Setup &gt; Company &gt; Enable Features. SuiteCloud subtab, Manage Authentication: tick OAuth 2.0. If you will call RESTlets, also tick Client SuiteScript and Server SuiteScript on that subtab. 2. Setup &gt; Company &gt; Setup Tasks &gt; Enable Features. SuiteCloud subtab, SuiteTalk (Web Services): tick REST Web Services. On the Analytics subtab, tick SuiteAnalytics Workbook. 3. Setup &gt; Users/Roles &gt; Manage Roles. Open the role. Permissions subtab, Setup subtab: add Log in using OAuth 2.0 Access Tokens at Full, and REST Web Services at Full. Permissions subtab, Reports subtab: add SuiteAnalytics Workbook at Edit. Do not use the Administrator role for the integration. 4. Setup &gt; Integration &gt; Manage Integrations &gt; New. State: Enabled. Authentication subtab: tick Client Credentials (Machine to Machine) Grant. Tick REST Web Services, and tick RESTlets only if you ticked RESTlets here. Leave Token-based Authentication unticked for this method. Save and copy the Client ID. It is shown only that once. This sign-in does not send the client secret. 5. Generate the certificate on this page, or make one that is x.509, RSA 3072 or 4096 or EC 256, 384, or 521 bits, valid for at most two years. Upload the public file at Setup &gt; Integration &gt; Manage Authentication &gt; OAuth 2.0 Client Credentials (M2M) Setup, Create New. Choose the entity, the role, and this application. Copy the Certificate ID from that list into Certificate ID here. The private key stays in TORQ'D. A sandbox mapping is cleared when the sandbox is refreshed, and it is not copied from production, so set the mapping up in each account.</small>
+        <small>1. Setup &gt; Company &gt; Enable Features. SuiteCloud subtab, Manage Authentication: tick OAuth 2.0. If you will call RESTlets, also tick Client SuiteScript and Server SuiteScript on that subtab. 2. Setup &gt; Company &gt; Setup Tasks &gt; Enable Features. SuiteCloud subtab, SuiteTalk (Web Services): tick REST Web Services. On the Analytics subtab, tick SuiteAnalytics Workbook. 3. Setup &gt; Users/Roles &gt; Manage Roles. Open the role. Permissions subtab, Setup subtab: add Log in using OAuth 2.0 Access Tokens at Full, and REST Web Services at Full. Permissions subtab, Reports subtab: add SuiteAnalytics Workbook at Edit. Permissions subtab, Lists subtab: add Subsidiaries at View. Do not use the Administrator role for the integration user. 4. Setup &gt; Integration &gt; Manage Integrations &gt; New. State: Enabled. Authentication subtab: tick Client Credentials (Machine to Machine) Grant. Tick REST Web Services, and tick RESTlets only if you ticked RESTlets here. Leave Token-based Authentication unticked for this method. Save and copy the Client ID. It is shown only that once. This sign-in does not send the client secret. 5. The certificate mapping is created by an Administrator, or by a role with OAuth 2.0 Authorized Applications Management. That permission requires two-factor authentication. Go to Setup &gt; Integration &gt; Manage Authentication &gt; OAuth 2.0 Client Credentials (M2M) Setup, Create New. Choose the entity, the role, and this application, and upload the public certificate. You can have five active certificates for each integration, entity, and role. A revoked or expired certificate cannot be reused. Make a new mapping. Copy the Certificate ID into this page. The default certificate TORQ'D generates is EC P-256 (ES256). RSA is RSA-PSS. .NET's PSS salt length is the SHA-256 hash length (32 bytes). Oracle's OpenSSL sample uses salt length 64, which this app cannot set. If NetSuite rejects a TORQ'D RSA certificate, use the OpenSSL command below and paste that private key here. A sandbox mapping is cleared when the sandbox is refreshed, and it is not copied from production, so set the mapping up in each account.</small>
       </div></div>
       <div className="setting-row"><div>
         <b>Token-based authentication</b>
-        <small>Use this only for an integration that already exists. Starting in NetSuite 2027.1, new TBA integrations cannot be created for REST web services, SOAP, or RESTlets. Support for existing TBA integrations is planned to end, tentatively in 2028.2. 1. Setup &gt; Company &gt; Enable Features. SuiteCloud tab, Manage Authentication: tick Token-based Authentication. 2. Setup &gt; Integration &gt; Manage Integrations &gt; New. Authentication tab: tick Token-based Authentication. Save and copy the consumer key and consumer secret. They are shown only that once. 3. Setup &gt; Users/Roles &gt; Access Tokens &gt; New. Choose the application, the user, and the role. Copy the token ID and token secret. They are shown only that once. 4. The role needs, at Setup &gt; Users/Roles &gt; User Management &gt; Manage Roles: Setup subtab, REST Web Services at Full and Log in using Access Tokens at Full; Reports subtab, SuiteAnalytics Workbook at Edit. The realm sent with each call is the account ID in capitals with an underscore, for example 1234567_SB1.</small>
+        <small>Use this only for an integration that already exists. Starting in NetSuite 2027.1, new TBA integrations cannot be created for REST web services, SOAP, or RESTlets. Support for existing TBA integrations is planned to end, tentatively in 2028.2. 1. Setup &gt; Company &gt; Enable Features. SuiteCloud tab, Manage Authentication: tick Token-based Authentication. 2. Setup &gt; Integration &gt; Manage Integrations &gt; New. Authentication tab: tick Token-based Authentication. Save and copy the consumer key and consumer secret. They are shown only that once. 3. Setup &gt; Users/Roles &gt; Access Tokens &gt; New. Choose the application, the user, and the role. Copy the token ID and token secret. They are shown only that once. 4. The role needs, at Setup &gt; Users/Roles &gt; User Management &gt; Manage Roles: Setup subtab, REST Web Services at Full and Log in using Access Tokens at Full; Reports subtab, SuiteAnalytics Workbook at Edit; Lists subtab, Subsidiaries at View. The realm sent with each call is the account ID in capitals with an underscore, for example 1234567_SB1.</small>
       </div></div>
       <div className="setting-row"><div>
         <b>RESTlet script and deploy</b>
@@ -210,7 +271,11 @@ function SetupHelp() {
       </div></div>
       <div className="setting-row"><div>
         <b>Test connection</b>
-        <small>It works only after the fields for the chosen method are saved. Sign-in is reported on its own. Then one SuiteQL read runs (POST /services/rest/query/v1/suiteql, Prefer: transient, limit 1, offset 0). If sign-in works and the role cannot run that read, both results are shown. Nothing else is called.</small>
+        <small>It runs only after Enabled is ticked and saved. Sign-in is reported on its own. Then one SuiteQL read runs (POST /services/rest/query/v1/suiteql, Prefer: transient, limit 1, offset 0, SELECT id FROM subsidiary). A 400 or a 403 after sign-in is shown as a permission problem, including a missing Subsidiaries view. While Enabled is off, nothing calls NetSuite.</small>
+      </div></div>
+      <div className="setting-row"><div>
+        <b>OpenSSL, if you make the certificate yourself</b>
+        <small>EC P-256: openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 365 -out public.pem -keyout private.pem. EC P-521: openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:secp521r1 -pkeyopt ec_param_enc:named_curve -nodes -days 365 -out public.pem -keyout private.pem. RSA-PSS: openssl req -new -x509 -newkey rsa:4096 -keyout private.pem -sigopt rsa_padding_mode:pss -sha256 -sigopt rsa_pss_saltlen:64 -out public.pem -nodes -days 365. Upload public.pem. Paste private.pem here.</small>
       </div></div>
     </details>
   );

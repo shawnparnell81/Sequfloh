@@ -21,6 +21,16 @@ public class NetSuiteClient(IHttpClientFactory http, NetSuiteAuth auth, TimeProv
     /// <summary>Tests set this to zero so retries do not wait.</summary>
     public static TimeSpan BaseDelay = TimeSpan.FromSeconds(1);
 
+    /// <summary>Creates or updates by external id. Used only for the MRB write-back, and only after Enabled is on.</summary>
+    public async Task<string?> UpsertByExternalIdAsync(NetSuiteOptions o, string type, string externalId, JsonObject body, CancellationToken ct = default)
+    {
+        using var res = await SendAsync(o, HttpMethod.Put, $"{RecordPath}{Uri.EscapeDataString(type.Trim())}/eid:{Uri.EscapeDataString(externalId.Trim())}", body, ct);
+        var loc = res.Headers.Location?.ToString();
+        if (string.IsNullOrEmpty(loc)) return null;
+        var last = loc.TrimEnd('/').Split('/').Last();
+        return last.StartsWith("eid:", StringComparison.Ordinal) ? null : Uri.UnescapeDataString(last);
+    }
+
     public async Task<List<JsonObject>> QueryAsync(NetSuiteOptions o, string suiteQl, IReadOnlyList<string>? parameters = null, int maxRows = SuiteQlMaxRows, CancellationToken ct = default)
     {
         var rows = new List<JsonObject>();
@@ -78,8 +88,8 @@ public class NetSuiteClient(IHttpClientFactory http, NetSuiteAuth auth, TimeProv
             var authFailed = e.Code is "TOKEN_REFUSED" or "BAD_KEY" or "NOT_CONFIGURED" || (e.Status == 401 && !signedIn);
             if (authFailed)
                 return new NetSuiteTestResult(false, new NetSuiteStep(false, e.Message, e.Code), null);
-            var hint = e.Status == 403
-                ? " Sign-in worked. The role is missing a permission for this read (REST Web Services, the login permission for this sign-in method, or SuiteAnalytics Workbook)."
+            var hint = e.Status is 400 or 403
+                ? " Sign-in worked. The role may be missing a permission for this read (REST Web Services, the login permission for this sign-in method, SuiteAnalytics Workbook, or Subsidiaries at View)."
                 : "";
             return new NetSuiteTestResult(false, new NetSuiteStep(true, o.IsM2M
                 ? "Signed in. NetSuite issued an access token."
@@ -115,7 +125,10 @@ public class NetSuiteClient(IHttpClientFactory http, NetSuiteAuth auth, TimeProv
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             if (transient) req.Headers.TryAddWithoutValidation("Prefer", "transient");
             if (body is not null)
+            {
                 req.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+                if (!transient) req.Headers.TryAddWithoutValidation("X-NetSuite-PropertyNameValidation", "Error");
+            }
             HttpResponseMessage res;
             try { res = await http.CreateClient("netsuite").SendAsync(req, ct); }
             catch (HttpRequestException e) when (attempt < MaxAttempts)
@@ -136,7 +149,7 @@ public class NetSuiteClient(IHttpClientFactory http, NetSuiteAuth auth, TimeProv
                 continue;
             }
             var (detail, code) = ParseError(text);
-            var retryable = status == 429 || string.Equals(code, "CONCURRENCY_LIMIT_EXCEEDED", StringComparison.OrdinalIgnoreCase);
+            var retryable = status == 429 || status >= 500 || string.Equals(code, "CONCURRENCY_LIMIT_EXCEEDED", StringComparison.OrdinalIgnoreCase);
             if (retryable && attempt < MaxAttempts)
             {
                 var wait = Backoff(attempt, res.Headers.RetryAfter);

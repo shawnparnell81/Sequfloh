@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Torqd.Api.Data;
 
 namespace Torqd.Api.Erp;
@@ -46,16 +47,33 @@ public record NetSuiteProfileInput(
     string? ConsumerKey, string? ConsumerSecret, string? TokenId, string? TokenSecret);
 
 /// <summary>Reads and writes the two connection profiles. Secret fields are encrypted with the data-protection keys already kept in the database.</summary>
-public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protection)
+public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protection, IOptions<NetSuiteEnvSettings> env)
 {
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     const string Purpose = "Torqd.NetSuite.Secrets.v1";
     IDataProtector Protector => protection.CreateProtector(Purpose);
 
-    public async Task<string> ActiveProfileAsync(CancellationToken ct = default)
+    public async Task<string?> ActiveProfileAsync(CancellationToken ct = default)
     {
         var active = await db.NetSuiteProfiles.AsNoTracking().Where(p => p.IsActive).Select(p => p.Profile).FirstOrDefaultAsync(ct);
-        return active is "production" or "sandbox" ? active : "sandbox";
+        return active is "production" or "sandbox" ? active : null;
+    }
+
+    /// <summary>The profile to call, if one is named. Credentials come from that saved profile, or from NetSuite__* when the profile has none. Enabled is only the tick box.</summary>
+    public async Task<NetSuiteOptions> ResolveAsync(string? profile, CancellationToken ct = default)
+    {
+        if (profile is not ("sandbox" or "production")) profile = await ActiveProfileAsync(ct);
+        var row = profile is null ? null : await db.NetSuiteProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.Profile == profile, ct);
+        var saved = row is null ? null : ToOptions(row, Unprotect(row.Secrets));
+        var o = saved is { Configured: true } ? saved : FromEnv(env.Value, profile ?? "sandbox");
+        if (saved is { Configured: false })
+        {
+            o.Profile = saved.Profile;
+            if (!env.Value.Configured) o = saved;
+        }
+        o.Enabled = row?.Enabled ?? false;
+        ApplyEnvWriteBack(o, env.Value);
+        return o;
     }
 
     public async Task<NetSuiteOptions?> LoadAsync(string? profile, CancellationToken ct = default)
@@ -68,15 +86,24 @@ public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protectio
     public async Task<object> PublicAsync(CancellationToken ct = default)
     {
         var rows = await db.NetSuiteProfiles.AsNoTracking().ToListAsync(ct);
-        var active = rows.FirstOrDefault(r => r.IsActive)?.Profile ?? "sandbox";
+        var active = rows.FirstOrDefault(r => r.IsActive)?.Profile;
         NetSuiteProfile? Row(string name) => rows.FirstOrDefault(r => r.Profile == name);
         return new { active, profiles = new[] { Public(Row("sandbox"), "sandbox"), Public(Row("production"), "production") } };
     }
 
-    public async Task SaveAsync(string active, NetSuiteProfileInput input, string who, CancellationToken ct)
+    public async Task SetActiveAsync(string profile, CancellationToken ct)
+    {
+        if (profile is not ("sandbox" or "production")) throw new NetSuiteException("Choose the sandbox or the production connection.", "BAD_PROFILE");
+        var rows = await db.NetSuiteProfiles.ToListAsync(ct);
+        if (rows.All(r => r.Profile != profile))
+            db.NetSuiteProfiles.Add(new NetSuiteProfile { Profile = profile, IsActive = true, ScopeRestWebServices = true });
+        foreach (var r in rows) r.IsActive = r.Profile == profile;
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task SaveAsync(NetSuiteProfileInput input, string who, CancellationToken ct)
     {
         if (input.Profile is not ("sandbox" or "production")) throw new NetSuiteException("Choose the sandbox or the production connection.", "BAD_PROFILE");
-        if (active is not ("sandbox" or "production")) throw new NetSuiteException("Choose which connection is active.", "BAD_PROFILE");
         var auth = input.AuthMethod == "tba" ? "tba" : "m2m";
         var account = (input.AccountId ?? "").Trim();
         if (account.Length > 0 && !AccountOk(account)) throw new NetSuiteException("The account ID can only use letters, digits, an underscore, or a hyphen.", "BAD_ACCOUNT");
@@ -89,13 +116,14 @@ public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protectio
         var bag = Unprotect(row.Secrets);
         bag.ClientId = Keep(input.ClientId, bag.ClientId);
         bag.CertificateId = Keep(input.CertificateId, bag.CertificateId);
-        var newKey = NormalizeKey(input.PrivateKeyPem);
-        if (newKey.Length > 0)
+        var pasted = NormalizeKey(input.PrivateKeyPem);
+        if (pasted.Length > 0)
         {
+            var newKey = PrivateKeyBlock(pasted) ?? pasted;
             try { _ = NetSuiteAuth.CreateAssertion(new NetSuiteOptions { AccountId = "1", ClientId = "c", CertificateId = "k", PrivateKeyPem = newKey, Scope = "rest_webservices" }, DateTimeOffset.UnixEpoch); }
             catch (NetSuiteException e) when (e.Code == "BAD_KEY") { throw; }
             if (!KeyMatches(row.CertificatePem, newKey)) { row.CertificatePem = ""; row.CertificateNotAfter = null; }
-            ApplyEmbeddedCert(newKey, row);
+            ApplyEmbeddedCert(pasted, row);
             bag.PrivateKeyPem = newKey;
         }
         bag.ConsumerKey = Keep(input.ConsumerKey, bag.ConsumerKey);
@@ -112,14 +140,10 @@ public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protectio
         row.Secrets = Protect(bag);
         row.UpdatedAt = DateTime.UtcNow;
         row.UpdatedByName = who;
-        var others = await db.NetSuiteProfiles.Where(p => p.Profile != row.Profile).ToListAsync(ct);
-        row.IsActive = row.Profile == active;
-        foreach (var other in others) other.IsActive = other.Profile == active;
-        if (!row.IsActive && others.All(o => !o.IsActive)) row.IsActive = true;
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<(string Pem, DateTimeOffset NotAfter)> GenerateAsync(string profile, string kind, string who, CancellationToken ct)
+    public async Task<(string Pem, DateTimeOffset NotAfter, bool CertificateIdCleared)> GenerateAsync(string profile, string kind, string who, CancellationToken ct)
     {
         if (profile is not ("sandbox" or "production")) throw new NetSuiteException("Choose the sandbox or the production connection.", "BAD_PROFILE");
         if (!NetSuiteCertificate.Kinds.Contains(kind)) throw new NetSuiteException("Choose RSA 4096, RSA 3072, P-256, P-384, or P-521.", "BAD_KEY");
@@ -131,7 +155,10 @@ public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protectio
             db.NetSuiteProfiles.Add(row);
         }
         var bag = Unprotect(row.Secrets);
+        var clearedId = !string.IsNullOrWhiteSpace(bag.CertificateId);
         bag.PrivateKeyPem = key;
+        // The new key does not match the Certificate ID already stored. Leave that id blank until the new certificate is mapped in NetSuite.
+        if (clearedId) bag.CertificateId = "";
         row.Secrets = Protect(bag);
         row.CertificatePem = pem;
         row.CertificateNotAfter = notAfter.UtcDateTime;
@@ -140,13 +167,29 @@ public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protectio
         row.UpdatedByName = who;
         if (!await db.NetSuiteProfiles.AnyAsync(p => p.IsActive, ct)) row.IsActive = true;
         await db.SaveChangesAsync(ct);
-        return (pem, notAfter);
+        return (pem, notAfter, clearedId);
     }
 
     public async Task<string?> CertificatePemAsync(string profile, CancellationToken ct)
     {
         var pem = await db.NetSuiteProfiles.AsNoTracking().Where(p => p.Profile == profile).Select(p => p.CertificatePem).FirstOrDefaultAsync(ct);
         return string.IsNullOrWhiteSpace(pem) ? null : pem;
+    }
+
+    static NetSuiteOptions FromEnv(NetSuiteEnvSettings env, string profile) => new()
+    {
+        Profile = profile, AccountId = env.AccountId.Trim(), AuthMethod = "m2m",
+        Scope = string.IsNullOrWhiteSpace(env.Scope) ? "rest_webservices" : env.Scope,
+        ClientId = env.ClientId.Trim(), CertificateId = env.CertificateId.Trim(), PrivateKeyPem = env.PrivateKeyPem,
+    };
+
+    static void ApplyEnvWriteBack(NetSuiteOptions o, NetSuiteEnvSettings env)
+    {
+        o.WriteBackEnabled = env.WriteBackEnabled;
+        o.ScrapAccountId = env.ScrapAccountId?.Trim() ?? "";
+        o.LocationId = env.LocationId?.Trim() ?? "";
+        o.SubsidiaryId = env.SubsidiaryId?.Trim() ?? "";
+        o.SyncMinutes = env.SyncMinutes <= 0 ? 30 : env.SyncMinutes;
     }
 
     static NetSuiteOptions ToOptions(NetSuiteProfile row, NetSuiteSecretBag bag)
@@ -232,14 +275,52 @@ public class NetSuiteSettingsStore(TorqdDb db, IDataProtectionProvider protectio
 
     static void ApplyEmbeddedCert(string pem, NetSuiteProfile row)
     {
-        if (!pem.Contains("BEGIN CERTIFICATE", StringComparison.Ordinal)) return;
-        try
+        var blocks = CertificateBlocks(pem).ToList();
+        if (blocks.Count == 0) return;
+        var key = PrivateKeyBlock(pem) ?? pem;
+        foreach (var block in blocks)
         {
-            using var cert = X509Certificate2.CreateFromPem(pem);
-            row.CertificatePem = cert.ExportCertificatePem();
-            row.CertificateNotAfter = cert.NotAfter.ToUniversalTime();
+            try
+            {
+                using var cert = X509Certificate2.CreateFromPem(block, key);
+                row.CertificatePem = cert.ExportCertificatePem();
+                row.CertificateNotAfter = cert.NotAfter.ToUniversalTime();
+                return;
+            }
+            catch (Exception e) when (e is CryptographicException or ArgumentException) { /* this certificate is not the one for the private key */ }
         }
-        catch (Exception e) when (e is CryptographicException or ArgumentException) { /* the key is kept; the certificate text was not a certificate */ }
+        throw new NetSuiteException("The certificate in that file does not match the private key.", "BAD_KEY");
+    }
+
+    static string? PrivateKeyBlock(string pem)
+    {
+        foreach (var start in new[] { "-----BEGIN PRIVATE KEY-----", "-----BEGIN EC PRIVATE KEY-----", "-----BEGIN RSA PRIVATE KEY-----" })
+        {
+            var a = pem.IndexOf(start, StringComparison.Ordinal);
+            if (a < 0) continue;
+            var end = "-----END" + start["-----BEGIN".Length..];
+            var b = pem.IndexOf(end, a, StringComparison.Ordinal);
+            if (b < 0) continue;
+            return pem[a..(b + end.Length)];
+        }
+        return null;
+    }
+
+    static IEnumerable<string> CertificateBlocks(string pem)
+    {
+        const string start = "-----BEGIN CERTIFICATE-----";
+        const string end = "-----END CERTIFICATE-----";
+        var i = 0;
+        while (true)
+        {
+            var a = pem.IndexOf(start, i, StringComparison.Ordinal);
+            if (a < 0) yield break;
+            var b = pem.IndexOf(end, a, StringComparison.Ordinal);
+            if (b < 0) yield break;
+            b += end.Length;
+            yield return pem[a..b];
+            i = b;
+        }
     }
 
     string Protect(NetSuiteSecretBag bag) => Protector.Protect(JsonSerializer.Serialize(bag, Json));

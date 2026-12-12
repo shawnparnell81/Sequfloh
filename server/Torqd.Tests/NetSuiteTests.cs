@@ -242,14 +242,14 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
     };
 
     async Task<HttpResponseMessage> Save(HttpClient admin, string auth, bool enabled = false, bool restlets = false, string script = "", string deploy = "") =>
-        await admin.PutAsJsonAsync("/api/netsuite/settings", new { active = "sandbox", profile = Profile(auth, enabled, restlets, script, deploy) });
+        await admin.PutAsJsonAsync("/api/netsuite/settings", new { profile = Profile(auth, enabled, restlets, script, deploy) });
 
     [Fact]
     public async Task Enabled_starts_off_and_secrets_are_not_returned_or_stored_in_clear()
     {
         var admin = await ns.SetupAdminAsync();
         var before = await Json(await admin.GetAsync("/api/netsuite/settings"));
-        Assert.Equal("sandbox", before.GetProperty("active").GetString());
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("active").ValueKind);
         Assert.All(before.GetProperty("profiles").EnumerateArray(), p => Assert.False(p.GetProperty("enabled").GetBoolean()));
 
         var saved = await Json(await Save(admin, "m2m", enabled: false));
@@ -268,6 +268,13 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
         Assert.DoesNotContain(FakeNetSuite.ClientId, row.Secrets);
         Assert.DoesNotContain("PRIVATE KEY", row.Secrets);
         Assert.False(row.Enabled);
+        Assert.False(row.IsActive);
+        (await admin.PutAsJsonAsync("/api/netsuite/active", new { profile = "production" })).EnsureSuccessStatusCode();
+        var afterActive = await Json(await admin.GetAsync("/api/netsuite/settings"));
+        Assert.Equal("production", afterActive.GetProperty("active").GetString());
+        (await Save(admin, "m2m")).EnsureSuccessStatusCode();
+        var still = await Json(await admin.GetAsync("/api/netsuite/settings"));
+        Assert.Equal("production", still.GetProperty("active").GetString());
     }
 
     [Fact]
@@ -279,7 +286,7 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
         Assert.Equal(JsonValueKind.Null, missing.GetProperty("read").ValueKind);
         Assert.Equal(0, ns.Fake.TokenCalls);
 
-        await Save(admin, "m2m", restlets: true);
+        await Save(admin, "m2m", enabled: true, restlets: true);
         ns.Fake.PermissionDenied = true;
         var denied = await Json(await admin.PostAsJsonAsync("/api/netsuite/test", new { profile = "sandbox" }));
         Assert.False(denied.GetProperty("ok").GetBoolean());
@@ -305,7 +312,7 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
     public async Task Tba_test_signs_the_suiteql_call_and_retries_429()
     {
         var admin = await ns.SetupAdminAsync();
-        await Save(admin, "tba", script: "6", deploy: "1");
+        await Save(admin, "tba", enabled: true, script: "6", deploy: "1");
         var saved = await Json(await admin.GetAsync("/api/netsuite/settings"));
         var sandbox = saved.GetProperty("profiles").EnumerateArray().Single(p => p.GetProperty("profile").GetString() == "sandbox");
         Assert.Equal("https://1234567-sb1.restlets.api.netsuite.com/app/site/hosting/restlet.nl?script=6&deploy=1", sandbox.GetProperty("restletUrl").GetString());
@@ -326,13 +333,20 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
     public async Task Nothing_syncs_and_no_inventory_record_is_created()
     {
         var admin = await ns.SetupAdminAsync();
-        await Save(admin, "m2m", enabled: true);
-        Assert.Equal(0, ns.Fake.TokenCalls);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/netsuite/sync", new { full = true })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/netsuite/push", new { })).StatusCode);
+        await Save(admin, "m2m", enabled: false);
+        var test = await Json(await admin.PostAsJsonAsync("/api/netsuite/test", new { profile = "sandbox" }));
+        Assert.False(test.GetProperty("auth").GetProperty("ok").GetBoolean());
+        Assert.Equal("NOT_ENABLED", test.GetProperty("auth").GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/netsuite/sync", new { full = true, profile = "sandbox" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync("/api/netsuite/push", new { profile = "sandbox" })).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsJsonAsync($"/api/ncr/{Guid.NewGuid()}/mrb/{Guid.NewGuid()}/netsuite", new { })).StatusCode);
         Assert.Equal(0, ns.Fake.QueryCalls);
         Assert.Equal(0, ns.Fake.TokenCalls);
+        await Save(admin, "m2m", enabled: true);
+        var pull = await admin.PostAsJsonAsync("/api/netsuite/sync", new { full = true, profile = "sandbox" });
+        Assert.Equal(HttpStatusCode.OK, pull.StatusCode);
+        Assert.True(ns.Fake.QueryCalls >= 4);
+        Assert.Equal(1, ns.Fake.TokenCalls);
     }
 
     [Fact]
@@ -375,4 +389,43 @@ public class NetSuiteConnectionTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/netsuite/test", new { })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync("/api/netsuite/settings", new { active = "sandbox", profile = Profile("m2m") })).StatusCode);
     }
+
+    [Fact]
+    public async Task A_new_certificate_clears_the_old_certificate_id_and_a_pasted_certificate_must_match_the_key()
+    {
+        var admin = await ns.SetupAdminAsync();
+        (await Save(admin, "m2m")).EnsureSuccessStatusCode();
+        var gen = await Json(await admin.PostAsJsonAsync("/api/netsuite/certificate", new { profile = "sandbox", kind = "p256" }));
+        Assert.True(gen.GetProperty("certificateIdCleared").GetBoolean());
+        var after = await Json(await admin.GetAsync("/api/netsuite/settings"));
+        var sandbox = after.GetProperty("profiles").EnumerateArray().Single(p => p.GetProperty("profile").GetString() == "sandbox");
+        Assert.Equal(JsonValueKind.Null, sandbox.GetProperty("certificateIdMask").ValueKind);
+
+        using var leaf = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var leafPem = CertPem(leaf, "CN=Leaf");
+        var otherPem = CertPem(other, "CN=Other");
+        var mismatch = await admin.PutAsJsonAsync("/api/netsuite/settings", new { active = "sandbox", profile = WithKey(otherPem + leaf.ExportPkcs8PrivateKeyPem()) });
+        Assert.Equal(HttpStatusCode.BadRequest, mismatch.StatusCode);
+        var matched = await admin.PutAsJsonAsync("/api/netsuite/settings", new { active = "sandbox", profile = WithKey(otherPem + leafPem + leaf.ExportPkcs8PrivateKeyPem()) });
+        Assert.Equal(HttpStatusCode.OK, matched.StatusCode);
+        var downloaded = await (await admin.GetAsync("/api/netsuite/certificate?profile=sandbox")).Content.ReadAsStringAsync();
+        using var saved = X509Certificate2.CreateFromPem(downloaded);
+        Assert.Equal(Convert.ToHexString(leaf.ExportSubjectPublicKeyInfo()), Convert.ToHexString(saved.GetECDsaPublicKey()!.ExportSubjectPublicKeyInfo()));
+    }
+
+    static string CertPem(ECDsa key, string subject)
+    {
+        var req = new CertificateRequest(subject, key, HashAlgorithmName.SHA256);
+        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(30));
+        return cert.ExportCertificatePem();
+    }
+
+    object WithKey(string pem) => new
+    {
+        profile = "sandbox", enabled = false, accountId = FakeNetSuite.Account, authMethod = "m2m",
+        scopeRestWebServices = true, scopeRestlets = false, restletScriptId = "", restletDeployId = "",
+        clientId = FakeNetSuite.ClientId, certificateId = "", privateKeyPem = pem,
+        consumerKey = "", consumerSecret = "", tokenId = "", tokenSecret = "",
+    };
 }

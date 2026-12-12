@@ -24,6 +24,14 @@ public class NetSuiteOptions
     public string TokenSecret { get; set; } = "";
     public string RestletScriptId { get; set; } = "";
     public string RestletDeployId { get; set; } = "";
+    /// <summary>From NetSuite__WriteBackEnabled. Off unless that Render setting is true.</summary>
+    public bool WriteBackEnabled { get; set; }
+    public string ScrapAccountId { get; set; } = "";
+    public string LocationId { get; set; } = "";
+    public string SubsidiaryId { get; set; } = "";
+    public int SyncMinutes { get; set; } = 30;
+    public bool IsSandbox => AccountId.Contains("_SB", StringComparison.OrdinalIgnoreCase)
+        || AccountId.Contains("-SB", StringComparison.OrdinalIgnoreCase);
 
     public bool IsM2M => !string.Equals(AuthMethod, "tba", StringComparison.OrdinalIgnoreCase);
 
@@ -53,6 +61,8 @@ public class NetSuiteOptions
             ? null
             : $"{RestletHost}/app/site/hosting/restlet.nl?script={Uri.EscapeDataString(RestletScriptId.Trim())}&deploy={Uri.EscapeDataString(RestletDeployId.Trim())}";
 
+    public bool WriteBackReady => !string.IsNullOrWhiteSpace(ScrapAccountId) && !string.IsNullOrWhiteSpace(LocationId);
+
     public string MissingMessage()
     {
         if (string.IsNullOrWhiteSpace(AccountId)) return "Enter the account ID first.";
@@ -72,4 +82,22 @@ public class NetSuiteOptions
         if (string.IsNullOrWhiteSpace(TokenSecret)) tba.Add("token secret");
         return tba.Count == 0 ? "" : "Fill in the " + string.Join(", ", tba) + ", then test again.";
     }
+}
+
+/// <summary>Render environment fallback (NetSuite__*). Used only when the saved profile has no credentials of its own.</summary>
+public class NetSuiteEnvSettings
+{
+    public string AccountId { get; set; } = "";
+    public string ClientId { get; set; } = "";
+    public string CertificateId { get; set; } = "";
+    public string PrivateKeyPem { get; set; } = "";
+    public string Scope { get; set; } = "rest_webservices";
+    public int SyncMinutes { get; set; } = 30;
+    public bool WriteBackEnabled { get; set; }
+    public string ScrapAccountId { get; set; } = "";
+    public string LocationId { get; set; } = "";
+    public string SubsidiaryId { get; set; } = "";
+
+    public bool Configured => !string.IsNullOrWhiteSpace(AccountId) && !string.IsNullOrWhiteSpace(ClientId)
+        && !string.IsNullOrWhiteSpace(CertificateId) && !string.IsNullOrWhiteSpace(PrivateKeyPem);
 }

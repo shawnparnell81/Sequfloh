@@ -14,10 +14,18 @@ public static class NetSuiteTba
     const string Alphabet = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
     /// <summary>20 characters, the length NetSuite shows for oauth_nonce.</summary>
+    /// <summary>20 characters from a cryptographic generator. Bytes that would bias the alphabet are discarded.</summary>
     public static string NewNonce()
     {
         Span<char> chars = stackalloc char[20];
-        for (var i = 0; i < chars.Length; i++) chars[i] = Alphabet[Random.Shared.Next(Alphabet.Length)];
+        Span<byte> buf = stackalloc byte[1];
+        var i = 0;
+        while (i < chars.Length)
+        {
+            RandomNumberGenerator.Fill(buf);
+            if (buf[0] >= 248) continue; // 248 is a multiple of 62, so the remainder is uniform
+            chars[i++] = Alphabet[buf[0] % Alphabet.Length];
+        }
         return new string(chars);
     }
 
