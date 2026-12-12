@@ -72,6 +72,7 @@ public static class PlanningDocEndpoints
             var key = x.Number.ToUpperInvariant();
             if (key != x.NumberKey && await db.Set<Pfmea>().AnyAsync(p => p.NumberKey == key && p.Id != id)) return Validate.Problem("That PFMEA number is already used.", 409);
             x.NumberKey = key; x.UpdatedAt = DateTime.UtcNow; x.UpdatedByName = (await current.GetAsync())!.DisplayName;
+            PlanningSheetEndpoints.SyncPfmea(x);
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "pfmea", id.ToString(), $"Edited {x.Number}");
             return Results.Ok(new { id });
@@ -125,6 +126,7 @@ public static class PlanningDocEndpoints
             if (from == "Released" && r.Status == "Draft") { x.Revision = NextRevision(x.Revision); x.ReleasedAt = null; x.ReleasedByName = null; }
             if (r.Status == "Released") { x.ReleasedAt = DateTime.UtcNow; x.ReleasedByName = me.DisplayName; }
             x.Status = r.Status; x.UpdatedAt = DateTime.UtcNow; x.UpdatedByName = me.DisplayName;
+            PlanningSheetEndpoints.SyncPfmea(x);
             await db.SaveChangesAsync();
             await audit.RecordAsync("status", "pfmea", id.ToString(), $"{x.Number} rev {x.Revision}: {from} → {x.Status}{(string.IsNullOrWhiteSpace(r.Reason) ? "" : $" ({r.Reason.Trim()})")}");
             return Results.Ok(new { status = x.Status, revision = x.Revision });
@@ -191,6 +193,7 @@ public static class PlanningDocEndpoints
             var key = x.Number.ToUpperInvariant();
             if (key != x.NumberKey && await db.Set<ControlPlan>().AnyAsync(p => p.NumberKey == key && p.Id != id)) return Validate.Problem("That control plan number is already used.", 409);
             x.NumberKey = key; x.UpdatedAt = DateTime.UtcNow; x.UpdatedByName = (await current.GetAsync())!.DisplayName;
+            PlanningSheetEndpoints.SyncCp(x);
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "control-plan", id.ToString(), $"Edited {x.Number}");
             return Results.Ok(new { id });
@@ -244,6 +247,7 @@ public static class PlanningDocEndpoints
             if (from == "Released" && r.Status == "Draft") { x.Revision = NextRevision(x.Revision); x.ReleasedAt = null; x.ReleasedByName = null; }
             if (r.Status == "Released") { x.ReleasedAt = DateTime.UtcNow; x.ReleasedByName = me.DisplayName; }
             x.Status = r.Status; x.UpdatedAt = DateTime.UtcNow; x.UpdatedByName = me.DisplayName;
+            PlanningSheetEndpoints.SyncCp(x);
             await db.SaveChangesAsync();
             await audit.RecordAsync("status", "control-plan", id.ToString(), $"{x.Number} rev {x.Revision}: {from} → {x.Status}{(string.IsNullOrWhiteSpace(r.Reason) ? "" : $" ({r.Reason.Trim()})")}");
             return Results.Ok(new { status = x.Status, revision = x.Revision });

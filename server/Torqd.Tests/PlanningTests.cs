@@ -132,4 +132,56 @@ public class PlanningTests(TestApp app) : IAsyncLifetime
         }
         Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync($"/api/apqp/{apqp}/workbook")).StatusCode);
     }
+
+    [Fact]
+    public async Task The_forms_open_in_the_app_and_a_saved_pfmea_keeps_its_revision()
+    {
+        var admin = await app.SetupAdminAsync();
+        var part = await PartAsync(admin);
+        foreach (var (path, sheet) in new[] { ("/api/apqp", "APQP Timing & Gates"), ("/api/ppap", "00 Cover & Index"), ("/api/pfmea", "PFMEA"), ("/api/control-plans", "Control Plan") })
+        {
+            var made = path switch
+            {
+                "/api/apqp" => await admin.PostAsJsonAsync(path, new { title = "Test form", partId = part }),
+                "/api/ppap" => await admin.PostAsJsonAsync(path, new { partId = part, level = 3, reason = "New part" }),
+                "/api/control-plans" => await admin.PostAsJsonAsync(path, new { title = "Test form", partId = part, phase = "Production" }),
+                _ => await admin.PostAsJsonAsync(path, new { title = "Test form", partId = part }),
+            };
+            Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+            var opened = await Json(await admin.GetAsync($"{path}/{Id(await Json(made))}/sheet"));
+            Assert.Contains(opened.GetProperty("sheets").EnumerateArray(), s => s.GetProperty("name").GetString() == sheet);
+            Assert.True(opened.GetProperty("editable").GetBoolean());
+        }
+
+        var pf = Id(await Json(await admin.PostAsJsonAsync("/api/pfmea", new { title = "Test scored form", partId = part })));
+        var before = await Json(await admin.GetAsync($"/api/pfmea/{pf}"));
+        var openedPf = await Json(await admin.GetAsync($"/api/pfmea/{pf}/sheet"));
+        var grid = openedPf.GetProperty("sheets").EnumerateArray().First(s => s.GetProperty("name").GetString() == "PFMEA");
+        var row = grid.GetProperty("gridFirst").GetInt32();
+        var save = await admin.PutAsJsonAsync($"/api/pfmea/{pf}/sheet", new
+        {
+            save = true, updatedAt = openedPf.GetProperty("updatedAt").GetString(),
+            grids = new[] { new { sheet = "PFMEA", rows = grid.GetProperty("gridLast").GetInt32() - row + 1 } },
+            inputs = new object[]
+            {
+                new { sheet = "PFMEA", row, col = 1, value = "OP10" }, new { sheet = "PFMEA", row, col = 3, value = "Thin wall" },
+                new { sheet = "PFMEA", row, col = 4, value = "Leak" }, new { sheet = "PFMEA", row, col = 5, value = "9" },
+                new { sheet = "PFMEA", row, col = 7, value = "Tool wear" }, new { sheet = "PFMEA", row, col = 9, value = "4" },
+                new { sheet = "PFMEA", row, col = 11, value = "3" }, new { sheet = "PFMEA", row, col = 14, value = "Gauge the wall" },
+            },
+        });
+        Assert.Equal(HttpStatusCode.OK, save.StatusCode);
+        var after = await Json(await admin.GetAsync($"/api/pfmea/{pf}"));
+        Assert.Equal(before.GetProperty("pfmea").GetProperty("revision").GetString(), after.GetProperty("pfmea").GetProperty("revision").GetString());
+        var line = Assert.Single(after.GetProperty("lines").EnumerateArray());
+        Assert.Equal(108, line.GetProperty("rpn").GetInt32());
+        Assert.Equal("H", line.GetProperty("actionPriority").GetString());
+        Assert.Equal("CC", line.GetProperty("classification").GetString());
+        using (var wb = new XLWorkbook(new MemoryStream(await admin.GetByteArrayAsync($"/api/pfmea/{pf}/workbook"))))
+        {
+            Assert.Equal("Thin wall", wb.Worksheet("PFMEA").Cell(row, 3).GetString());
+            Assert.Equal(108d, wb.Worksheet("PFMEA").Cell(row, 12).GetDouble());
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/pfmea/{pf}/save-copy", new { fileName = "bad:name" })).StatusCode);
+    }
 }

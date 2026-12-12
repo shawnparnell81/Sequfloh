@@ -11,6 +11,7 @@ import { SubStrip } from "../../components/Hero";
 import { PartPicker } from "../wo/Pickers";
 import type { PartPick } from "../../lib/wo";
 import { body, day, FieldsForm, Moves, Pill, Props, QmsList, type Field } from "./kit";
+import { PlanningForm } from "./PlanningForm";
 
 const strip = [
   { path: "/m/apqp", label: "APQP" }, { path: "/m/ppap", label: "PPAP" },
@@ -96,6 +97,7 @@ export function ApqpRecord() {
       </article>
       {can("planning.edit") && <Moves next={d.next} needsReason={["Cancelled"]} disabled={!!edit} onMove={(to, reason) => act(() => api(`/api/apqp/${id}/status`, { method: "POST", body: { status: to, reason } }))} />}
       <p className="muted">Gates: Process design needs a released PFMEA and control plan for the part. Validation needs an approved (or interim) PPAP.</p>
+      <PlanningForm kind="apqp" id={id} recordUpdatedAt={String(p.updatedAt ?? "")} onSaved={() => act(async () => undefined)} />
       <div className="section-label">Linked records</div>
       <table className="grid-table"><thead><tr><th>Record</th><th>What</th><th>Status</th></tr></thead><tbody>
         {d.pfmeas.map((x) => <tr key={x.id} onClick={() => navigate(`/m/pfmea/${x.id}`)}><td className="mono">{x.number}</td><td>PFMEA rev {x.revision}</td><td><Pill status={x.status} /></td></tr>)}
@@ -154,6 +156,7 @@ export function PpapRecord() {
         {edit ? <FieldsForm fields={ppapFields} value={edit} onChange={setEdit} /> : <Props fields={[...ppapFields.slice(1), { key: "submittedOn", label: "Submitted", kind: "date" }, { key: "decisionOn", label: "Customer decision", kind: "date" }, { key: "customerComments", label: "Customer comments", kind: "long" }]} value={p} />}
       </article>
       {(can("planning.edit") || can("planning.approve")) && <Moves next={d.next} needsReason={["Interim approval", "Rejected"]} disabled={!!edit} onMove={(to, reason) => act(() => api(`/api/ppap/${id}/status`, { method: "POST", body: { status: to, reason } }))} />}
+      <PlanningForm kind="ppap" id={id} recordUpdatedAt={String(p.updatedAt ?? "")} onSaved={() => act(async () => undefined)} />
       <div className="section-label">The 18 PPAP elements <small className="muted">{d.elements.filter((e) => e.required && e.done).length} of {d.elements.filter((e) => e.required).length} required are done</small></div>
       <table className="grid-table"><thead><tr><th>#</th><th>Element</th><th>At level {p.level}</th><th>Done</th></tr></thead><tbody>
         {d.elements.map((e, i) => (

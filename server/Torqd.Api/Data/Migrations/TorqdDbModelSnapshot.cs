@@ -3710,6 +3710,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<string>("UpdatedByName")
                         .HasColumnType("text");
 
+                    b.Property<byte[]>("Workbook")
+                        .HasColumnType("bytea");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CustomerId");
@@ -3794,6 +3797,9 @@ namespace Torqd.Api.Data.Migrations
 
                     b.Property<string>("UpdatedByName")
                         .HasColumnType("text");
+
+                    b.Property<byte[]>("Workbook")
+                        .HasColumnType("bytea");
 
                     b.HasKey("Id");
 
@@ -3964,6 +3970,9 @@ namespace Torqd.Api.Data.Migrations
                     b.Property<string>("UpdatedByName")
                         .HasColumnType("text");
 
+                    b.Property<byte[]>("Workbook")
+                        .HasColumnType("bytea");
+
                     b.HasKey("Id");
 
                     b.HasIndex("NumberKey")
@@ -4131,6 +4140,9 @@ namespace Torqd.Api.Data.Migrations
 
                     b.Property<string>("UpdatedByName")
                         .HasColumnType("text");
+
+                    b.Property<byte[]>("Workbook")
+                        .HasColumnType("bytea");
 
                     b.HasKey("Id");
 

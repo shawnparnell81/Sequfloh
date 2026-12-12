@@ -47,24 +47,14 @@ public static class PlanningWorkbooks
         {
             var p = await db.Set<PpapSubmission>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (p is null) return Results.NotFound();
-            var (name, drawing) = await PartInfo(db, p.PartId);
-            var h = new PpapWorkbook.Header(p.Number, p.PartNumber ?? "", name, p.PartRevision, p.CustomerName, p.Level, p.Reason, await CompanyName(db), drawing,
-                PlanningRules.Done(p.ElementsDone), PlanningRules.Required(p.Level));
-            var bytes = PpapWorkbook.Build(h);
+            var bytes = p.Workbook is { Length: > 0 } saved ? saved : await PpapBytes(db, p);
             await audit.RecordAsync("export", "ppap", id.ToString(), $"Downloaded the PPAP workbook for {p.Number}");
             return Results.File(bytes, Xlsx, Safe($"{p.Number} {p.PartNumber} PPAP workbook.xlsx"));
         }).RequireAny(Permissions.PlanningView);
 
         app.MapGet("/api/planning/templates/{kind}", (string kind) =>
         {
-            byte[]? bytes = kind switch
-            {
-                "ppap" => PpapWorkbook.Build(Blank("PPAP")),
-                "apqp" => ApqpWorkbook(null, [], [], []),
-                "pfmea" => PfmeaWorkbook(Blank("PFMEA"), null, []),
-                "control-plan" => ControlPlanWorkbook(Blank("CP"), null, null, []),
-                _ => null,
-            };
+            var bytes = BlankTemplate(kind);
             if (bytes is null) return Results.NotFound();
             var title = kind switch { "ppap" => "PPAP workbook (18 elements)", "apqp" => "APQP project workbook", "pfmea" => "Process FMEA", _ => "Control plan" };
             return Results.File(bytes, Xlsx, $"TORQD {title} - blank.xlsx");
@@ -74,31 +64,66 @@ public static class PlanningWorkbooks
         {
             var f = await db.Set<Pfmea>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (f is null) return Results.NotFound();
-            var lines = await db.Set<PfmeaLine>().AsNoTracking().Where(l => l.PfmeaId == id).OrderBy(l => l.Seq).ToListAsync();
-            var (name, drawing) = await PartInfo(db, f.PartId);
-            var h = new PpapWorkbook.Header(f.Number, f.PartNumber ?? "", name, f.Revision, null, 3, "", await CompanyName(db), drawing, new HashSet<string>(), []);
-            return Results.File(PfmeaWorkbook(h, f, lines), Xlsx, Safe($"{f.Number} rev {f.Revision} PFMEA.xlsx"));
+            var bytes = f.Workbook is { Length: > 0 } saved ? saved : await PfmeaBytes(db, f);
+            return Results.File(bytes, Xlsx, Safe($"{f.Number} rev {f.Revision} PFMEA.xlsx"));
         }).RequireAny(Permissions.PlanningView);
 
         app.MapGet("/api/control-plans/{id:guid}/workbook", async (Guid id, TorqdDb db) =>
         {
             var c = await db.Set<ControlPlan>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (c is null) return Results.NotFound();
-            var lines = await db.Set<ControlPlanLine>().AsNoTracking().Where(l => l.ControlPlanId == id).OrderBy(l => l.Seq).ToListAsync();
-            var (name, drawing) = await PartInfo(db, c.PartId);
-            var h = new PpapWorkbook.Header(c.Number, c.PartNumber ?? "", name, c.Revision, null, 3, "", await CompanyName(db), drawing, new HashSet<string>(), []);
-            return Results.File(ControlPlanWorkbook(h, c.Phase, c.Number, lines), Xlsx, Safe($"{c.Number} rev {c.Revision} Control Plan.xlsx"));
+            var bytes = c.Workbook is { Length: > 0 } saved ? saved : await ControlPlanBytes(db, c);
+            return Results.File(bytes, Xlsx, Safe($"{c.Number} rev {c.Revision} Control Plan.xlsx"));
         }).RequireAny(Permissions.PlanningView);
 
         app.MapGet("/api/apqp/{id:guid}/workbook", async (Guid id, TorqdDb db) =>
         {
             var p = await db.Set<ApqpProject>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (p is null) return Results.NotFound();
-            var ppaps = await db.Set<PpapSubmission>().AsNoTracking().Where(x => x.ApqpProjectId == id || (p.PartId != null && x.PartId == p.PartId)).Select(x => $"{x.Number} (level {x.Level}): {x.Status}").ToListAsync();
-            var pf = p.PartId is null ? [] : await db.Set<Pfmea>().AsNoTracking().Where(x => x.PartId == p.PartId).Select(x => $"{x.Number} rev {x.Revision}: {x.Status}").ToListAsync();
-            var cps = p.PartId is null ? [] : await db.Set<ControlPlan>().AsNoTracking().Where(x => x.PartId == p.PartId).Select(x => $"{x.Number} {x.Phase} rev {x.Revision}: {x.Status}").ToListAsync();
-            return Results.File(ApqpWorkbook(p, ppaps, pf, cps), Xlsx, Safe($"{p.Number} APQP.xlsx"));
+            var bytes = p.Workbook is { Length: > 0 } saved ? saved : await ApqpBytes(db, p);
+            return Results.File(bytes, Xlsx, Safe($"{p.Number} APQP.xlsx"));
         }).RequireAny(Permissions.PlanningView);
+    }
+
+    public static byte[]? BlankTemplate(string kind) => kind switch
+    {
+        "ppap" => PpapWorkbook.Build(Blank("PPAP")),
+        "apqp" => ApqpWorkbook(null, [], [], []),
+        "pfmea" => PfmeaWorkbook(Blank("PFMEA"), null, []),
+        "control-plan" => ControlPlanWorkbook(Blank("CP"), null, null, []),
+        _ => null,
+    };
+
+    public static async Task<byte[]> PpapBytes(TorqdDb db, PpapSubmission p)
+    {
+        var (name, drawing) = await PartInfo(db, p.PartId);
+        var h = new PpapWorkbook.Header(p.Number, p.PartNumber ?? "", name, p.PartRevision, p.CustomerName, p.Level, p.Reason, await CompanyName(db), drawing,
+            PlanningRules.Done(p.ElementsDone), PlanningRules.Required(p.Level));
+        return PpapWorkbook.Build(h);
+    }
+
+    public static async Task<byte[]> PfmeaBytes(TorqdDb db, Pfmea f)
+    {
+        var lines = await db.Set<PfmeaLine>().AsNoTracking().Where(l => l.PfmeaId == f.Id).OrderBy(l => l.Seq).ToListAsync();
+        var (name, drawing) = await PartInfo(db, f.PartId);
+        var h = new PpapWorkbook.Header(f.Number, f.PartNumber ?? "", name, f.Revision, null, 3, "", await CompanyName(db), drawing, new HashSet<string>(), []);
+        return PfmeaWorkbook(h, f, lines);
+    }
+
+    public static async Task<byte[]> ControlPlanBytes(TorqdDb db, ControlPlan c)
+    {
+        var lines = await db.Set<ControlPlanLine>().AsNoTracking().Where(l => l.ControlPlanId == c.Id).OrderBy(l => l.Seq).ToListAsync();
+        var (name, drawing) = await PartInfo(db, c.PartId);
+        var h = new PpapWorkbook.Header(c.Number, c.PartNumber ?? "", name, c.Revision, null, 3, "", await CompanyName(db), drawing, new HashSet<string>(), []);
+        return ControlPlanWorkbook(h, c.Phase, c.Number, lines);
+    }
+
+    public static async Task<byte[]> ApqpBytes(TorqdDb db, ApqpProject p)
+    {
+        var ppaps = await db.Set<PpapSubmission>().AsNoTracking().Where(x => x.ApqpProjectId == p.Id || (p.PartId != null && x.PartId == p.PartId)).Select(x => $"{x.Number} (level {x.Level}): {x.Status}").ToListAsync();
+        var pf = p.PartId is null ? [] : await db.Set<Pfmea>().AsNoTracking().Where(x => x.PartId == p.PartId).Select(x => $"{x.Number} rev {x.Revision}: {x.Status}").ToListAsync();
+        var cps = p.PartId is null ? [] : await db.Set<ControlPlan>().AsNoTracking().Where(x => x.PartId == p.PartId).Select(x => $"{x.Number} {x.Phase} rev {x.Revision}: {x.Status}").ToListAsync();
+        return ApqpWorkbook(p, ppaps, pf, cps);
     }
 
     static byte[] PfmeaWorkbook(PpapWorkbook.Header h, Pfmea? f, List<PfmeaLine> lines)

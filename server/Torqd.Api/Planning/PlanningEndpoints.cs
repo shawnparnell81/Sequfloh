@@ -109,6 +109,7 @@ public static class PlanningEndpoints
             var key = p.Number.ToUpperInvariant();
             if (key != p.NumberKey && await db.Set<ApqpProject>().AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("That APQP number is already used.", 409);
             p.NumberKey = key; p.UpdatedAt = DateTime.UtcNow; p.UpdatedByName = (await current.GetAsync())!.DisplayName;
+            PlanningSheetEndpoints.SyncApqp(p);
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "apqp", id.ToString(), $"Edited {p.Number}");
             return Results.Ok(new { id });
@@ -135,6 +136,7 @@ public static class PlanningEndpoints
             var from = p.Phase;
             p.Phase = r.Status; p.UpdatedAt = DateTime.UtcNow; p.UpdatedByName = (await current.GetAsync())!.DisplayName;
             if (!string.IsNullOrWhiteSpace(r.Reason)) p.GateNotes = $"{p.GateNotes}\n{DateTime.UtcNow:MM/dd/yyyy} {from} → {r.Status}: {r.Reason.Trim()}".Trim();
+            PlanningSheetEndpoints.SyncApqp(p);
             await db.SaveChangesAsync();
             await audit.RecordAsync("status", "apqp", id.ToString(), $"{p.Number}: {from} → {p.Phase}");
             return Results.Ok(new { status = p.Phase });
@@ -216,6 +218,7 @@ public static class PlanningEndpoints
             var key = p.Number.ToUpperInvariant();
             if (key != p.NumberKey && await db.Set<PpapSubmission>().AnyAsync(x => x.NumberKey == key && x.Id != id)) return Validate.Problem("That PPAP number is already used.", 409);
             p.NumberKey = key; p.UpdatedAt = DateTime.UtcNow; p.UpdatedByName = (await current.GetAsync())!.DisplayName;
+            PlanningSheetEndpoints.SyncPpap(p);
             await db.SaveChangesAsync();
             await audit.RecordAsync("edit", "ppap", id.ToString(), $"Edited {p.Number}");
             return Results.Ok(new { id });

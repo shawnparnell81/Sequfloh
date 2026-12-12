@@ -205,6 +205,7 @@ Torqd.Api.Erp.NetSuiteEndpoints.MapNetSuite(app);
 Torqd.Api.Planning.PlanningEndpoints.MapPlanning(app);
 Torqd.Api.Planning.PlanningDocEndpoints.MapPlanningDocs(app);
 Torqd.Api.Planning.PlanningWorkbooks.MapPlanningWorkbooks(app);
+Torqd.Api.Planning.PlanningSheetEndpoints.MapPlanningSheets(app);
 app.MapRepairProfiles();
 app.MapDevelopment();
 app.MapImports();

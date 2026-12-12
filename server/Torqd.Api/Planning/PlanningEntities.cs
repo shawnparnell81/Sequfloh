@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Domain;
 
@@ -24,6 +25,8 @@ public class ApqpProject
     public string CreatedByName { get; set; } = "";
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? UpdatedByName { get; set; }
+    /// <summary>The filled APQP workbook, once someone has saved the form in the app. Null until then; the download is built from the record.</summary>
+    [JsonIgnore] public byte[]? Workbook { get; set; }
 }
 
 /// <summary>A PPAP submission. The level decides which of the 18 elements must be marked done before it can be submitted.</summary>
@@ -53,6 +56,8 @@ public class PpapSubmission
     public string CreatedByName { get; set; } = "";
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? UpdatedByName { get; set; }
+    /// <summary>The filled PPAP workbook, once someone has saved the form in the app.</summary>
+    [JsonIgnore] public byte[]? Workbook { get; set; }
 }
 
 /// <summary>A process FMEA for one part. Released PFMEAs are locked; Revise returns one to Draft at the next revision.</summary>
@@ -75,6 +80,8 @@ public class Pfmea
     public string CreatedByName { get; set; } = "";
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? UpdatedByName { get; set; }
+    /// <summary>The filled PFMEA workbook, once someone has saved the form in the app.</summary>
+    [JsonIgnore] public byte[]? Workbook { get; set; }
 }
 
 /// <summary>One PFMEA line: process step, failure mode, S/O/D, RPN and AIAG-VDA action priority.</summary>
@@ -127,6 +134,8 @@ public class ControlPlan
     public string CreatedByName { get; set; } = "";
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public string? UpdatedByName { get; set; }
+    /// <summary>The filled control plan workbook, once someone has saved the form in the app.</summary>
+    [JsonIgnore] public byte[]? Workbook { get; set; }
 }
 
 /// <summary>One control plan characteristic: what is checked, how, how often, and the reaction plan.</summary>
@@ -174,6 +183,7 @@ public static class PlanningModel
             e.Property(x => x.CustomerName).HasMaxLength(200);
             e.Property(x => x.LeadName).HasMaxLength(200);
             e.Property(x => x.Phase).HasMaxLength(40);
+            e.Property(x => x.Workbook).HasColumnType("bytea");
             e.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<PpapSubmission>(e =>
@@ -187,6 +197,7 @@ public static class PlanningModel
             e.HasOne<Customer>().WithMany().HasForeignKey(x => x.CustomerId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<ApqpProject>().WithMany().HasForeignKey(x => x.ApqpProjectId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.PartId);
+            e.Property(x => x.Workbook).HasColumnType("bytea");
         });
         b.Entity<Pfmea>(e =>
         {
@@ -195,6 +206,7 @@ public static class PlanningModel
             e.Property(x => x.Revision).HasMaxLength(20);
             e.Property(x => x.Team).HasMaxLength(1000);
             e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.Workbook).HasColumnType("bytea");
         });
         b.Entity<PfmeaLine>(e =>
         {
@@ -216,6 +228,7 @@ public static class PlanningModel
             e.Property(x => x.KeyContact).HasMaxLength(200);
             e.Property(x => x.ProcessFlowReference).HasMaxLength(200);
             e.Property(x => x.Status).HasMaxLength(20);
+            e.Property(x => x.Workbook).HasColumnType("bytea");
             e.HasOne<Pfmea>().WithMany().HasForeignKey(x => x.PfmeaId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<ControlPlanLine>(e =>
