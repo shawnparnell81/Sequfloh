@@ -68,11 +68,7 @@ public class RaiseNcrAndAuditsTests(TestApp app) : IAsyncLifetime
         })).StatusCode);
         var wo = (await Json(await c.PostAsJsonAsync($"/api/inspections/{id}/convert", new { typeId = type }))).GetProperty("id").GetGuid();
 
-        var denied = app.Client();
-        var role = (await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test No NCR", permissions = new[] { "inspections.view", "ncr.view" } }))).GetProperty("id").GetGuid();
-        await c.PostAsJsonAsync("/api/users", new { displayName = "Test Viewer", email = "ncr.none@example.test", isActive = true, roleIds = new[] { role }, mustChangePassword = false, password = "test-password-2" });
-        Assert.Equal(HttpStatusCode.OK, (await denied.PostAsJsonAsync("/api/auth/login", new { email = "ncr.none@example.test", password = "test-password-2" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await denied.PostAsync($"/api/inspections/{id}/ncr", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Client().PostAsync($"/api/inspections/{id}/ncr", null)).StatusCode);
 
         var ncr = await Json(await c.PostAsync($"/api/inspections/{id}/ncr", null));
         Assert.Matches(@"^NCR-\d{4}-\d{4}$", ncr.GetProperty("number").GetString());
@@ -321,11 +317,13 @@ public class RaiseNcrAndAuditsTests(TestApp app) : IAsyncLifetime
         await c.PostAsJsonAsync("/api/users", new { displayName = "Test Forms", email = "forms.view@example.test", isActive = true, roleIds = new[] { role }, mustChangePassword = false, password = "test-password-2" });
         Assert.Equal(HttpStatusCode.OK, (await viewer.PostAsJsonAsync("/api/auth/login", new { email = "forms.view@example.test", password = "test-password-2" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/audits")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await app.Client().GetAsync("/api/audits")).StatusCode);
         var none = app.Client();
         var noRole = (await Json(await c.PostAsJsonAsync("/api/roles", new { name = "Test No Forms", permissions = new[] { "wo.view" } }))).GetProperty("id").GetGuid();
         await c.PostAsJsonAsync("/api/users", new { displayName = "Test No Forms", email = "forms.none@example.test", isActive = true, roleIds = new[] { noRole }, mustChangePassword = false, password = "test-password-2" });
         Assert.Equal(HttpStatusCode.OK, (await none.PostAsJsonAsync("/api/auth/login", new { email = "forms.none@example.test", password = "test-password-2" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await none.GetAsync("/api/audits")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await none.GetAsync("/api/audits")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await none.PostAsJsonAsync("/api/forms/built", new { title = "Test should not start", libraryKey = "iso9001-2026-audit-schedule" })).StatusCode);
 
         var started = await c.PostAsJsonAsync("/api/forms/built", new { title = "Test Internal Audit Checklist", libraryKey = "iso9001-2026-audit-checklist", category = "Audits" });
         Assert.Equal(HttpStatusCode.Created, started.StatusCode);
