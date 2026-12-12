@@ -45,10 +45,10 @@ public class PartHistoryTests(TestApp app) : IAsyncLifetime
         var eng = app.Client();
         await eng.PostAsJsonAsync("/api/auth/login", new { email = "hist-eng@example.test", password = "test-password-2" });
         var limited = await Json(await eng.GetAsync($"/api/parts/{part}/history"));
-        Assert.Equal(JsonValueKind.Null, limited.GetProperty("ncrs").ValueKind);
-        Assert.Equal(JsonValueKind.Null, limited.GetProperty("inspections").ValueKind);
-        Assert.Equal(JsonValueKind.Null, limited.GetProperty("fai").ValueKind);
-        Assert.Equal(0, limited.GetProperty("ncrTotal").GetInt32());
+        Assert.Equal(1, limited.GetProperty("ncrTotal").GetInt32());
+        Assert.Equal(1, limited.GetProperty("inspectionTotal").GetInt32());
+        Assert.Equal(1, limited.GetProperty("faiTotal").GetInt32());
+        Assert.Equal("Test crack", limited.GetProperty("ncrs")[0].GetProperty("found").GetString());
         Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync($"/api/parts/{Guid.NewGuid()}/history")).StatusCode);
     }
 }

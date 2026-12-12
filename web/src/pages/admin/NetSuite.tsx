@@ -29,7 +29,7 @@ const emptyDraft = (p: Profile): Draft => ({ ...p, clientId: "", certificateId: 
 /** Admin · NetSuite. Connection settings only. Inventory, warehouse, shipping and receiving stay in NetSuite. */
 export function NetSuiteAdmin() {
   const { can } = useAuth();
-  const manage = can("erp.manage");
+  const manage = can("settings.manage") || can("roles.manage");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [editing, setEditing] = useState<ProfileName>("sandbox");
   const [active, setActive] = useState<ProfileName | null>(null);

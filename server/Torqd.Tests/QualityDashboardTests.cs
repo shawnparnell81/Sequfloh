@@ -74,11 +74,11 @@ public class QualityDashboardTests(TestApp app) : IAsyncLifetime
 
         var floor = await UserWith(admin, "dash-floor@example.test", "wo.view");
         var limited = await Json(await floor.GetAsync($"/api/quality/dashboard?today={today}"));
-        Assert.Equal(JsonValueKind.Null, limited.GetProperty("ncr").ValueKind);
-        Assert.Equal(JsonValueKind.Null, limited.GetProperty("inspections").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, limited.GetProperty("ncr").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, limited.GetProperty("inspections").ValueKind);
         Assert.Equal(2, limited.GetProperty("workOrders").GetProperty("open").GetInt32());
 
         var files = await UserWith(admin, "dash-files@example.test", "files.view");
-        Assert.Equal(HttpStatusCode.Forbidden, (await files.GetAsync("/api/quality/dashboard")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await files.GetAsync("/api/quality/dashboard")).StatusCode);
     }
 }

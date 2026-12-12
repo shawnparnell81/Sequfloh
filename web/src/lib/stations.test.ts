@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyRailOrder, defaultRail, menuStations, moveRail, parseMenuOrder, serializeMenuOrder, stations, titleFor } from "./stations";
+import { adminPages, applyRailOrder, defaultRail, menuStations, moveRail, parseMenuOrder, serializeMenuOrder, stations, titleFor } from "./stations";
 
 describe("top menu", () => {
   it("puts Shop Floor first and keeps every other label", () => {
@@ -51,6 +51,10 @@ describe("top menu", () => {
     expect(moveRail(paths, "/m/repair", 1)).toEqual(paths);
     expect(moveRail(paths, "/", -1)).toEqual(paths);
     expect(paths).toEqual(["/", "/m/inspection", "/m/repair"]);
+  });
+
+  it("opens NetSuite from system settings or roles", () => {
+    expect(adminPages.find((a) => a.path === "/admin/netsuite")?.perms).toEqual(["settings.manage", "roles.manage"]);
   });
 
   it("reads a saved order and drops a hidden path", () => {

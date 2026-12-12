@@ -16,7 +16,7 @@ export function MrbPanel({ ncrId, status, quantity, onChanged }: { ncrId: string
   const [adding, setAdding] = useState<Record<string, unknown> | null>(null);
   const [error, setError] = useState("");
   const [nsEnabled, setNsEnabled] = useState(false);
-  const manageNs = can("erp.manage");
+  const manageNs = can("settings.manage") || can("roles.manage");
   const load = useCallback(() => api<Data>(`/api/ncr/${ncrId}/mrb`).then(setD).catch((e) => setError(e.message)), [ncrId]);
   useEffect(() => { if (manageNs) api<{ enabled: boolean }>("/api/netsuite/status").then((s) => setNsEnabled(s.enabled)).catch(() => setNsEnabled(false)); }, [manageNs]);
   useEffect(() => { load(); }, [load]);
@@ -39,7 +39,7 @@ export function MrbPanel({ ncrId, status, quantity, onChanged }: { ncrId: string
               <td>{m.createdByName}</td>
               <td className="no-print">
                 {m.erpReference ? <span className="muted" title="Sent to NetSuite">NetSuite {m.erpReference}</span>
-                  : m.disposition === "Scrap" && can("erp.manage") && (nsEnabled
+                  : m.disposition === "Scrap" && manageNs && (nsEnabled
                     ? <button className="mini" onClick={() => act(() => api(`/api/ncr/${ncrId}/mrb/${m.id}/netsuite`, { method: "POST", body: {} }))}>Queue for NetSuite</button>
                     : <span className="muted">Turn on Enabled under Admin, NetSuite, before queueing.</span>)}
                 {!closed && !m.erpReference && can("ncr.mrb") && <button className="mini ghost danger-text" onClick={() => confirm("Remove this disposition?") && act(() => api(`/api/ncr/${ncrId}/mrb/${m.id}`, { method: "DELETE" }))}>Remove</button>}</td>

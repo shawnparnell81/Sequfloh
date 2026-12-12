@@ -103,7 +103,9 @@ public class QmsCoreTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/capa", new { title = " " })).StatusCode);
         var viewer = await UserWith(admin, "capa.viewer@example.test", "capa.view");
         Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/capa")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/capa", new { title = "Test D" })).StatusCode);
+        var extra = await viewer.PostAsJsonAsync("/api/capa", new { title = "Test D" });
+        Assert.Equal(HttpStatusCode.Created, extra.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/capa/{Id(await Json(extra))}")).StatusCode);
     }
 
     // ---- Complaints ------------------------------------------------------
@@ -245,7 +247,9 @@ public class QmsCoreTests(TestApp app) : IAsyncLifetime
         var admin = await app.SetupAdminAsync();
         var perms = await Json(await admin.GetAsync("/api/permissions"));
         var keys = perms.EnumerateArray().Select(p => p.GetProperty("key").GetString()).ToHashSet();
-        foreach (var k in new[] { "capa.view", "capa.edit", "capa.close", "complaints.close", "suppliers.approve", "scar.close", "ncr.mrb" })
+        foreach (var k in new[] { "capa.close", "complaints.close", "suppliers.approve", "scar.close", "ncr.mrb", "inspections.delete" })
             Assert.Contains(k, keys);
+        foreach (var k in new[] { "capa.view", "capa.edit", "planning.edit", "erp.view", "erp.manage" })
+            Assert.DoesNotContain(k, keys);
     }
 }

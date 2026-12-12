@@ -28,6 +28,12 @@ describe("findScreens", () => {
     expect(findScreens("files", reportsOnly)).toEqual([]);
   });
 
+  it("opens NetSuite from system settings or roles", () => {
+    expect(findScreens("netsuite", (p) => p === "settings.manage").map((h) => h.path)).toContain("/admin/netsuite");
+    expect(findScreens("netsuite", (p) => p === "roles.manage").map((h) => h.path)).toContain("/admin/netsuite");
+    expect(findScreens("netsuite", (p) => p === "erp.view")).toEqual([]);
+  });
+
   it("offers the Quality Dashboard to anyone who can view NCRs, inspections or work orders", () => {
     expect(findScreens("quality dash", (p) => p === "inspections.view").map((h) => h.path)).toEqual(["/quality"]);
     expect(findScreens("quality dash", (p) => p === "reports.view")).toEqual([]);

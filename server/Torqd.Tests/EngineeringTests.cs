@@ -110,7 +110,7 @@ public class EngineeringTests(TestApp app) : IAsyncLifetime
 
         var viewer = await UserWith(admin, "viewer@example.test", "engineering.view");
         Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync($"/api/eng/parts?lineId={line}")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-101" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await viewer.PostAsJsonAsync("/api/eng/parts", new { productLineId = line, partNumber = "TEST-101" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/eng/parts/{id}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/eng/links/preview", new { })).StatusCode);
     }

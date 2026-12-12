@@ -46,11 +46,17 @@ public class NotificationTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Created, (await admin.PostAsJsonAsync("/api/inspections", new { partId, quantity = 1, reason = "Test", requestedDate = "2026-05-15", priority = "Normal", include8D = false })).StatusCode);
 
         var (worker, workerId) = await UserWith(admin, "bell-worker@example.test", "wo.view");
-        Assert.Empty(await Bell(worker));
+        var before = await Bell(worker);
+        Assert.Contains(before, n => n.Title == $"{late.GetProperty("number").GetString()} is overdue");
+        Assert.Contains(before, n => n.Kind == "overdue" && n.Link.StartsWith("/inspections/"));
+        Assert.Equal(2, before.Count);
         await admin.PostAsJsonAsync($"/api/wo/{later.GetProperty("id").GetGuid()}/crew", new { userId = workerId });
         var mine = await Bell(worker);
-        Assert.Equal([("assigned", $"{later.GetProperty("number").GetString()} is assigned to you", $"/work-orders/{later.GetProperty("id").GetGuid()}")], mine);
-        Assert.Equal("overdue", (await Bell(worker, "2026-07-02")).Single().Kind);
+        Assert.Contains(mine, n => n.Kind == "assigned" && n.Title == $"{later.GetProperty("number").GetString()} is assigned to you");
+        Assert.Equal(3, mine.Count);
+        var laterDay = await Bell(worker, "2026-07-02");
+        Assert.Equal(3, laterDay.Count);
+        Assert.All(laterDay, n => Assert.Equal("overdue", n.Kind));
 
         var all = await Bell(admin);
         Assert.Equal(["overdue", "overdue", "decision"], all.Select(n => n.Kind).ToArray());
