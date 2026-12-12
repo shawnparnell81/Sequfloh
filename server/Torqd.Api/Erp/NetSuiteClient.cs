@@ -107,6 +107,7 @@ public class NetSuiteClient(IHttpClientFactory http, NetSuiteAuth auth, TimeProv
 
     async Task<HttpResponseMessage> SendAsync(NetSuiteOptions o, HttpMethod method, string path, JsonObject? body, CancellationToken ct, bool transient = false)
     {
+        if (Demo.DemoMode.On()) throw new NetSuiteException("NetSuite calls are turned off in this demo.", "DEMO");
         var refreshed = false;
         for (var attempt = 1; ; attempt++)
         {

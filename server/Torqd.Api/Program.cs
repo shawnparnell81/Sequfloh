@@ -11,9 +11,11 @@ using Torqd.Api.Endpoints;
 using Torqd.Api.Files;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
+using Torqd.Api.Demo;
 using Torqd.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+DemoMode.ApplyConnectionFallback(builder.Configuration);
 
 builder.Services.AddScoped<AuditScope>();
 builder.Services.AddScoped<AuditInterceptor>();
@@ -29,10 +31,13 @@ builder.Services.Configure<AssistantOptions>(builder.Configuration.GetSection("A
 builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection("Storage"));
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
 builder.Services.Configure<AppOptions>(builder.Configuration.GetSection("App"));
-builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+if (DemoMode.On(builder.Configuration)) builder.Services.AddSingleton<IEmailSender, DemoEmailSender>();
+else builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 if (builder.Configuration.GetValue("Reports:SchedulerEnabled", true) && !builder.Environment.IsEnvironment("Testing"))
     builder.Services.AddHostedService<Torqd.Api.Reports.ReportScheduler>();
-if (string.Equals(builder.Configuration["Storage:Provider"], "S3", StringComparison.OrdinalIgnoreCase))
+if (DemoMode.On(builder.Configuration))
+    builder.Services.AddSingleton<IFileStore, DatabaseFileStore>();
+else if (string.Equals(builder.Configuration["Storage:Provider"], "S3", StringComparison.OrdinalIgnoreCase))
     builder.Services.AddSingleton<IFileStore, S3FileStore>();
 else
     builder.Services.AddSingleton<IFileStore, LocalFileStore>();
@@ -49,7 +54,8 @@ builder.Services.AddSingleton<Torqd.Api.Erp.NetSuiteAuth>();
 builder.Services.AddScoped<Torqd.Api.Erp.NetSuiteClient>();
 builder.Services.AddScoped<Torqd.Api.Erp.NetSuiteSettingsStore>();
 builder.Services.AddScoped<Torqd.Api.Erp.NetSuiteSync>();
-builder.Services.AddHostedService<Torqd.Api.Erp.NetSuiteScheduler>();
+if (!DemoMode.On(builder.Configuration))
+    builder.Services.AddHostedService<Torqd.Api.Erp.NetSuiteScheduler>();
 var maxUpload = builder.Configuration.GetValue("Files:MaxUploadMb", 2048L) * 1024 * 1024;
 builder.Services.Configure<FormOptions>(o => { o.MultipartBodyLengthLimit = maxUpload; o.ValueCountLimit = 20000; });
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = maxUpload);
@@ -101,6 +107,11 @@ if (app.Configuration.GetValue("Database:MigrateOnStart", true))
     var migrateDb = scope.ServiceProvider.GetRequiredService<TorqdDb>();
     await migrateDb.Database.MigrateAsync();
     await Torqd.Api.Endpoints.DropdownListEndpoints.SeedAsync(migrateDb);
+}
+if (DemoMode.On(app.Configuration) && !app.Environment.IsEnvironment("Testing"))
+{
+    using var demoScope = app.Services.CreateScope();
+    await DemoSeed.RunAsync(demoScope.ServiceProvider);
 }
 
 // Writes from the browser must carry this header; other sites can't add it, which blocks cross-site form posts.

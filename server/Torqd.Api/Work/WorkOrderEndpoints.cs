@@ -990,7 +990,7 @@ public static class WorkOrderEndpoints
         return $"WO-{prefix}-{code}{year:00}-";
     }
 
-    private static async Task NumberAsync(TorqdDb db, WorkOrder w, WorkOrderType type)
+    internal static async Task NumberAsync(TorqdDb db, WorkOrder w, WorkOrderType type)
     {
         var lineCode = w.ProductLineId is { } lid
             ? await db.ProductLines.Where(l => l.Id == lid).Select(l => l.NumberCode).FirstOrDefaultAsync()

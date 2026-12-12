@@ -1,0 +1,30 @@
+# Demo only. Deploy this from the torqd-demo branch as its own Render web service.
+# Do not point it at the production database, and do not merge it into torqd-app.
+# A free web service has no disk. With DEMO_MODE=true, file bytes are stored in Postgres.
+services:
+  - type: web
+    name: torqd-demo
+    runtime: docker
+    plan: free
+    branch: torqd-demo
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: ConnectionStrings__Default
+        sync: false   # this service's own empty Postgres. If you leave it empty, DATABASE_URL is used.
+      - key: DEMO_ADMIN_EMAIL
+        sync: false
+      - key: DEMO_ADMIN_PASSWORD
+        sync: false   # at least 10 characters. Never commit it.
+      - key: DEMO_TECH_PASSWORD
+        sync: false   # optional. A random unused password is stored if this is empty.
+      - key: DEMO_ENGINEER_PASSWORD
+        sync: false   # optional. A random unused password is stored if this is empty.
+      # Build: the Dockerfile (node web build, then dotnet publish).
+      # Start: dotnet Torqd.Api.dll, listening on http://0.0.0.0:10000.
+      # No JWT secret. Sign-in cookies are kept in the database.
+      # Leave Email__*, NetSuite__*, and Storage__* unset. Demo mode does not call those systems.
+      # X: drive sync endpoints answer 403. The scheduled NetSuite sync is not started.

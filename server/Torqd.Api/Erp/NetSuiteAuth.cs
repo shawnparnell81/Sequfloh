@@ -78,6 +78,7 @@ public class NetSuiteAuth(IHttpClientFactory http, TimeProvider clock, ILogger<N
 
     public async Task<string> GetTokenAsync(NetSuiteOptions o, CancellationToken ct, bool forceNew = false)
     {
+        if (Demo.DemoMode.On()) throw new NetSuiteException("NetSuite calls are turned off in this demo.", "DEMO");
         if (!o.Configured || !o.IsM2M) throw new NetSuiteException("NetSuite machine-to-machine sign-in is not filled in.", "NOT_CONFIGURED");
         var key = o.Realm + "\n" + o.ClientId + "\n" + o.CertificateId + "\n" + o.Scope;
         var now = clock.GetUtcNow();

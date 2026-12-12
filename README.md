@@ -222,6 +222,19 @@ The test database is wiped before each test.
 `render.yaml` describes a free staging service (not deployed). Production stays on the existing hosting only when
 it is decided to switch over.
 
+## Demo service
+`render-demo.yaml` is a separate free Render web service that deploys from the `torqd-demo` branch. It is not the
+production service and it is not merged into `torqd-app`. Set `DEMO_MODE` to `true`. On an empty database the app
+migrates, then loads fictional parts, drawings, documents, and work orders. Outbound mail, NetSuite, and the X: drive
+sync endpoints stay off. File bytes are stored in Postgres (`demo_file_blobs`) because a free web service has no disk.
+
+The app reads `ConnectionStrings__Default`. If that is empty and `DEMO_MODE` is on, `DATABASE_URL` is used instead.
+Sign-in uses the database; there is no JWT secret. `DEMO_ADMIN_EMAIL` and `DEMO_ADMIN_PASSWORD` are required the
+first time the empty database is seeded. `DEMO_TECH_PASSWORD` and `DEMO_ENGINEER_PASSWORD` are optional.
+
+Build and start are the Dockerfile: Node builds the web app, `dotnet publish` builds the API, and the container runs
+`dotnet Torqd.Api.dll` on `http://0.0.0.0:10000`.
+
 ## Migrations
 ```bash
 dotnet tool restore

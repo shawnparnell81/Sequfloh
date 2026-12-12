@@ -70,6 +70,8 @@ public static class XDriveEndpoints
         var sync = app.MapGroup("/api/xdrive");
         sync.AddEndpointFilter(async (ctx, next) =>
         {
+            if (Demo.DemoMode.On(ctx.HttpContext.RequestServices.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>()))
+                return Results.Json(new { error = "X: Drive sync is turned off in this demo." }, statusCode: 403);
             var http = ctx.HttpContext;
             var db = http.RequestServices.GetRequiredService<TorqdDb>();
             var s = await db.Settings.AsNoTracking().Where(x => x.Key == XDriveKeys.KeyHash || x.Key == XDriveKeys.Enabled).ToDictionaryAsync(x => x.Key, x => x.Value);
