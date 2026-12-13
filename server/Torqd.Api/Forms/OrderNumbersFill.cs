@@ -6,7 +6,7 @@ using System.Xml.Linq;
 namespace Torqd.Api.Forms;
 
 /// <summary>
-/// Writes a work order's part number and drawing number into the empty box to the right of their labels on an Excel form.
+/// Writes a work order's part number, drawing number and inspector into the empty box to the right of their labels on an Excel form.
 /// Only those cells are changed. The workbook is edited in place rather than re-saved by a spreadsheet library, so charts,
 /// checkboxes and formatting stay exactly as the blank has them.
 /// </summary>
@@ -18,18 +18,19 @@ public static partial class OrderNumbersFill
     /// <summary>The labels as the company's validation forms write them. Another maker's part number (OE, Gaci) is not one of them.</summary>
     static readonly string[] PartLabels = ["DMA PART NUMBER", "DMA / FACTORY PART NUMBER", "SELLING PART NUMBER", "PART NUMBER"];
     static readonly string[] DrawingLabels = ["DRAWING NUMBER", "DRAWING PART NUMBER"];
+    static readonly string[] InspectorLabels = ["INSPECTED BY", "TESTED BY"];
 
     /// <summary>The labels sit in the information block at the top of a form. Lower rows are test criteria and are not touched.</summary>
     const int LastHeaderRow = 15;
 
     /// <summary>
-    /// The workbook with the numbers written in, or the same bytes when there is nothing to write: not an .xlsx or .xlsm,
+    /// The workbook with the values written in, or the same bytes when there is nothing to write: not an .xlsx or .xlsm,
     /// no such label, the box already has something in it, or the file can't be read. Making the copy never fails over this.
     /// </summary>
-    public static byte[] Apply(byte[] file, string fileName, string? partNumber, string? drawingNumber)
+    public static byte[] Apply(byte[] file, string fileName, string? partNumber, string? drawingNumber, string? inspector = null)
     {
         var ext = Path.GetExtension(fileName).ToLowerInvariant();
-        if (ext is not (".xlsx" or ".xlsm") || (string.IsNullOrWhiteSpace(partNumber) && string.IsNullOrWhiteSpace(drawingNumber))) return file;
+        if (ext is not (".xlsx" or ".xlsm") || (string.IsNullOrWhiteSpace(partNumber) && string.IsNullOrWhiteSpace(drawingNumber) && string.IsNullOrWhiteSpace(inspector))) return file;
         try
         {
             using var ms = new MemoryStream();
@@ -41,7 +42,7 @@ public static partial class OrderNumbersFill
                 foreach (var path in VisibleSheets(zip))
                 {
                     var doc = Load(zip, path);
-                    if (doc?.Root is null || !FillSheet(doc.Root, shared, partNumber, drawingNumber)) continue;
+                    if (doc?.Root is null || !FillSheet(doc.Root, shared, partNumber, drawingNumber, inspector)) continue;
                     Save(zip, path, doc);
                     written = true;
                 }
@@ -54,14 +55,14 @@ public static partial class OrderNumbersFill
         }
     }
 
-    static bool FillSheet(XElement sheet, List<string> shared, string? partNumber, string? drawingNumber)
+    static bool FillSheet(XElement sheet, List<string> shared, string? partNumber, string? drawingNumber, string? inspector)
     {
         var data = sheet.Element(Main + "sheetData");
         if (data is null) return false;
         var merges = sheet.Element(Main + "mergeCells")?.Elements(Main + "mergeCell")
             .Select(m => ((string)m.Attribute("ref")!).Split(':')).Select(r => (From: Parse(r[0]), To: Parse(r[^1]))).ToList() ?? [];
 
-        // Read every label first, so a number just written is never taken for one.
+        // Read every label first, so a value just written is never taken for one.
         var labels = data.Elements(Main + "row").Elements(Main + "c")
             .Select(c => (At: Parse((string)c.Attribute("r")!), Text: Normalize(TextOf(c, shared))))
             .Where(c => c.At.Row <= LastHeaderRow && c.Text.Length > 0).ToList();
@@ -69,7 +70,8 @@ public static partial class OrderNumbersFill
         var written = false;
         foreach (var (at, text) in labels)
         {
-            var value = PartLabels.Contains(text) ? partNumber : DrawingLabels.Contains(text) ? drawingNumber : null;
+            var value = PartLabels.Contains(text) ? partNumber : DrawingLabels.Contains(text) ? drawingNumber
+                : InspectorLabels.Contains(text) ? inspector : null;
             if (string.IsNullOrWhiteSpace(value)) continue;
             var labelEnd = merges.Where(m => Inside(at, m)).Select(m => m.To.Col).DefaultIfEmpty(at.Col).First();
             var box = (Col: labelEnd + 1, at.Row);
