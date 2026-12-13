@@ -22,6 +22,7 @@ import { AssignSiteFields, PauseButtons, clockChanged, usePriorities } from "../
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { DueTag } from "../../components/DueTag";
 import { Loading } from "../../components/Skeleton";
+import { FaiSteps } from "./FaiSteps";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -81,11 +82,22 @@ export function WoRecord() {
     if (bad.length) throw new Error(bad.map((b) => `${b.name}: ${b.message}`).join(" "));
   });
   const total = totalSeconds(w.card, now);
+  const guided = w.kind === "fai" && open;
+  const guideDrawing = w.drawings?.[0] ?? w.drawing;
 
   return (
     <section className="content wo-record">
       <nav className="crumbs no-print"><Link to="/">Shop Floor</Link><span><i>/</i><Link to="/work-orders">Work orders</Link></span><span><i>/</i><a>{w.number}</a></span></nav>
       {error && <div className="error" onClick={() => setError("")}>{error}</div>}
+
+      {guided && !editing && (
+        <FaiSteps w={w} drawing={guideDrawing} mine={mineRunning || w.time.some((t) => t.userId === me?.id)}
+          onClockOn={mineRunning ? undefined : () => post(w, "start")}
+          onResume={can("wo.work") || can("wo.edit") ? () => post(w, "resume") : undefined}
+          onOpenForm={() => full(`/view/wo/${w.id}/form`, `form-${w.id}`)}
+          onOpenDrawing={(d) => full(`/view/wo/${w.id}/drawing?drawingId=${d.id}`, `dwg-${w.id}-${d.id}`)}
+          onClose={can("wo.close") ? () => ask("close", w) : undefined} />
+      )}
 
       <article className={`record wo-head c-${w.typeColor}`}>
         <div className="record-head">
@@ -120,14 +132,14 @@ export function WoRecord() {
         {w.status === "FAI not accepted" && <div className="banner cancel">FAI result not accepted by <b>{w.faiDecidedByName}</b> · {w.faiDecidedAt && fmtDate(w.faiDecidedAt)} · {w.faiDecisionNote}</div>}
 
         <div className="wo-actions no-print">
-          {["New", "In work"].includes(w.status) && !mineRunning && <button className="btn primary" onClick={() => post(w, "start")}>{w.card.crew.length === 0 || onCrew ? "Clock on job" : "Join"}</button>}
+          {["New", "In work"].includes(w.status) && !mineRunning && <button className={guided ? "btn" : "btn primary"} onClick={() => post(w, "start")}>{w.card.crew.length === 0 || onCrew ? "Clock on job" : "Join"}</button>}
           {mineRunning && <PauseButtons onDone={load} onError={setError} />}
           {mineRunning && <button className="btn stop" onClick={() => post(w, "stop")}>Clock off job</button>}
           {w.status === "On hold" && (can("wo.work") || can("wo.edit")) && <button className="btn primary" onClick={() => post(w, "resume")}>Resume</button>}
           {["New", "In work"].includes(w.status) && (can("wo.work") || can("wo.edit")) && <button className="btn" onClick={() => ask("hold", w)}>Hold</button>}
           {w.signOffRequired && !w.signedOffAt && open && can("wo.signoff") && <button className="btn approve" onClick={() => ask("signoff", w)}>Sign off</button>}
           {w.signedOffAt && open && can("wo.signoff") && <button className="btn ghost" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
-          {open && can("wo.close") && <button className="btn dark" onClick={() => ask("close", w)}>Close order</button>}
+          {open && can("wo.close") && <button className={guided ? "btn" : "btn dark"} onClick={() => ask("close", w)}>Close order</button>}
           {w.status === "FAI review" && can("fai.review") && <button className="btn approve" onClick={() => ask("fai-concession", w)}>Pass with concession</button>}
           {w.status === "FAI review" && can("fai.review") && <button className="btn" onClick={() => ask("fai-reject", w)}>Not accepted</button>}
           {["Closed", "Cancelled", "FAI not accepted"].includes(w.status) && can("wo.close") && <button className="btn" onClick={() => post(w, "reopen")}>Reopen</button>}
