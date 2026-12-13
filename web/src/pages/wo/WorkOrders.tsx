@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { hours, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
+import { hours, isOverdue, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
 import { Face } from "../../components/Face";
 import { DueTag } from "../../components/DueTag";
 import { Hero } from "../../components/Hero";
@@ -19,10 +19,17 @@ const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In
 const MAX_TRAVELERS = 150;
 
 export function WorkOrders() {
-  const { can } = useAuth();
+  const { can, state } = useAuth();
+  const myId = state.status === "signedIn" ? state.me.id : null;
   const navigate = useNavigate();
-  const [rows, setRows] = useState<WoCard[] | null>(null);
+  const [all, setRows] = useState<WoCard[] | null>(null);
+  const [mine, setMine] = useState(false);
+  const [faiOnly, setFaiOnly] = useState(false);
+  // "Mine" and "FAI" narrow what the other filters returned.
+  const rows = useMemo(() => all?.filter((r) => (!mine || r.crew.some((c) => c.userId === myId)) && (!faiOnly || r.kind === "fai")) ?? null, [all, mine, faiOnly, myId]);
   const [types, setTypes] = useState<WoType[]>([]);
+  // every type's orders under the same status and search, for the counts on the type buttons
+  const [everyType, setEveryType] = useState<WoCard[]>([]);
   const [status, setStatus] = useState("open");
   const [typeId, setTypeId] = useState("");
   const [q, setQ] = useState("");
@@ -41,12 +48,23 @@ export function WorkOrders() {
   useEffect(() => {
     const t = setTimeout(() => {
       const p = new URLSearchParams({ status, today: todayYmd(), sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) });
-      api<WoCard[]>(`/api/wo?${p}`).then(setRows).catch((e) => setError(e.message));
+      api<WoCard[]>(`/api/wo?${p}`).then((list) => { setRows(list); if (!typeId) setEveryType(list); }).catch((e) => setError(e.message));
+      if (typeId) { p.delete("typeId"); api<WoCard[]>(`/api/wo?${p}`).then(setEveryType).catch(() => undefined); }
     }, 180);
     return () => clearTimeout(t);
   }, [status, typeId, q, sort, reload]);
   const today = todayYmd();
+  const has = {
+    site: !!rows?.some((r) => r.siteName),
+    priority: !!rows?.some((r) => (r.priority ?? "Normal") !== "Normal"),
+    closedBy: !!rows?.some((r) => r.closedByName),
+  };
   const exportUrl = (format: string) => `/api/wo/export?${new URLSearchParams({ format, status, today, sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) })}`;
+
+  const counts = new Map<string, number>();
+  for (const r of everyType) if (!mine || r.crew.some((c) => c.userId === myId)) counts.set(r.typeId, (counts.get(r.typeId) ?? 0) + 1);
+  // a type that is turned off stays listed only while it still has orders here
+  const typeButtons = types.filter((t) => t.isActive || counts.has(t.id) || t.id === typeId);
 
   const chosen = rows?.filter((r) => picked.has(r.id)) ?? [];
   const toggle = (id: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -80,14 +98,24 @@ export function WorkOrders() {
         {error && <div className="error">{error}</div>}
         <div className="pm-tools no-print">
           <input className="pm-search" type="search" placeholder="Number, description, part or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="chips-filter">
+            <button className={mine ? "on" : ""} aria-pressed={mine} onClick={() => setMine(!mine)}>Mine</button>
+            <button className={faiOnly ? "on" : ""} aria-pressed={faiOnly} onClick={() => setFaiOnly(!faiOnly)}>FAI</button>
+          </div>
           <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
-          <select value={typeId} onChange={(e) => setTypeId(e.target.value)} aria-label="Type"><option value="">Every type</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isActive ? "" : " (off)"}</option>)}</select>
           <select value={sort} onChange={(e) => setSort(e.target.value as "newest" | "due")} aria-label="Sort"><option value="newest">Newest first</option><option value="due">Due date</option></select>
           <span className="count">{rows?.length ?? 0} orders</span>
           <span className="spacer" />
           <a className="btn ghost" href={exportUrl("csv")}>Export CSV</a>
           <a className="btn ghost" href={exportUrl("xlsx")}>Export Excel</a>
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
+        </div>
+        <div className="type-chips type-counts no-print" role="group" aria-label="Type">
+          <button className={typeId === "" ? "on" : ""} aria-pressed={typeId === ""} onClick={() => setTypeId("")}>Every type</button>
+          {typeButtons.map((t) => {
+            const n = counts.get(t.id) ?? 0;
+            return <button key={t.id} className={`c-${t.color}${typeId === t.id ? " on" : ""}${n ? "" : " none"}`} aria-pressed={typeId === t.id} title={n ? `${n} ${n === 1 ? "order" : "orders"} in this view` : "No orders in this view"} onClick={() => setTypeId(typeId === t.id ? "" : t.id)}>{t.name}{t.isActive ? "" : " (off)"}{n > 0 && <b>{n}</b>}</button>;
+          })}
         </div>
         {bulkMsg && <div className="note-box no-print">{bulkMsg}</div>}
         {chosen.length > 0 && (
@@ -108,26 +136,25 @@ export function WorkOrders() {
           </div>
         )}
         {!rows && <SkeletonRows />}
-        {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
+        {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || mine || faiOnly || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || mine || faiOnly || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); setMine(false); setFaiOnly(false); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Site</th><th>Priority</th><th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
+            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th>{has.site && <th>Site</th>}{has.priority && <th>Priority</th>}<th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th>{has.closedBy && <th>Closed by</th>}</tr></thead>
             <tbody>{rows.map((o) => (
-              <tr key={o.id} className={picked.has(o.id) ? "row-picked" : undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
+              <tr key={o.id} className={[picked.has(o.id) && "row-picked", isOverdue(o, today) && "row-late"].filter(Boolean).join(" ") || undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
                 <td className="strong mono">{o.number}</td>
                 <td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>
                 <td className="wo-desc">{o.title}</td>
-                <td className="mono">{o.partNumber ?? "—"}</td>
-                <td>{o.lineName ?? "—"}</td>
-                <td>{o.siteName ?? ""}</td>
-                <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>
+                <td><b className="mono part-no">{o.partNumber ?? "—"}</b>{o.lineName && <small className="cell-sub">{o.lineName}</small>}</td>
+                {has.site && <td>{o.siteName ?? ""}</td>}
+                {has.priority && <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>}
                 <td>{o.dueDate ? <DueTag item={o} today={today} /> : "—"}</td>
                 <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
                 <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}><Face id={c.userId} name={c.userName} /></i>)}</span></td>
                 <td className="num mono">{hours(totalSeconds(o, Date.now()))}</td>
                 <td>{fmtDate(o.createdAt)}</td>
-                <td>{o.closedByName ?? "—"}</td>
+                {has.closedBy && <td>{o.closedByName ?? "—"}</td>}
               </tr>))}</tbody>
           </table>
         )}
