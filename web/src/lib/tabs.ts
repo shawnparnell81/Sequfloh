@@ -51,6 +51,12 @@ export function activePath(s: TabsState): string {
   return sec?.active || "";
 }
 
+/** Top-bar section link. Open inner tabs win; otherwise the section home, as before. */
+export function sectionTarget(home: string, section: Pick<SectionTab, "active" | "pages"> | undefined): string {
+  if (section && section.pages.some((p) => p.path === section.active)) return section.active;
+  return home;
+}
+
 export function pageCount(s: TabsState): number {
   return s.sections.reduce((n, sec) => n + sec.pages.length, 0);
 }
