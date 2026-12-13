@@ -256,7 +256,7 @@ export function ShopFloor() {
                   const onCrew = o.crew.some((c) => c.userId === me?.id);
                   const open = ["New", "In work"].includes(o.status);
                   return (
-                    <div key={o.id} className={`ticket c-${o.typeColor}${sel === o.id ? " sel" : ""}${o.status === "Closed" ? " done" : ""}${drag?.id === o.id ? " dragging" : ""}`}
+                    <div key={o.id} className={`ticket c-${o.typeColor}${sel === o.id ? " sel" : ""}${o.status === "Closed" ? " done" : ""}${isOverdue(o, dueToday) ? " past-due" : ""}${drag?.id === o.id ? " dragging" : ""}`}
                       onClick={() => setSel(sel === o.id ? null : o.id)} onDoubleClick={() => navigate(`/work-orders/${o.id}`)}
                       draggable={o.status !== "Closed"}
                       onDragStart={(e) => { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", o.number); setSel(null); setMenu(null); setDrag(o); }}
