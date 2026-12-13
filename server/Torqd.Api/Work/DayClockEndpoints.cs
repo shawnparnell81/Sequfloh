@@ -26,22 +26,24 @@ public static class DayClockRules
     static readonly TimeZoneInfo Eastern = Zone();
     static TimeZoneInfo Zone() { try { return TimeZoneInfo.FindSystemTimeZoneById("America/New_York"); } catch { return TimeZoneInfo.Utc; } }
 
-    public record Rule(bool AutoEnd, TimeOnly EndTime, int CapMinutes, int WarnMinutes);
+    public record Rule(bool AutoEnd, TimeOnly EndTime, int CapMinutes, int WarnMinutes, TimeZoneInfo? Zone = null);
 
     public static async Task<Rule> ReadAsync(TorqdDb db)
     {
         var s = await AppSettingsEndpoints.ReadAsync(db, "dayClock");
-        return new Rule((bool)s["autoEnd"], TimeOnly.TryParseExact((string)s["endTime"], "HH:mm", out var t) ? t : new TimeOnly(16, 0), (int)s["hardCapMinutes"], (int)s["warnMinutes"]);
+        var zone = await MoreSettings.ClockZoneAsync(db);
+        return new Rule((bool)s["autoEnd"], TimeOnly.TryParseExact((string)s["endTime"], "HH:mm", out var t) ? t : new TimeOnly(16, 0), (int)s["hardCapMinutes"], (int)s["warnMinutes"], zone);
     }
 
     /// <summary>The end time that applies to an entry: the first end time after the person clocked in.</summary>
     public static DateTime EndFor(DateTime inAtUtc, Rule r)
     {
-        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(inAtUtc, DateTimeKind.Utc), Eastern);
+        var zone = r.Zone ?? Eastern;
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(inAtUtc, DateTimeKind.Utc), zone);
         var end = local.Date + r.EndTime.ToTimeSpan();
         if (end <= local) end = end.AddDays(1);
-        if (Eastern.IsInvalidTime(end)) end = end.AddHours(1);
-        return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(end, DateTimeKind.Unspecified), Eastern);
+        if (zone.IsInvalidTime(end)) end = end.AddHours(1);
+        return TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(end, DateTimeKind.Unspecified), zone);
     }
 
     /// <summary>When an open entry closes by itself: the end time, or the cap after it when the person chose Working late.</summary>

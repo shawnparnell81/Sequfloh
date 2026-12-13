@@ -37,6 +37,12 @@ describe("module bar", () => {
     expect(labels(only("engineering.view"), "documents")).toEqual(expect.arrayContaining(["Procedures", "Master Documents"]));
   });
 
+  it("uses a saved page order and leaves unknown pages in their usual place", () => {
+    const labels = moduleBar(only("forms.view"), false, null, "/", "", registeredPaths, { documents: ["/forms/records", "/forms"] })
+      .find((m) => m.id === "documents")?.pages.map((p) => p.label);
+    expect(labels?.slice(0, 2)).toEqual(["Records", "Blank forms"]);
+  });
+
   it("highlights the module that owns the address", () => {
     const onQuality = moduleBar(all, true, null, "/engineering/calibration");
     expect(onQuality.find((m) => m.on)?.id).toBe("quality");
@@ -60,7 +66,7 @@ describe("module bar", () => {
     expect(moduleBar(all, false, null, "/", "", without).find((m) => m.id === "quality")?.pages.map((p) => p.label) ?? []).not.toContain("Audits");
   });
 
-  const homes = new Set<RouteHome>(["shop", "quality", "engineering", "documents", "reports", "admin", "messages", "hidden", "print", "public"]);
+  const homes = new Set<RouteHome>(["shop", "quality", "engineering", "documents", "reports", "admin", "messages", "hidden", "print", "public", "account"]);
 
   it("gives every registered route exactly one home", () => {
     const fromDisk = pathsFromSource(appSource);

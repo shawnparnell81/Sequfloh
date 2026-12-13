@@ -45,7 +45,8 @@ public static class RepairProfileEndpoints
             if (!await db.Parts.AnyAsync(p => p.Id == partId)) return Results.NotFound();
             if (req.WorkInstructionId is { } wid)
             {
-                var wi = await db.WorkInstructions.AsNoTracking().FirstOrDefaultAsync(w => w.Id == wid && w.Status != WiStatus.Archived);
+                var releasedOnly = await MoreSettings.OnAsync(db, "releasedInstructionsOnly");
+                var wi = await db.WorkInstructions.AsNoTracking().FirstOrDefaultAsync(w => w.Id == wid && (releasedOnly ? w.Status == WiStatus.Released : w.Status != WiStatus.Archived));
                 if (wi is null) return Validate.Problem("That work instruction isn't available.");
                 if (wi.InstructionType is { } t && FaiTypes.Contains(t)) return Validate.Problem("A repair profile uses a repair work instruction, not an FAI instruction.");
             }

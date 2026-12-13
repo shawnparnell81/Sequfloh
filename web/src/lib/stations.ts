@@ -92,6 +92,7 @@ export function titleFor(path: string): string {
   const a = adminPages.find((x) => x.path === path);
   if (a) return a.label;
   if (path === "/admin") return "Admin";
+  if (path === "/me/settings") return "My settings";
   if (path === "/engineering") return "Part Master";
   if (path.startsWith("/engineering/")) {
     const sub: Record<string, string> = { drawings: "Drawings", history: "Revision history", wi: "Work instructions", procedures: "Procedures", calibration: "Calibration", "master-documents": "Master Documents", lines: "Product lines", parts: "Part" };

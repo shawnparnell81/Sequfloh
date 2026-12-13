@@ -3,11 +3,11 @@ import { api } from "../../lib/api";
 import { applyDisplay, type AppValues } from "../../lib/appSettings";
 import { AdminFrame } from "./AdminFrame";
 
-type Field = { key: string; label: string; help: string; kind: "bool" | "int" | "text" | "choice" | "time"; min: number; max: number; choices: string[] | null; maxLength: number };
+type Field = { key: string; label: string; help: string; kind: "bool" | "int" | "text" | "choice" | "time"; min: number; max: number; choices: string[] | null; choiceLabels?: string[] | null; maxLength: number };
 type Area = { key: string; label: string; help: string; fields: Field[] };
 type Data = { areas: Area[]; values: AppValues };
 
-/** Admin · Settings: one tab per area (General, Work instructions, Tracking, Validation / FAI, Notifications, Revision format, Display, Export, Security, Day clock). */
+/** Admin · Settings: one tab per area, including More settings. */
 export function AppSettings() {
   const [data, setData] = useState<Data | null>(null);
   const [tab, setTab] = useState("");
@@ -43,7 +43,7 @@ export function AppSettings() {
             {f.kind === "int" && <input type="number" min={f.min} max={f.max} value={Number(draft[f.key] ?? 0)} onChange={(e) => set(f.key, e.target.value === "" ? 0 : Number(e.target.value))} />}
             {f.kind === "text" && <input className="company-name" value={String(draft[f.key] ?? "")} maxLength={f.maxLength} onChange={(e) => set(f.key, e.target.value)} />}
             {f.kind === "time" && <input type="time" value={String(draft[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)} />}
-            {f.kind === "choice" && <select value={String(draft[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}>{f.choices?.map((c) => <option key={c} value={c}>{c}</option>)}</select>}
+            {f.kind === "choice" && <select value={String(draft[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)}>{f.choices?.map((c, i) => <option key={c || i} value={c}>{f.choiceLabels?.[i] || c}</option>)}</select>}
           </div>
         ))}
         {msg && <span className="save-note">{msg}</span>}

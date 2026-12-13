@@ -7,7 +7,7 @@ using Torqd.Api.Services;
 namespace Torqd.Api.Endpoints;
 
 /// <summary>One setting on Admin · Settings. Kind is bool, int, text or choice. Every on/off setting starts off.</summary>
-public record SettingDef(string Key, string Label, string Help, string Kind, object Default, int Min = 0, int Max = 0, string[]? Choices = null, int MaxLength = 200);
+public record SettingDef(string Key, string Label, string Help, string Kind, object Default, int Min = 0, int Max = 0, string[]? Choices = null, int MaxLength = 200, string[]? ChoiceLabels = null);
 public record SettingArea(string Key, string Label, string Help, SettingDef[] Fields);
 
 /// <summary>
@@ -77,6 +77,18 @@ public static class AppSettingsEndpoints
             new("hardCapMinutes", "Working late up to (minutes)", "How long after the end time Working late can run before the clock closes. 240 is 8:00 PM when the day ends at 4:00 PM.", "int", 240, 0, 720),
             new("warnMinutes", "Warn before (minutes)", "Minutes before the end time when the clock offers Working late.", "int", 15, 0, 240),
         ]),
+        new("more", "More settings", "Controls for features that are already in TORQ'D. Each one starts the way the app works today.", [
+            new("applicationName", "Application name", "Shown in the browser tab. Blank keeps TORQ'D.", "text", ""),
+            new("dateFormat", "Date format", "How dates show on screen. MM/DD/YYYY is how they show today. A person can choose their own in My settings.", "choice", "MM/DD/YYYY", Choices: MoreSettings.DateFormats),
+            new("timeZone", "Default time zone", "The day clock uses this. America/New_York is today's clock. Work order numbers stay on America/New_York.", "text", "America/New_York", MaxLength: 80),
+            new("allowedDomains", "Allowed work email domains", "Comma-separated, for example example.com. Blank allows any email, which is how new accounts work today.", "text", "", MaxLength: 500),
+            new("landingPage", "Default landing page", "Where someone starts when they sign in fresh and haven't picked their own page. Shop Floor is today's start. Open tabs still come back the way Sign-in settings say.", "choice", "/", Choices: MoreSettings.Landings, ChoiceLabels: MoreSettings.LandingLabels),
+            new("preventSelfApproval", "Author cannot approve own instruction", "The person who created or submitted a work instruction can't approve it. Off, anyone with approve permission can sign it, including the author.", "bool", false),
+            new("releasedInstructionsOnly", "Approval required before a work instruction is used", "Work orders, inspection requests and repair profiles can only use a released work instruction. Off, a draft or in-review instruction can still be used.", "bool", false),
+            new("approvalStatement", "Approval statement", "The meaning selected when someone approves a work instruction. Approved for release is the one selected today.", "text", "Approved for release", MaxLength: 200),
+            new("technicianSignoffRequired", "Technician sign-off required", "A work order can't close until someone with sign-off permission signs it. Off, sign-off stays optional on each order.", "bool", false),
+            new("pendingReview", "Pending review", "The bell tells people who can approve work instructions when one is waiting. Off, the bell doesn't add that line.", "bool", false),
+        ]),
     ];
 
     public static string Key(string area, string key) => $"app.{area}.{key}";
@@ -143,6 +155,7 @@ public static class AppSettingsEndpoints
                 var f = def.Fields.FirstOrDefault(x => x.Key == p.Name);
                 if (f is null) continue;
                 if (Check(f, p.Value, out var v) is { } bad) return Validate.Problem(bad);
+                if (area == "more" && f.Key == "timeZone" && v.Length > 0 && !MoreSettings.KnownZone(v)) return Validate.Problem("Use a time zone like America/New_York.");
                 var k = Key(area, f.Key);
                 if (rows.TryGetValue(k, out var row)) { if (row.Value != v) { row.Value = v; changed.Add(f.Label); } }
                 else { db.Settings.Add(new AppSetting { Key = k, Value = v }); if (v != Default(f)) changed.Add(f.Label); }

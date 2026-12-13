@@ -123,7 +123,7 @@ public static class WorkOrderEndpoints
             return Results.Ok(result);
         }).RequireAny(Permissions.WoView);
 
-        g.MapGet("/work-instructions", async (TorqdDb db) => Results.Ok(await db.WorkInstructions.AsNoTracking().Where(w => w.Status != WiStatus.Archived)
+        g.MapGet("/work-instructions", async (TorqdDb db) => Results.Ok(await (await WiAvailable.Query(db))
             .OrderBy(w => w.NumberKey)
             .Select(w => new { w.Id, w.Number, w.Title, w.Status, revision = db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == w.Id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefault() })
             .ToListAsync())).RequireAny(Permissions.WoView);
@@ -407,7 +407,7 @@ public static class WorkOrderEndpoints
             var me = (await current.GetAsync())!;
             if ((req.Reason?.Length ?? 0) > 1000) return Validate.Problem("The closing note is too long.");
             var pre = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
-            if (pre is { SignOffRequired: true, SignedOffAt: null }) return Validate.Problem("This order needs sign-off before it can close.", 409);
+            if (pre is not null && pre.SignedOffAt is null && (pre.SignOffRequired || await MoreSettings.OnAsync(db, "technicianSignoffRequired"))) return Validate.Problem("This order needs sign-off before it can close.", 409);
             var fai = pre is not null && await db.WorkOrderTypes.AsNoTracking().AnyAsync(t => t.Id == pre.TypeId && t.Kind == WoKind.Fai);
             var note = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim();
             var plan = fai ? FaiClosePlan.For(req.FaiResult, req.ConcessionReason, note) : null;
@@ -449,6 +449,12 @@ public static class WorkOrderEndpoints
             var me = (await current.GetAsync())!;
             var concession = string.Equals(req.Decision, "concession", StringComparison.OrdinalIgnoreCase);
             if (!concession && !string.Equals(req.Decision, "not-accepted", StringComparison.OrdinalIgnoreCase)) return Validate.Problem("Pick Pass with concession or Not accepted.");
+            if (concession)
+            {
+                var open = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+                if (open is not null && (open.SignOffRequired || await MoreSettings.OnAsync(db, "technicianSignoffRequired")) && open.SignedOffAt is null)
+                    return Validate.Problem("This order needs sign-off before it can close.", 409);
+            }
             if (Validate.Required(req.Note, "Note", 1000) is { } err) return Validate.Problem(err);
             var note = req.Note!.Trim();
             return await Move(db, current, audit, id, [WoStatus.FaiReview], concession ? "Passed with concession" : "Did not accept the FAI result on", w =>
@@ -492,7 +498,7 @@ public static class WorkOrderEndpoints
             var me = (await current.GetAsync())!;
             var pre = await db.WorkOrders.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
             if (pre is null) return Results.NotFound();
-            if (!pre.SignOffRequired) return Validate.Problem("Sign-off wasn't turned on for this order.", 409);
+            if (!pre.SignOffRequired && !await MoreSettings.OnAsync(db, "technicianSignoffRequired")) return Validate.Problem("Sign-off wasn't turned on for this order.", 409);
             if (pre.SignedOffAt is not null) return Validate.Problem("Already signed off.", 409);
             return await Move(db, current, audit, id, WoStatus.Open, "Signed off", w =>
             {
@@ -856,7 +862,7 @@ public static class WorkOrderEndpoints
         }
         if (type.Kind == WoKind.Repair)
         {
-            if (r.WorkInstructionId is { } wi && !await db.WorkInstructions.AnyAsync(x => x.Id == wi && x.Status != WiStatus.Archived)) return "That work instruction isn't available.";
+            if (r.WorkInstructionId is { } wi && !await (await WiAvailable.Query(db)).AnyAsync(x => x.Id == wi)) return "That work instruction isn't available.";
             w.WorkInstructionId = r.WorkInstructionId;
         }
         if (type.Kind == WoKind.Fai && r.ValidationFormId != w.ValidationFormId)

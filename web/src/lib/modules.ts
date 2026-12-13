@@ -1,7 +1,7 @@
 import appSource from "../App.tsx?raw";
 
 export type ModuleId = "shop" | "quality" | "engineering" | "documents" | "reports" | "admin";
-export type RouteHome = ModuleId | "messages" | "hidden" | "print" | "public";
+export type RouteHome = ModuleId | "messages" | "hidden" | "print" | "public" | "account";
 
 export type ModulePage = {
   path: string;
@@ -175,6 +175,7 @@ export function homeForPath(path: string): RouteHome | null {
   if (path.startsWith("/invite/") || path.startsWith("/share/")) return "public";
   if (path === "/inspections" || path.startsWith("/inspections/")) return "hidden";
   if (path === "/messages" || path.startsWith("/messages/")) return "messages";
+  if (path === "/me" || path.startsWith("/me/")) return "account";
   let best: { len: number; home: RouteHome } | null = null;
   for (const [prefix, home] of RULES) {
     if (path !== prefix && !path.startsWith(prefix + "/")) continue;
@@ -249,7 +250,13 @@ export type BarPage = { path: string; label: string; on: boolean };
 export type BarModule = { id: ModuleId; label: string; path: string; landing: string; on: boolean; pages: BarPage[] };
 
 /** Modules this person can open, in their saved order, Shop Floor first unless they moved it. */
-export function moduleBar(can: (perm: string) => boolean, includeAdmin: boolean, saved: string[] | null, pathname = "/", search = "", paths: readonly string[] = registeredPaths): BarModule[] {
+function orderedPages<T extends { path: string }>(pages: T[], order: string[] | null | undefined): T[] {
+  if (!order?.length) return pages;
+  const rank = new Map(order.map((p, i) => [p, i]));
+  return pages.slice().sort((a, b) => (rank.get(a.path) ?? 1e9) - (rank.get(b.path) ?? 1e9));
+}
+
+export function moduleBar(can: (perm: string) => boolean, includeAdmin: boolean, saved: string[] | null, pathname = "/", search = "", paths: readonly string[] = registeredPaths, pageOrder: Record<string, string[]> | null = null): BarModule[] {
   const activeId = moduleForLocation(pathname, search, paths);
   const hit = pageAt(pathname, search, paths);
   const visible: BarModule[] = [];
@@ -259,7 +266,7 @@ export function moduleBar(can: (perm: string) => boolean, includeAdmin: boolean,
       visible.push({ id: mod.id, label: mod.label, path: mod.path, landing: mod.path, on: activeId === mod.id, pages: [] });
       continue;
     }
-    const pages = livePages(mod, paths).filter((p) => allowed(p.needs, can));
+    const pages = orderedPages(livePages(mod, paths).filter((p) => allowed(p.needs, can)), pageOrder?.[mod.id]);
     if (!pages.length) continue;
     const home = pages.find((p) => p.path.split("?")[0] === mod.path);
     visible.push({
