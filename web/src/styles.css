@@ -1554,3 +1554,8 @@ label.pick-row.person { cursor: pointer; }
 .wo-cols > div { min-width: 0; overflow-x: auto; }
 @media (max-width: 480px) { .rail { padding: 0 10px; gap: 8px; } .rail-end { gap: 4px; min-width: 0; flex: 1 1 auto; justify-content: flex-end; } .scanbar { min-width: 0; flex: 1 1 0; } .logo .word { display: none; } }
 @media (max-width: 700px) { .wo-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Work order types: which ones have orders ---------- */
+.type-counts { margin-bottom: 12px; }
+.type-counts b { display: inline-block; min-width: 20px; margin-left: 8px; padding: 0 6px; border-radius: 999px; background: var(--brand); color: #fff; font-family: var(--mono); font-size: 12px; text-align: center; }
+.type-counts button.none { color: var(--ink-3); font-weight: 500; }

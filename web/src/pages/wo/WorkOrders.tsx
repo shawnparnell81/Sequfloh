@@ -28,6 +28,8 @@ export function WorkOrders() {
   // "Mine" and "FAI" narrow what the other filters returned.
   const rows = useMemo(() => all?.filter((r) => (!mine || r.crew.some((c) => c.userId === myId)) && (!faiOnly || r.kind === "fai")) ?? null, [all, mine, faiOnly, myId]);
   const [types, setTypes] = useState<WoType[]>([]);
+  // every type's orders under the same status and search, for the counts on the type buttons
+  const [everyType, setEveryType] = useState<WoCard[]>([]);
   const [status, setStatus] = useState("open");
   const [typeId, setTypeId] = useState("");
   const [q, setQ] = useState("");
@@ -46,7 +48,8 @@ export function WorkOrders() {
   useEffect(() => {
     const t = setTimeout(() => {
       const p = new URLSearchParams({ status, today: todayYmd(), sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) });
-      api<WoCard[]>(`/api/wo?${p}`).then(setRows).catch((e) => setError(e.message));
+      api<WoCard[]>(`/api/wo?${p}`).then((list) => { setRows(list); if (!typeId) setEveryType(list); }).catch((e) => setError(e.message));
+      if (typeId) { p.delete("typeId"); api<WoCard[]>(`/api/wo?${p}`).then(setEveryType).catch(() => undefined); }
     }, 180);
     return () => clearTimeout(t);
   }, [status, typeId, q, sort, reload]);
@@ -57,6 +60,11 @@ export function WorkOrders() {
     closedBy: !!rows?.some((r) => r.closedByName),
   };
   const exportUrl = (format: string) => `/api/wo/export?${new URLSearchParams({ format, status, today, sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) })}`;
+
+  const counts = new Map<string, number>();
+  for (const r of everyType) if (!mine || r.crew.some((c) => c.userId === myId)) counts.set(r.typeId, (counts.get(r.typeId) ?? 0) + 1);
+  // a type that is turned off stays listed only while it still has orders here
+  const typeButtons = types.filter((t) => t.isActive || counts.has(t.id) || t.id === typeId);
 
   const chosen = rows?.filter((r) => picked.has(r.id)) ?? [];
   const toggle = (id: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -95,13 +103,19 @@ export function WorkOrders() {
             <button className={faiOnly ? "on" : ""} aria-pressed={faiOnly} onClick={() => setFaiOnly(!faiOnly)}>FAI</button>
           </div>
           <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
-          <select value={typeId} onChange={(e) => setTypeId(e.target.value)} aria-label="Type"><option value="">Every type</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isActive ? "" : " (off)"}</option>)}</select>
           <select value={sort} onChange={(e) => setSort(e.target.value as "newest" | "due")} aria-label="Sort"><option value="newest">Newest first</option><option value="due">Due date</option></select>
           <span className="count">{rows?.length ?? 0} orders</span>
           <span className="spacer" />
           <a className="btn ghost" href={exportUrl("csv")}>Export CSV</a>
           <a className="btn ghost" href={exportUrl("xlsx")}>Export Excel</a>
           <button className="btn ghost" onClick={() => window.print()}>Print</button>
+        </div>
+        <div className="type-chips type-counts no-print" role="group" aria-label="Type">
+          <button className={typeId === "" ? "on" : ""} aria-pressed={typeId === ""} onClick={() => setTypeId("")}>Every type</button>
+          {typeButtons.map((t) => {
+            const n = counts.get(t.id) ?? 0;
+            return <button key={t.id} className={`c-${t.color}${typeId === t.id ? " on" : ""}${n ? "" : " none"}`} aria-pressed={typeId === t.id} title={n ? `${n} ${n === 1 ? "order" : "orders"} in this view` : "No orders in this view"} onClick={() => setTypeId(typeId === t.id ? "" : t.id)}>{t.name}{t.isActive ? "" : " (off)"}{n > 0 && <b>{n}</b>}</button>;
+          })}
         </div>
         {bulkMsg && <div className="note-box no-print">{bulkMsg}</div>}
         {chosen.length > 0 && (
