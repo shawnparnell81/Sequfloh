@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
-import { hours, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
+import { hours, isOverdue, todayYmd, totalSeconds, type WoCard, type WoType } from "../../lib/wo";
 import { Face } from "../../components/Face";
 import { DueTag } from "../../components/DueTag";
 import { Hero } from "../../components/Hero";
@@ -19,9 +19,14 @@ const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In
 const MAX_TRAVELERS = 150;
 
 export function WorkOrders() {
-  const { can } = useAuth();
+  const { can, state } = useAuth();
+  const myId = state.status === "signedIn" ? state.me.id : null;
   const navigate = useNavigate();
-  const [rows, setRows] = useState<WoCard[] | null>(null);
+  const [all, setRows] = useState<WoCard[] | null>(null);
+  const [mine, setMine] = useState(false);
+  const [faiOnly, setFaiOnly] = useState(false);
+  // "Mine" and "FAI" narrow what the other filters returned.
+  const rows = useMemo(() => all?.filter((r) => (!mine || r.crew.some((c) => c.userId === myId)) && (!faiOnly || r.kind === "fai")) ?? null, [all, mine, faiOnly, myId]);
   const [types, setTypes] = useState<WoType[]>([]);
   const [status, setStatus] = useState("open");
   const [typeId, setTypeId] = useState("");
@@ -46,6 +51,11 @@ export function WorkOrders() {
     return () => clearTimeout(t);
   }, [status, typeId, q, sort, reload]);
   const today = todayYmd();
+  const has = {
+    site: !!rows?.some((r) => r.siteName),
+    priority: !!rows?.some((r) => (r.priority ?? "Normal") !== "Normal"),
+    closedBy: !!rows?.some((r) => r.closedByName),
+  };
   const exportUrl = (format: string) => `/api/wo/export?${new URLSearchParams({ format, status, today, sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) })}`;
 
   const chosen = rows?.filter((r) => picked.has(r.id)) ?? [];
@@ -80,6 +90,10 @@ export function WorkOrders() {
         {error && <div className="error">{error}</div>}
         <div className="pm-tools no-print">
           <input className="pm-search" type="search" placeholder="Number, description, part or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+          <div className="chips-filter">
+            <button className={mine ? "on" : ""} aria-pressed={mine} onClick={() => setMine(!mine)}>Mine</button>
+            <button className={faiOnly ? "on" : ""} aria-pressed={faiOnly} onClick={() => setFaiOnly(!faiOnly)}>FAI</button>
+          </div>
           <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
           <select value={typeId} onChange={(e) => setTypeId(e.target.value)} aria-label="Type"><option value="">Every type</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isActive ? "" : " (off)"}</option>)}</select>
           <select value={sort} onChange={(e) => setSort(e.target.value as "newest" | "due")} aria-label="Sort"><option value="newest">Newest first</option><option value="due">Due date</option></select>
@@ -108,26 +122,25 @@ export function WorkOrders() {
           </div>
         )}
         {!rows && <SkeletonRows />}
-        {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
+        {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || mine || faiOnly || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || mine || faiOnly || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); setMine(false); setFaiOnly(false); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th><th>Line</th><th>Site</th><th>Priority</th><th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th><th>Closed by</th></tr></thead>
+            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th>{has.site && <th>Site</th>}{has.priority && <th>Priority</th>}<th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th>{has.closedBy && <th>Closed by</th>}</tr></thead>
             <tbody>{rows.map((o) => (
-              <tr key={o.id} className={picked.has(o.id) ? "row-picked" : undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
+              <tr key={o.id} className={[picked.has(o.id) && "row-picked", isOverdue(o, today) && "row-late"].filter(Boolean).join(" ") || undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
                 <td className="strong mono">{o.number}</td>
                 <td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>
                 <td className="wo-desc">{o.title}</td>
-                <td className="mono">{o.partNumber ?? "—"}</td>
-                <td>{o.lineName ?? "—"}</td>
-                <td>{o.siteName ?? ""}</td>
-                <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>
+                <td><b className="mono part-no">{o.partNumber ?? "—"}</b>{o.lineName && <small className="cell-sub">{o.lineName}</small>}</td>
+                {has.site && <td>{o.siteName ?? ""}</td>}
+                {has.priority && <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>}
                 <td>{o.dueDate ? <DueTag item={o} today={today} /> : "—"}</td>
                 <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
                 <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}><Face id={c.userId} name={c.userName} /></i>)}</span></td>
                 <td className="num mono">{hours(totalSeconds(o, Date.now()))}</td>
                 <td>{fmtDate(o.createdAt)}</td>
-                <td>{o.closedByName ?? "—"}</td>
+                {has.closedBy && <td>{o.closedByName ?? "—"}</td>}
               </tr>))}</tbody>
           </table>
         )}
