@@ -211,6 +211,7 @@ app.MapDevelopment();
 app.MapImports();
 app.MapCompany();
 app.MapAppSettings();
+app.MapUserPreferences();
 app.MapDropdownLists();
 app.MapDayClock();
 app.MapWorkOrderTemplates();

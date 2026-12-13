@@ -21,7 +21,7 @@ export function ArrangeTopBar({ items, onMove, onReset, canReset, onClose }: {
       <div className="modal rail-arrange" role="dialog" aria-modal="true" aria-labelledby="rail-order-title" onClick={(e) => e.stopPropagation()}>
         <h2 id="rail-order-title">Arrange the top bar</h2>
         <div className="modal-body">
-          <p className="muted">Use Up and Down to change the order. The top bar and the phone menu both follow it. This is saved for you, in this browser.</p>
+          <p className="muted">Use Up and Down to change the order. The top bar and the phone menu both follow it. This is saved on your account.</p>
           <ol className="rail-order">
             {items.map((item, i) => (
               <li key={item.path}>

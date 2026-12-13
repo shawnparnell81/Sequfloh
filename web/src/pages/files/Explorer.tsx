@@ -9,6 +9,8 @@ import { fmtDate } from "../admin/AdminFrame";
 import { fmtSize, fromDrop, fromInput, isOutsideDrag, kindName, MOVE_TYPE, sendInPieces, typeBadge, type Picked } from "../../lib/files";
 import { UploadResults } from "./UploadResults";
 import { useImportsOn } from "../../lib/imports";
+import { accountPrefs, orderByKey, patchAccountPrefs, useAccountPrefs } from "../../lib/userPrefs";
+import { moveRail } from "../../lib/stations";
 
 type Move = { kind: "file" | "folder"; id: string; name: string };
 
@@ -18,6 +20,8 @@ export function Explorer() {
   const navigate = useNavigate();
   const { can } = useAuth();
   const importsOn = useImportsOn();
+  const prefs = useAccountPrefs();
+  const parentKey = folderId ?? "root";
   const [data, setData] = useState<Browse | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -154,6 +158,12 @@ export function Explorer() {
     } catch (e) { setError((e as Error).message); }
   };
 
+  const folders = data ? orderByKey(data.folders, (f) => f.id, prefs.folderOrder?.[parentKey]) : [];
+  const moveFolder = (id: string, dir: -1 | 1) => {
+    const ids = moveRail(folders.map((f) => f.id), id, dir);
+    const next = { ...(accountPrefs().folderOrder ?? {}), [parentKey]: ids };
+    void patchAccountPrefs({ folderOrder: next });
+  };
   const empty = data && data.folders.length === 0 && data.files.length === 0;
   const total = data ? data.folders.length + data.files.length : 0;
 
@@ -224,10 +234,15 @@ export function Explorer() {
             <table className="grid-table files-table">
               <thead><tr><th>Name</th><th>Type</th><th className="num">Size</th><th className="num">Ver</th><th>Updated</th><th>Status</th></tr></thead>
               <tbody>
-                {data.folders.map((f) => (
+                {folders.map((f, i) => (
                   <tr key={f.id} className={dropTarget === f.id ? "drop" : ""} onClick={() => navigate(`/files/folder/${f.id}`)}
                     {...dragRow({ kind: "folder", id: f.id, name: f.name })} {...dropProps(f.id, f.id)}>
-                    <td className="strong"><span className="fname"><span className="ftype folder">DIR</span><Link to={`/files/folder/${f.id}`}>{f.name}</Link></span></td>
+                    <td className="strong"><span className="fname"><span className="ftype folder">DIR</span><Link to={`/files/folder/${f.id}`}>{f.name}</Link>
+                      <span className="moves no-print" onClick={(e) => e.stopPropagation()}>
+                        <button type="button" className="btn ghost" aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => moveFolder(f.id, -1)}>Up</button>
+                        <button type="button" className="btn ghost" aria-label={`Move ${f.name} down`} disabled={i === folders.length - 1} onClick={() => moveFolder(f.id, 1)}>Down</button>
+                      </span>
+                    </span></td>
                     <td>Folder</td>
                     <td className="num mono nowrap">{f.items} {f.items === 1 ? "item" : "items"}</td>
                     <td />

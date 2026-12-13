@@ -209,8 +209,9 @@ public static class InspectionEndpoints
 
         g.MapGet("/instructions", async (TorqdDb db) =>
         {
+            var releasedOnly = await MoreSettings.OnAsync(db, "releasedInstructionsOnly");
             var wis = await db.WorkInstructions.AsNoTracking()
-                .Where(w => w.Status != WiStatus.Archived && w.InstructionType != "FAI" && w.InstructionType != "Validation / FAI")
+                .Where(w => (releasedOnly ? w.Status == WiStatus.Released : w.Status != WiStatus.Archived) && w.InstructionType != "FAI" && w.InstructionType != "Validation / FAI")
                 .OrderBy(w => w.NumberKey)
                 .Select(w => new { w.Id, w.Number, w.Title, w.Status, w.InstructionType, w.ProductLineId }).ToListAsync();
             var lines = await db.ProductLines.AsNoTracking().OrderBy(l => l.SortOrder).ThenBy(l => l.NameKey)

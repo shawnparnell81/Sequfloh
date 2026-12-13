@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Torqd.Api.Data;
 using Torqd.Api.Domain;
+using Torqd.Api.Endpoints;
+using Torqd.Api.Engineering;
 using Torqd.Api.Forms;
 using Torqd.Api.Messages;
 using Torqd.Api.Services;
@@ -20,7 +22,7 @@ public static class NotificationEndpoints
     private static readonly string[] OpenInspections = [InspStatus.Open, InspStatus.InProgress];
     /// <summary>How many unread messages containing "@your name" are checked for a real mention of you.</summary>
     private const int MentionScan = 2000;
-    private static readonly Dictionary<string, int> KindOrder = new() { ["overdue"] = 0, ["decision"] = 1, ["mention"] = 2, ["signoff"] = 3, ["approval"] = 4, ["assigned"] = 5 };
+    private static readonly Dictionary<string, int> KindOrder = new() { ["overdue"] = 0, ["decision"] = 1, ["review"] = 2, ["mention"] = 3, ["signoff"] = 4, ["approval"] = 5, ["assigned"] = 6 };
 
     public static void MapNotifications(this WebApplication app)
     {
@@ -32,6 +34,14 @@ public static class NotificationEndpoints
             var day = DateOnly.TryParseExact(today, "yyyy-MM-dd", out var d) ? d : DateOnly.FromDateTime(DateTime.UtcNow);
             var meId = me.Id;
             var list = new List<Notice>();
+
+            if (await MoreSettings.OnAsync(db, "pendingReview") && perms.Contains(Permissions.WiApprove))
+            {
+                var waiting = await db.WorkInstructions.AsNoTracking().Where(w => w.Status == WiStatus.InReview)
+                    .OrderBy(w => w.UpdatedAt).Take(PerKind).Select(w => new { w.Id, w.Number, w.Title, w.UpdatedAt }).ToListAsync();
+                foreach (var w in waiting)
+                    list.Add(new($"review:wi:{w.Id}", "review", $"{w.Number} is waiting for approval", w.Title, $"/engineering/wi/{w.Id}", w.UpdatedAt));
+            }
 
             if (perms.Contains(Permissions.WoView))
             {

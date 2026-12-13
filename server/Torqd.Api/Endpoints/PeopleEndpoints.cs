@@ -36,6 +36,7 @@ public static class PeopleEndpoints
             var err = Validate.Required(req.DisplayName, "Name", 120) ?? Validate.Email(req.Email) ?? Validate.Password(req.Password);
             if (err is not null) return Validate.Problem(err);
             var email = req.Email.Trim().ToLowerInvariant();
+            if (await MoreSettings.EmailDomainProblem(db, email) is { } domain) return Validate.Problem(domain);
             if (await db.Users.AnyAsync(u => u.Email == email)) return Validate.Problem("That email is already in use.", 409);
             var roleIds = await ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
@@ -58,6 +59,7 @@ public static class PeopleEndpoints
                       ?? (string.IsNullOrEmpty(req.Password) ? null : Validate.Password(req.Password));
             if (err is not null) return Validate.Problem(err);
             var email = req.Email.Trim().ToLowerInvariant();
+            if (await MoreSettings.EmailDomainProblem(db, email) is { } domain) return Validate.Problem(domain);
             if (await db.Users.AnyAsync(u => u.Email == email && u.Id != id)) return Validate.Problem("That email is already in use.", 409);
             var roleIds = await ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
