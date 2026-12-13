@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { titleFor } from "./stations";
-import { activePath, closePage, closeSection, emptyTabs, loadTabs, MAX_TABS, openTab, orderSections, pageCount, restoreTabs, retitleTab, saveTabs, type SectionId } from "./tabs";
+import { activePath, closePage, closeSection, emptyTabs, loadTabs, MAX_TABS, openTab, orderSections, pageCount, restoreTabs, retitleTab, saveTabs, sectionTarget, type SectionId } from "./tabs";
 
 const paths = (s: ReturnType<typeof openTab>, id: SectionId) => s.sections.find((sec) => sec.id === id)?.pages.map((p) => p.path) ?? [];
 
@@ -67,6 +67,15 @@ describe("open-page tabs", () => {
     expect(section.state.sections.map((sec) => sec.id)).toEqual(["quality"]);
     expect(paths(section.state, "admin")).toEqual([]);
     expect(section.next).toBe("/quality");
+  });
+
+  it("sends a top-bar section link to the last open page, or the section home when nothing is open", () => {
+    expect(sectionTarget("/", undefined)).toBe("/");
+    const open = openTab(openTab(emptyTabs, "/", "Shop Floor"), "/work-orders", "Work Orders");
+    const shop = open.sections.find((sec) => sec.id === "shop");
+    expect(sectionTarget("/", shop)).toBe("/work-orders");
+    expect(sectionTarget("/quality", undefined)).toBe("/quality");
+    expect(sectionTarget("/admin/users", undefined)).toBe("/admin/users");
   });
 
   it("draws section tabs in the person's top-tab order", () => {

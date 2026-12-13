@@ -6,7 +6,7 @@ import { Face } from "./Face";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
-import { orderSections, sectionLabel, type SectionId } from "../lib/tabs";
+import { orderSections, sectionLabel, sectionTarget, type SectionId } from "../lib/tabs";
 import { adminPages, menuOrderStorageKey, moveRail, parseMenuOrder, samePaths, serializeMenuOrder } from "../lib/stations";
 import { moduleBar, registeredPaths, showMessages, type BarModule, type ModuleId } from "../lib/modules";
 import { ShellModuleStripProvider } from "../lib/moduleNav";
@@ -74,6 +74,7 @@ function useUnread(enabled: boolean) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { state, signOut, can } = useAuth();
+  const tabs = useTabs();
   const location = useLocation();
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
@@ -143,7 +144,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="rail no-print">
         <Link to="/" className="logo" aria-label="TORQ'D home">{logo ? <img className="company-logo" src={logo} alt={company.name ?? "Company logo"} /> : <><span className="stamp">T</span><span className="word">TORQ'D</span></>}</Link>
         <nav className="stations" aria-label="Modules">
-          {bar.map((m) => <Link key={m.id} to={m.landing} className={m.on ? "on" : ""}>{m.label}</Link>)}
+          {bar.map((m) => <Link key={m.id} to={sectionTarget(m.landing, tabs.state.sections.find((sec) => sec.id === m.id))} className={m.on ? "on" : ""}>{m.label}</Link>)}
         </nav>
         <div className="rail-end">
           {messagesOn && <Link to="/messages" className={`msg-link${isOn("/messages", location.pathname) ? " on" : ""}`} aria-label={unread > 0 ? `Messages, ${unread} unread` : "Messages"}><MessagesIcon />{badge("/messages")}</Link>}
