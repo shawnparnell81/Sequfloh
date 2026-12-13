@@ -43,6 +43,33 @@ public class WorkOrderTests(TestApp app) : IAsyncLifetime
     };
 
     [Fact]
+    public async Task The_inspector_is_whoever_clocked_on_to_the_FAI_order_and_started_its_form()
+    {
+        var c = await app.SetupAdminAsync();
+        var tech = await UserWith(c, "tech@example.test", "wo.view", "wo.work");
+        using var book = new ClosedXML.Excel.XLWorkbook();
+        book.AddWorksheet("Test Report").Cell("A8").Value = "Inspected By:";
+        var bytes = new MemoryStream();
+        book.SaveAs(bytes);
+        var up = new MultipartFormDataContent { { new ByteArrayContent(bytes.ToArray()), "file", "Test Form.xlsx" }, { new StringContent("Test Form"), "title" }, { new StringContent("fai"), "kind" } };
+        var blank = (await Json(await c.PostAsync("/api/forms", up))).GetProperty("id").GetGuid();
+        var fai = await Type(c, "Test FAI", "TF", "fai");
+
+        async Task<string> Inspector(Guid type, bool clockOn)
+        {
+            var wo = (await Create(c, Wo(type, "Test order", form: blank))).GetProperty("id").GetGuid();
+            if (clockOn) Assert.Equal(HttpStatusCode.OK, (await tech.PostAsync($"/api/wo/{wo}/start", null)).StatusCode);
+            var fill = await Json(await tech.PostAsync($"/api/wo/{wo}/validation/fill", null));
+            var content = await tech.GetByteArrayAsync($"/api/wo-files/{fill.GetProperty("fileId").GetGuid()}/content");
+            using var copy = new ClosedXML.Excel.XLWorkbook(new MemoryStream(content));
+            return copy.Worksheet(1).Cell("B8").GetString();
+        }
+
+        Assert.Equal("Test tech@example.test", await Inspector(fai, clockOn: true));
+        Assert.Equal("", await Inspector(fai, clockOn: false));
+    }
+
+    [Fact]
     public async Task Types_number_orders_and_new_orders_land_on_the_board_at_once()
     {
         var c = await app.SetupAdminAsync();

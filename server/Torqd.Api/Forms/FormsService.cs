@@ -37,10 +37,13 @@ public class FormsService(TorqdDb db, IFileStore store, FileService files)
         await using (var src = await store.OpenReadAsync(v.StorageKey, ct)) await src.CopyToAsync(ms, ct);
         ms.Position = 0;
         // A new copy started on a work order begins with that order's part and drawing numbers. A copy to reuse keeps what it already says.
+        // On an FAI order the inspector is the person starting the copy, if they have clocked on to the order. It stays editable in the form.
         if (workOrderId is { } orderId && copiedFrom is null)
         {
-            var order = await db.WorkOrders.AsNoTracking().Where(x => x.Id == orderId).Select(x => new { x.PartNumber, x.DrawingNumber }).FirstAsync(ct);
-            ms = new MemoryStream(OrderNumbersFill.Apply(ms.ToArray(), name!, order.PartNumber, order.DrawingNumber));
+            var order = await db.WorkOrders.AsNoTracking().Where(x => x.Id == orderId).Select(x => new { x.PartNumber, x.DrawingNumber, fai = db.WorkOrderTypes.Any(t => t.Id == x.TypeId && t.Kind == WoKind.Fai) }).FirstAsync(ct);
+            var clockedOn = order.fai && actor.Id is { } userId
+                && await db.TimeEntries.AnyAsync(x => x.WorkOrderId == orderId && x.UserId == userId, ct);
+            ms = new MemoryStream(OrderNumbersFill.Apply(ms.ToArray(), name!, order.PartNumber, order.DrawingNumber, clockedOn ? actor.Name : null));
         }
         var filled = new FilledForm
         {
