@@ -54,6 +54,7 @@ public static class InviteEndpoints
             var err = Validate.Required(req.DisplayName, "Name", 120) ?? Validate.Email(req.Email);
             if (err is not null) return Validate.Problem(err);
             var addr = req.Email.Trim().ToLowerInvariant();
+            if (await MoreSettings.EmailDomainProblem(db, addr) is { } domain) return Validate.Problem(domain);
             if (await db.Users.AnyAsync(u => u.Email == addr, ct)) return Validate.Problem("Someone already uses that email.", 409);
             var roleIds = await PeopleEndpoints.ValidRoleIds(db, req.RoleIds);
             if (roleIds is null) return Validate.Problem("One of the chosen roles doesn't exist.");
@@ -111,6 +112,7 @@ public static class InviteEndpoints
             var inv = await FindOpenAsync(db, token);
             if (inv is null) return Validate.Problem("This invite link isn't valid any more. Ask your administrator for a new one.", 404);
             if (Validate.Password(req.Password) is { } err) return Validate.Problem(err);
+            if (await MoreSettings.EmailDomainProblem(db, inv.Email) is { } domain) return Validate.Problem(domain);
             if (await db.Users.AnyAsync(u => u.Email == inv.Email)) return Validate.Problem("Someone already uses that email.", 409);
             var roleIds = inv.RoleIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList();
             var existing = await db.Roles.Where(r => roleIds.Contains(r.Id)).Select(r => r.Id).ToListAsync();

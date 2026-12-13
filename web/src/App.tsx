@@ -103,6 +103,7 @@ const BuiltDesign = lazy(() => reloadOnFail(import("./pages/forms/BuiltDesign"))
 const BuiltLibrary = lazy(() => reloadOnFail(import("./pages/forms/BuiltLibrary")).then((m) => ({ default: m.BuiltLibrary })));
 const BuiltEntry = lazy(() => reloadOnFail(import("./pages/forms/BuiltEntry")).then((m) => ({ default: m.BuiltEntry })));
 const BuiltRecords = lazy(() => reloadOnFail(import("./pages/forms/BuiltRecords")).then((m) => ({ default: m.BuiltRecords })));
+const MySettings = lazy(() => reloadOnFail(import("./pages/MySettings")).then((m) => ({ default: m.MySettings })));
 const SignInSettings = lazy(() => reloadOnFail(import("./pages/admin/SignInSettings")).then((m) => ({ default: m.SignInSettings })));
 const ImportsSettings = lazy(() => reloadOnFail(import("./pages/admin/ImportsSettings")).then((m) => ({ default: m.ImportsSettings })));
 const NetSuiteAdmin = lazy(() => reloadOnFail(import("./pages/admin/NetSuite")).then((m) => ({ default: m.NetSuiteAdmin })));
@@ -223,6 +224,7 @@ export function App() {
           {(can("wo.types") || can("wo.view")) && <Route path="/admin/wo-types" element={<WoTypes />} />}
           {can("lines.manage") && <Route path="/admin/customers" element={<Customers />} />}
           {can("lines.manage") && <Route path="/admin/brands" element={<Brands />} />}
+          <Route path="/me/settings" element={<MySettings />} />
           {can("admin.signin") && <Route path="/admin/sign-in" element={<SignInSettings />} />}
           {can("settings.manage") && <Route path="/admin/documents" element={<DocumentSettings />} />}
           {can("settings.manage") && <Route path="/admin/imports" element={<ImportsSettings />} />}

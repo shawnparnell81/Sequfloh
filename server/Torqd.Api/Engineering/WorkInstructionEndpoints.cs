@@ -154,7 +154,14 @@ public static class WorkInstructionEndpoints
             var typed = (req.Signature ?? "").Trim();
             if (!string.Equals(typed, me.DisplayName.Trim(), StringComparison.OrdinalIgnoreCase))
                 return Validate.Problem($"Type your name exactly as it is in TORQ'D ({me.DisplayName}) to sign.");
-            var meaning = string.IsNullOrWhiteSpace(req.Meaning) ? "Approved for release" : req.Meaning.Trim();
+            var more = await MoreSettings.ReadAsync(db);
+            var existing = await db.WorkInstructions.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
+            if (existing is null) return Results.NotFound();
+            if (MoreSettings.On(more, "preventSelfApproval")
+                && (SameName(me.DisplayName, existing.CreatedByName) || SameName(me.DisplayName, existing.UpdatedByName)))
+                return Validate.Problem("You can't approve a work instruction you wrote or submitted.");
+            var statement = MoreSettings.Text(more, "approvalStatement", "Approved for release");
+            var meaning = string.IsNullOrWhiteSpace(req.Meaning) ? statement : req.Meaning.Trim();
             if (meaning.Length > 200) return Validate.Problem("The meaning is too long.");
             var rev = await db.WorkInstructionRevisions.Where(r => r.WorkInstructionId == id).OrderByDescending(r => r.Seq).Select(r => r.Revision).FirstOrDefaultAsync();
             return await Move(id, db, current, audit, [WiStatus.InReview], WiStatus.Released, $"Approved and signed ({meaning})", w =>
@@ -271,6 +278,8 @@ public static class WorkInstructionEndpoints
             return Results.Ok(new { moved = list.Count });
         }).RequireAny(Permissions.WiEdit);
     }
+
+    static bool SameName(string? a, string? b) => !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
     static string? NoteOf(IFormCollection form)
     {

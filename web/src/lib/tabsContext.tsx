@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { closeTab, emptyTabs, openTab, restoreTabs, retitleTab, saveTabs, STORAGE_KEY, type TabsState } from "./tabs";
 import { titleFor } from "./stations";
 import { api } from "./api";
+import { applyDisplay, type AppValues } from "./appSettings";
+import { landingPath, loadAccountPrefs } from "./userPrefs";
 
 type TabsCtx = { state: TabsState; close: (path: string) => void; setTitle: (title: string) => void };
 const Ctx = createContext<TabsCtx | null>(null);
@@ -22,14 +24,22 @@ export function TabsProvider({ userId, children }: { userId: string; children: R
   useEffect(() => {
     if (started.current) return; started.current = true;
     const raw = localStorage.getItem(STORAGE_KEY);
-    api<{ tabRestoreMinutes: number }>("/api/config").catch(() => ({ tabRestoreMinutes: 30 })).then((c) => {
+    Promise.all([
+      api<{ tabRestoreMinutes: number }>("/api/config").catch(() => ({ tabRestoreMinutes: 30 })),
+      api<AppValues>("/api/settings").then(applyDisplay).catch(() => undefined),
+      loadAccountPrefs(),
+    ]).then(([c]) => {
       const back = restoreTabs(raw, userId, Date.now(), c.tabRestoreMinutes ?? 30);
       if (!back) localStorage.removeItem(STORAGE_KEY);
-      const landing = window.location.pathname;
-      if (back && landing === "/" && back.active && back.active !== "/") {
+      const here = window.location.pathname;
+      const start = landingPath();
+      if (back && here === "/" && back.active && back.active !== "/") {
         setState(back); navigate(back.active, { replace: true });
+      } else if (!back && here === "/" && start && start !== "/") {
+        setState(openTab(emptyTabs, start, titleFor(start)));
+        navigate(start, { replace: true });
       } else {
-        setState(openTab(back ?? emptyTabs, landing, titleFor(landing)));
+        setState(openTab(back ?? emptyTabs, here, titleFor(here)));
       }
       setReady(true);
     });
