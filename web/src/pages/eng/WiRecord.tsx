@@ -144,6 +144,14 @@ function SignApproval({ w, onClose, onSigned }: { w: WiDetail; onClose: () => vo
   const [password, setPassword] = useState("");
   const [signature, setSignature] = useState("");
   const [meaning, setMeaning] = useState("Approved for release");
+  const [meanings, setMeanings] = useState(["Approved for release", "Reviewed and approved", "Approved by quality"]);
+  useEffect(() => {
+    api<{ more?: { approvalStatement?: string } }>("/api/settings").then((s) => {
+      const statement = (s.more?.approvalStatement || "Approved for release").trim() || "Approved for release";
+      setMeaning(statement);
+      setMeanings((cur) => cur.includes(statement) ? cur : [statement, ...cur]);
+    }).catch(() => undefined);
+  }, []);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const cur = w.revisions[0];
@@ -158,7 +166,7 @@ function SignApproval({ w, onClose, onSigned }: { w: WiDetail; onClose: () => vo
       actions={<button className="rb primary" disabled={busy || !password || !signature.trim()} onClick={sign}>{busy ? "Signing…" : "Sign and approve"}</button>}>
       {error && <div className="error">{error}</div>}
       <p className="hint">Your signature is recorded with your name, the time, this revision and what it means. A new revision needs a new signature.</p>
-      <label>Meaning<select value={meaning} onChange={(e) => setMeaning(e.target.value)}>{["Approved for release", "Reviewed and approved", "Approved by quality"].map((m) => <option key={m}>{m}</option>)}</select></label>
+      <label>Meaning<select value={meaning} onChange={(e) => setMeaning(e.target.value)}>{meanings.map((m) => <option key={m}>{m}</option>)}</select></label>
       <label>Type your full name to sign <small>{myName}</small><input value={signature} autoComplete="off" onChange={(e) => setSignature(e.target.value)} className="esig-in" /></label>
       <label>Your password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
     </Modal>

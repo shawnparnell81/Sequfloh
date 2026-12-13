@@ -7,7 +7,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
 import { adminPages, menuOrderStorageKey, moveRail, parseMenuOrder, samePaths, serializeMenuOrder } from "../lib/stations";
-import { moduleBar, showMessages, type BarModule } from "../lib/modules";
+import { moduleBar, registeredPaths, showMessages, type BarModule } from "../lib/modules";
 import { ShellModuleStripProvider } from "../lib/moduleNav";
 import { SearchBar } from "./SearchBar";
 import { NotificationBell } from "./NotificationBell";
@@ -16,6 +16,7 @@ import { UpdateBanner } from "./UpdateBanner";
 import { BackButton } from "./BackButton";
 import { ArrangeTopBar } from "./ArrangeTopBar";
 import { useAppSettings } from "../lib/appSettings";
+import { loadAccountPrefs, patchAccountPrefs, useAccountPrefs } from "../lib/userPrefs";
 import { ACCENTS, logoUrl, setLook, setThemePref, useCompany, useLook, useThemePref, type ThemePref } from "../lib/company";
 import { Toaster } from "../lib/toast";
 import { PrintStamp } from "./PrintStamp";
@@ -82,6 +83,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const userId = me?.id ?? "";
   const [orderFor, setOrderFor] = useState(userId);
   const [saved, setSaved] = useState<string[] | null>(() => (userId ? readStoredOrder(userId) : null));
+  const prefs = useAccountPrefs();
+  useEffect(() => { if (userId) void loadAccountPrefs(); }, [userId]);
   if (orderFor !== userId) {
     setOrderFor(userId);
     setSaved(userId ? readStoredOrder(userId) : null);
@@ -106,7 +109,8 @@ export function Shell({ children }: { children: ReactNode }) {
     form.append("file", await squarePhoto(file), "photo.jpg");
     return upload<{ photoAt: string }>("/api/me/photo", form);
   });
-  const bar = moduleBar(can, showAdmin, saved, location.pathname, location.search);
+  const menuSaved = "menuOrder" in prefs ? (prefs.menuOrder ?? null) : saved;
+  const bar = moduleBar(can, showAdmin, menuSaved, location.pathname, location.search, registeredPaths, prefs.pageOrder ?? null);
   const usualPaths = moduleBar(can, showAdmin, null).map((m) => m.path);
   const active = bar.find((m) => m.on);
   const showStrip = !!active && active.pages.length > 0;
@@ -117,9 +121,11 @@ export function Shell({ children }: { children: ReactNode }) {
     if (samePaths(paths, usualPaths)) {
       writeStoredOrder(userId, null);
       setSaved(null);
+      void patchAccountPrefs({ menuOrder: null });
     } else {
       writeStoredOrder(userId, paths);
       setSaved(paths);
+      void patchAccountPrefs({ menuOrder: paths });
     }
   };
   const moveItem = (path: string, dir: -1 | 1) => storeOrder(moveRail(bar.map((m) => m.path), path, dir));
@@ -160,7 +166,7 @@ export function Shell({ children }: { children: ReactNode }) {
               {myFace?.photoAt && <button type="button" onClick={() => { setMenu(false); faceCall(() => api<{ photoAt: null }>("/api/me/photo", { method: "DELETE" })); }}>Remove photo</button>}
               <div className="me-theme" role="radiogroup" aria-label="Light or dark mode">
                 <span>Mode</span>
-                {([["light", "Light"], ["dark", "Dark"], ["", `Company (${company.mode === "dark" ? "dark" : "light"})`]] as [ThemePref, string][]).map(([v, label]) => (
+                {([["light", "Light"], ["dark", "Dark"], ["system", "Match system"], ["", `Company (${company.mode === "dark" ? "dark" : "light"})`]] as [ThemePref, string][]).map(([v, label]) => (
                   <button key={v || "company"} type="button" role="radio" aria-checked={theme === v} className={theme === v ? "on" : ""} onClick={() => setThemePref(v)}>{label}</button>
                 ))}
               </div>
@@ -176,6 +182,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 <button type="button" aria-pressed={myLook.contrast} className={myLook.contrast ? "on" : ""} onClick={() => setLook({ contrast: !myLook.contrast })}>High contrast</button>
                 <button type="button" aria-pressed={myLook.soft} className={myLook.soft ? "on" : ""} onClick={() => setLook({ soft: !myLook.soft })}>Soft cards</button>
               </div>
+              <button type="button" onClick={() => { setMenu(false); navigate("/me/settings"); }}>My settings</button>
               <button type="button" onClick={() => { setMenu(false); setArrange(true); }}>Arrange the top bar</button>
               <button type="button" onClick={async () => { await signOut(); navigate("/"); }}>Sign out</button>
             </div>

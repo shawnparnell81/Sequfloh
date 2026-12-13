@@ -47,24 +47,40 @@ export function setPrefsOwner(id: string | null) {
   lookListeners.forEach((x) => x(l));
 }
 
-/** Each person's own light or dark choice. Blank follows Admin · Company. */
-export type ThemePref = "" | "light" | "dark";
+/** Each person's own light or dark choice. Blank follows Admin · Company. "system" follows the computer. */
+export type ThemePref = "" | "light" | "dark" | "system";
 export const THEME_KEY = "torqd.theme";
 const themeListeners = new Set<(t: ThemePref) => void>();
 
 export function themePref(): ThemePref {
   const t = readPref(THEME_KEY);
-  return t === "light" || t === "dark" ? t : "";
+  return t === "light" || t === "dark" || t === "system" ? t : "";
 }
 
 export function effectiveMode(c: Company, pref: ThemePref = themePref()): "light" | "dark" {
+  if (pref === "system") {
+    if (typeof window === "undefined" || !window.matchMedia) return c.mode;
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
   return pref || c.mode;
 }
 
-export function setThemePref(t: ThemePref) {
+let watchingSystem = false;
+function watchSystemTheme() {
+  if (watchingSystem || typeof window === "undefined") return;
+  watchingSystem = true;
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (themePref() === "system") applyCompany(current);
+  });
+}
+
+/** quiet skips telling My settings to save, used when the account's saved choice is applied. */
+export function setThemePref(t: ThemePref, quiet = false) {
   writePref(THEME_KEY, t || null);
+  watchSystemTheme();
   applyCompany(current);
   themeListeners.forEach((l) => l(t));
+  if (!quiet) window.dispatchEvent(new CustomEvent("torqd:theme"));
 }
 
 /** Each person's own accent color, high contrast and soft cards. */
@@ -90,11 +106,20 @@ export function look(): Look {
 /** The main color on screen: the person's accent, else the company color, else the stylesheet's own. Printouts use the company color. */
 export const mainColor = (c: Company, l: Look) => l.accent ?? c.color;
 
-export function setLook(change: Partial<Look>) {
+export function setLook(change: Partial<Look>, quiet = false) {
   const next = { ...look(), ...change };
   writePref(LOOK_KEY, JSON.stringify(next));
   applyCompany(current);
   lookListeners.forEach((l) => l(next));
+  if (!quiet) window.dispatchEvent(new CustomEvent("torqd:look"));
+}
+
+/** Replaces the whole look. Used when the account's saved look is applied. */
+export function replaceLook(next: Look, quiet = false) {
+  writePref(LOOK_KEY, JSON.stringify(next));
+  applyCompany(current);
+  lookListeners.forEach((l) => l(next));
+  if (!quiet) window.dispatchEvent(new CustomEvent("torqd:look"));
 }
 
 /** The personal accent applies on screen only; printouts keep the company color. */

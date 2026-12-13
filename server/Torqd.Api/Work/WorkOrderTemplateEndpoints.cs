@@ -41,7 +41,8 @@ public static class WorkOrderTemplateEndpoints
                     drawing = dwgs.Count == 0 ? null : dwgs[0], drawings = dwgs,
                 };
             }
-            var wiId = t.WorkInstructionId is { } wid && await db.WorkInstructions.AnyAsync(x => x.Id == wid && x.Status != WiStatus.Archived) ? t.WorkInstructionId : null;
+            var releasedOnly = await MoreSettings.OnAsync(db, "releasedInstructionsOnly");
+            var wiId = t.WorkInstructionId is { } wid && await db.WorkInstructions.AnyAsync(x => x.Id == wid && (releasedOnly ? x.Status == WiStatus.Released : x.Status != WiStatus.Archived)) ? t.WorkInstructionId : null;
             var formId = t.ValidationFormId is { } vf && await db.FormTemplates.AnyAsync(x => x.Id == vf && !x.IsRetired) ? t.ValidationFormId : null;
             var parts = t.PartsJson is null ? [] : JsonSerializer.Deserialize<List<WoPartLine>>(t.PartsJson) ?? [];
             return Results.Ok(new
