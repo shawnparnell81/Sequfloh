@@ -1,12 +1,17 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { closeTab, emptyTabs, openTab, restoreTabs, retitleTab, saveTabs, STORAGE_KEY, type TabsState } from "./tabs";
+import { activePath, closePage, closeSection, emptyTabs, openTab, restoreTabs, retitleTab, saveTabs, STORAGE_KEY, type SectionId, type TabsState } from "./tabs";
 import { titleFor } from "./stations";
 import { api } from "./api";
 import { applyDisplay, type AppValues } from "./appSettings";
 import { landingPath, loadAccountPrefs } from "./userPrefs";
 
-type TabsCtx = { state: TabsState; close: (path: string) => void; setTitle: (title: string) => void };
+type TabsCtx = {
+  state: TabsState;
+  close: (path: string, order?: SectionId[]) => void;
+  closeSection: (id: SectionId, order?: SectionId[]) => void;
+  setTitle: (title: string) => void;
+};
 const Ctx = createContext<TabsCtx | null>(null);
 
 /**
@@ -33,8 +38,9 @@ export function TabsProvider({ userId, children }: { userId: string; children: R
       if (!back) localStorage.removeItem(STORAGE_KEY);
       const here = window.location.pathname;
       const start = landingPath();
-      if (back && here === "/" && back.active && back.active !== "/") {
-        setState(back); navigate(back.active, { replace: true });
+      const backPath = back ? activePath(back) : "";
+      if (back && here === "/" && backPath && backPath !== "/") {
+        setState(back); navigate(backPath, { replace: true });
       } else if (!back && here === "/" && start && start !== "/") {
         setState(openTab(emptyTabs, start, titleFor(start)));
         navigate(start, { replace: true });
@@ -58,8 +64,13 @@ export function TabsProvider({ userId, children }: { userId: string; children: R
 
   const value = useMemo<TabsCtx>(() => ({
     state,
-    close: (p) => {
-      const r = closeTab(state, p);
+    close: (p, order) => {
+      const r = closePage(state, p, order);
+      setState(r.state);
+      if (r.next) navigate(r.next);
+    },
+    closeSection: (id, order) => {
+      const r = closeSection(state, id, order);
       setState(r.state);
       if (r.next) navigate(r.next);
     },
