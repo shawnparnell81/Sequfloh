@@ -114,10 +114,14 @@ a { color: inherit; }
 .modal.rail-arrange h2, .modal.rail-arrange .modal-actions { flex: none; }
 .modal.rail-arrange .modal-body { max-height: none; min-height: 0; overflow: auto; }
 
-/* ---------- Tabs (always on) ---------- */
+/* ---------- Tabs (always on). One main tab per section, then the pages open in that section. ---------- */
 .app { --strip-h: 0px; }
 .app.has-modstrip { --strip-h: 44px; }
-.tabbar { background: var(--paper-2); display: flex; gap: 4px; padding: 6px 24px 0; flex-wrap: wrap; position: sticky; top: calc(56px + var(--strip-h)); z-index: 28; border-bottom: 1px solid var(--line); }
+.tabbars { position: sticky; top: calc(56px + var(--strip-h)); z-index: 28; background: var(--paper-2); border-bottom: 1px solid var(--line); }
+.tabbar { background: transparent; display: flex; gap: 4px; padding: 6px 24px 0; flex-wrap: wrap; }
+.tabbar.inner { padding-top: 0; background: var(--surface); }
+.tabbar.inner .tab a { font-size: 11.5px; font-weight: 500; padding: 3px 4px 4px 10px; }
+.tabbar.inner .tab .x { font-size: 13px; }
 .tab { display: flex; align-items: center; background: transparent; color: var(--ink-2); border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; padding-right: 8px; max-width: 240px; margin-bottom: -1px; }
 .tab a { padding: 6px 4px 7px 12px; font-size: 12.5px; font-weight: 600; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab .x { background: none; border: 0; color: inherit; opacity: .6; padding: 0 6px; font-size: 14px; }
@@ -264,6 +268,7 @@ legend { font-size: 12.5px; font-weight: 600; color: var(--ink-2); padding: 0 6p
   .scanbar { width: auto; flex: 1; }
   .scanbar kbd, .word { display: none; }
   .tabbar { padding: 6px 12px 0; flex-wrap: nowrap; overflow-x: auto; }
+  .tabbar.inner { padding-top: 0; }
   .hero { padding: 22px 18px 22px 34px; min-height: 150px; flex-wrap: wrap; }
   .hero-actions { margin-left: 0; }
   .content, .substrip { padding-left: 16px; padding-right: 16px; }
@@ -551,7 +556,7 @@ ul.plain { margin: 0; padding-left: 18px; }
 
 /* ---------- Print: only the document ---------- */
 @media print {
-  .no-print, .rail, .tabbar, .hero, .dock, .ask-float, .ask-panel { display: none !important; }
+  .no-print, .rail, .tabbar, .tabbars, .hero, .dock, .ask-float, .ask-panel { display: none !important; }
   body { background: #fff; }
   .page { padding: 0; min-height: 0; }
   .content { padding: 0; max-width: none; }

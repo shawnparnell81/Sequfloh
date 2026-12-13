@@ -6,8 +6,9 @@ import { Face } from "./Face";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useTabs } from "../lib/tabsContext";
+import { orderSections, sectionLabel, type SectionId } from "../lib/tabs";
 import { adminPages, menuOrderStorageKey, moveRail, parseMenuOrder, samePaths, serializeMenuOrder } from "../lib/stations";
-import { moduleBar, registeredPaths, showMessages, type BarModule } from "../lib/modules";
+import { moduleBar, registeredPaths, showMessages, type BarModule, type ModuleId } from "../lib/modules";
 import { ShellModuleStripProvider } from "../lib/moduleNav";
 import { SearchBar } from "./SearchBar";
 import { NotificationBell } from "./NotificationBell";
@@ -73,7 +74,6 @@ function useUnread(enabled: boolean) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { state, signOut, can } = useAuth();
-  const tabs = useTabs();
   const location = useLocation();
   const navigate = useNavigate();
   const [menu, setMenu] = useState(false);
@@ -196,14 +196,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
       )}
 
-      <div className="tabbar no-print" role="tablist" aria-label="Open pages">
-        {tabs.state.tabs.map((t) => (
-          <div key={t.path} role="tab" aria-selected={t.path === tabs.state.active} className={`tab ${t.path === tabs.state.active ? "on" : ""}`}>
-            <Link to={t.path}>{t.title}</Link>
-            <button className="x" aria-label={`Close ${t.title}`} onClick={() => tabs.close(t.path)}>×</button>
-          </div>
-        ))}
-      </div>
+      <OpenTabs barIds={bar.map((m) => m.id)} />
 
       <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
       <Toaster />
@@ -238,5 +231,34 @@ export function Shell({ children }: { children: ReactNode }) {
       <AskButton />
     </div>
     </ShellModuleStripProvider>
+  );
+}
+
+function OpenTabs({ barIds }: { barIds: ModuleId[] }) {
+  const tabs = useTabs();
+  const order: SectionId[] = [...barIds, "messages", "account"];
+  const sections = orderSections(tabs.state, order);
+  const current = sections.find((sec) => sec.id === tabs.state.active);
+  return (
+    <div className="tabbars no-print">
+      <div className="tabbar" role="tablist" aria-label="Open sections">
+        {sections.map((sec) => (
+          <div key={sec.id} role="tab" aria-selected={sec.id === tabs.state.active} className={`tab ${sec.id === tabs.state.active ? "on" : ""}`}>
+            <Link to={sec.active}>{sectionLabel(sec.id)}</Link>
+            <button type="button" className="x" aria-label={`Close ${sectionLabel(sec.id)}`} onClick={() => tabs.closeSection(sec.id, order)}>×</button>
+          </div>
+        ))}
+      </div>
+      {current && current.pages.length > 0 && (
+        <div className="tabbar inner" role="tablist" aria-label={`${sectionLabel(current.id)} pages`}>
+          {current.pages.map((p) => (
+            <div key={p.path} role="tab" aria-selected={p.path === current.active} className={`tab ${p.path === current.active ? "on" : ""}`}>
+              <Link to={p.path}>{p.title}</Link>
+              <button type="button" className="x" aria-label={`Close ${p.title}`} onClick={() => tabs.close(p.path, order)}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
