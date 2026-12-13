@@ -33,6 +33,25 @@ public class OrderNumbersFillTests
         Assert.Equal("TD-100", sheet.Cell("G6").GetString());
     }
 
+    [Theory]
+    [InlineData("Inspected By:")]
+    [InlineData("Tested By:")]
+    public void The_inspector_goes_beside_the_label_and_a_name_already_there_stays(string label)
+    {
+        var blank = Form(ws =>
+        {
+            ws.Cell("A8").Value = label;
+            ws.Range("B8:D8").Merge();
+            ws.Cell("E8").Value = "Inspection Date:";
+        });
+
+        var filled = OrderNumbersFill.Apply(blank, "Test Form.xlsx", null, null, "Test Person");
+
+        Assert.Equal("Test Person", Read(filled).Cell("B8").GetString());
+        Assert.Equal("", Read(filled).Cell("F8").GetString());
+        Assert.Equal(filled, OrderNumbersFill.Apply(filled, "Test Form.xlsx", null, null, "Someone Else"));
+    }
+
     [Fact]
     public void Other_part_numbers_filled_boxes_and_lower_rows_are_left_alone()
     {
