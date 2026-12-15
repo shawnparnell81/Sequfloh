@@ -36,7 +36,7 @@ export function PartPicker({ value, onPick }: { value: PartPick | null; onPick: 
           {hits.map((h) => (
             <button type="button" key={h.id} onClick={() => { onPick(h); setOpen(false); }}>
               <b className="mono">{h.partNumber}</b><span>{h.description}</span>
-              <small>{h.lineName}{h.masterPartNumber && ` · matched on ${h.matchedOn} · Part Master ${h.masterPartNumber}`}{(h.drawings?.length ? h.drawings : h.drawing ? [h.drawing] : []).length ? ` · drawing ${(h.drawings?.length ? h.drawings : [h.drawing!]).map((d) => drawingSource(d) ? `${drawingSource(d)} ${d.drawingNumber}` : d.drawingNumber).join(", ")}` : " · no drawing linked"}</small>
+              <small>{h.lineName}{h.masterPartNumber && ` · matched on ${h.matchedOn} · Part Master ${h.masterPartNumber}`}{(h.drawings?.length ? h.drawings : h.drawing ? [h.drawing] : []).length ? ` · drawing ${(h.drawings?.length ? h.drawings : [h.drawing!]).map((d) => (drawingSource(d) ? `${drawingSource(d)} ${d.drawingNumber}` : d.drawingNumber) + (d.isOld ? " (OLD)" : "")).join(", ")}` : " · no drawing linked"}</small>
             </button>
           ))}
         </div>

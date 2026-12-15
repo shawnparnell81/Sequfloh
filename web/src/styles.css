@@ -1559,3 +1559,9 @@ label.pick-row.person { cursor: pointer; }
 .type-counts { margin-bottom: 12px; }
 .type-counts b { display: inline-block; min-width: 20px; margin-left: 8px; padding: 0 6px; border-radius: 999px; background: var(--brand); color: #fff; font-family: var(--mono); font-size: 12px; text-align: center; }
 .type-counts button.none { color: var(--ink-3); font-weight: 500; }
+
+/* FAI orders on the list that are missing a drawing or a form */
+.fai-gap { display: block; font-size: 12px; font-weight: 700; color: var(--warn); }
+.old-links { border: 1px solid var(--line); background: var(--warn-tint); border-radius: var(--radius); padding: 10px 14px; margin-bottom: 12px; }
+.old-links summary { cursor: pointer; font-weight: 700; color: var(--warn); }
+.old-links table { margin-top: 8px; }

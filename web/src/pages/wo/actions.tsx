@@ -6,7 +6,8 @@ import { useAuth } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { celebrate } from "../../lib/celebrate";
 
-type Target = { id: string; number: string; kind?: string; status?: string };
+/** filledForm is only known where the whole order is loaded; the shop floor board leaves it out and gets no form warning. */
+type Target = { id: string; number: string; kind?: string; status?: string; filledForm?: { version: number } | null };
 type Ask = { kind: "hold" | "close" | "cancel" | "delete" | "signoff" | "fai-concession" | "fai-reject"; wo: Target };
 
 /** The only concession reasons the person closing an FAI order may use. Anything else that fails goes to engineering review. */
@@ -72,6 +73,9 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
   const c = a ? COPY[a.kind] : null;
   const faiClose = a?.kind === "close" && a.wo.kind === "fai";
   const concession = faiClose && result === "Fail" && !!reason;
+  // A reminder only: closing a Pass without a saved filled form is still allowed.
+  const formWarning = faiClose && result === "Pass" && a?.wo.filledForm !== undefined
+    ? (!a.wo.filledForm ? "No filled validation form has been started on this order." : a.wo.filledForm.version <= 1 ? "The validation form hasn't been saved yet." : null) : null;
   const dialog = a && c ? (
     <Modal title={c.title(a.wo.number)} onClose={() => !busy && setA(null)}
       actions={<button className={`rb ${faiClose && result === "Fail" && !reason ? "primary" : c.tone}`}
@@ -83,6 +87,7 @@ export function useWoActions(onDone: (kind: Ask["kind"]) => void, onError: (m: s
           <label>Result<select value={result} onChange={(e) => { setResult(e.target.value); setReason(""); }} autoFocus>
             <option value="">Pick Pass or Fail…</option><option value="Pass">Pass</option><option value="Fail">Fail</option>
           </select></label>
+          {formWarning && <div className="note-box" role="alert">{formWarning} Fill it in and save it first, or close anyway if that's intended.</div>}
           {result === "Fail" && (
             <label>Concession reason
               <select value={reason} onChange={(e) => setReason(e.target.value)}>
