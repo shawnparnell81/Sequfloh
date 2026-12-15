@@ -5,6 +5,7 @@ using Torqd.Api.Domain;
 using Torqd.Api.Endpoints;
 using Torqd.Api.Files;
 using Torqd.Api.Services;
+using Torqd.Api.Work;
 
 namespace Torqd.Api.Engineering;
 
@@ -69,6 +70,32 @@ public static class DrawingEndpoints
                 d.lineName, d.folderName, d.revision, d.status, d.fileName, d.parts,
                 source = DrawingMatch.Label(d.Vendor, d.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : d.folderName, d.Title),
             }));
+        }).RequireAny(Permissions.EngView);
+
+        // Parts whose only linked drawings are marked OLD, with the current drawing that carries the same number when there is one.
+        // Nothing is changed here. A person re-points a part with the existing link buttons.
+        g.MapGet("/old-links", async (TorqdDb db) =>
+        {
+            var paths = await WorkOrderEndpoints.DrawingFolderPathsAsync(db);
+            var drawings = await db.Drawings.AsNoTracking().Select(d => new { d.Id, d.DrawingNumber, d.NumberKey, d.Title, d.FolderId }).ToListAsync();
+            var old = drawings.Where(d => DrawingMatch.IsOld(d.DrawingNumber, d.Title, d.FolderId is { } f && paths.TryGetValue(f, out var pp) ? pp : null)).ToDictionary(d => d.Id);
+            if (old.Count == 0) return Results.Ok(Array.Empty<object>());
+            var current = drawings.Where(d => !old.ContainsKey(d.Id)).ToLookup(d => DrawingKeys.Key(d.DrawingNumber));
+            var links = await db.PartDrawingLinks.AsNoTracking().Select(k => new { k.PartId, k.DrawingId }).ToListAsync();
+            var stuck = links.GroupBy(k => k.PartId).Where(g2 => g2.All(k => old.ContainsKey(k.DrawingId))).ToList();
+            var partIds = stuck.Select(x => x.Key).ToList();
+            var parts = await db.Parts.AsNoTracking().Where(p => partIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.PartNumber);
+            var rows = stuck.Where(x => parts.ContainsKey(x.Key)).Select(x =>
+            {
+                var o = old[x.First().DrawingId];
+                var match = current[DrawingKeys.Key(DrawingMatch.WithoutOld(o.DrawingNumber))].FirstOrDefault();
+                return new
+                {
+                    partId = x.Key, partNumber = parts[x.Key], oldDrawingId = o.Id, oldNumber = o.DrawingNumber,
+                    newDrawingId = match?.Id, newNumber = match?.DrawingNumber,
+                };
+            }).OrderBy(r => r.partNumber).ToList();
+            return Results.Ok(rows);
         }).RequireAny(Permissions.EngView);
 
         g.MapGet("/{id:guid}", async (Guid id, TorqdDb db) =>

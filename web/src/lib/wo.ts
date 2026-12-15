@@ -12,6 +12,8 @@ export type WoCard = {
   signOffRequired: boolean; signedOff: boolean; holdReason: string | null; hasTime: boolean;
   createdAt: string; createdByName: string | null; closedAt: string | null; closedByName: string | null; cancelledAt: string | null;
   crew: Person[]; loggedSeconds: number; running: Running[];
+  /** What an open FAI order is still missing, such as "No drawing linked". */
+  faiGaps?: string[];
 };
 
 export type OnFloor = { userId: string; userName: string; workOrderId: string | null; workOrderNumber: string | null; activity: string | null; startedAt: string };
@@ -52,7 +54,7 @@ export type WoDetail = {
 
 export type DrawingPick = {
   id: string; drawingNumber: string; title: string | null; revisionId: string | null; revision: string | null; revisionStatus: string | null;
-  folderPath?: string | null; vendor?: string | null; source?: string | null;
+  folderPath?: string | null; vendor?: string | null; source?: string | null; isOld?: boolean;
 };
 
 export type WoDrawing = {

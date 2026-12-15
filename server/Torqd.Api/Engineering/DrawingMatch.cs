@@ -49,6 +49,10 @@ public static partial class DrawingMatch
     public static bool IsOld(string? drawingNumber, string? title, string? folderPath) =>
         OldToken().IsMatch(drawingNumber ?? "") || OldToken().IsMatch(title ?? "") || OldToken().IsMatch(folderPath ?? "");
 
+    /// <summary>The drawing number with an OLD marker taken off (1234-OLD or 1234 OLD becomes 1234), for finding the file that replaced it.</summary>
+    public static string WithoutOld(string? drawingNumber) =>
+        Regex.Replace(OldToken().Replace(drawingNumber ?? "", " "), @"\s+", " ").Trim(' ', '-', '_', '(', ')');
+
     /// <summary>
     /// The label a person sees. A vendor someone typed wins. Otherwise a folder or title that already says Jinbo, J project or Sensen.
     /// Anything else stays unlabeled.
