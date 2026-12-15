@@ -31,7 +31,7 @@ public record WoCrewAdd(Guid UserId);
 public record WoDrawingLink(Guid DrawingId);
 
 /// <summary>A drawing already linked to a part, with the revision to open and a Jinbo or Sensen label when one is known.</summary>
-public sealed record PartDrawingPick(Guid Id, string DrawingNumber, string? Title, Guid? RevisionId, string? Revision, string? RevisionStatus, string? FolderPath, string? Vendor, string? Source);
+public sealed record PartDrawingPick(Guid Id, string DrawingNumber, string? Title, Guid? RevisionId, string? Revision, string? RevisionStatus, string? FolderPath, string? Vendor, string? Source, bool IsOld = false);
 sealed record WoLinkedDrawing(Guid Id, string Number, string? Title, string? Vendor, string? Revision, Guid? RevisionId, string? FileName, string? Status, DateTime LinkedAt, string? LinkedByName, string? FolderPath, string? Source);
 
 /// <summary>Work orders: every type, opt-in sign-off, repair parts lists and work instructions, FAI drawings and validation forms, crew, closer and clocks.</summary>
@@ -107,6 +107,8 @@ public static class WorkOrderEndpoints
             var key = q?.Trim().ToLowerInvariant();
             var parts = await p.OrderBy(x => x.PartKey == key ? 0 : 1).ThenBy(x => x.PartKey).Take(25).ToListAsync();
             var byPart = await DrawingsForPartsAsync(db, parts.Select(x => x.Id).ToList());
+            var lineIds = parts.Select(x => x.ProductLineId).Distinct().ToList();
+            var lineNames = await db.ProductLines.Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Name);
             var result = new List<object>();
             foreach (var x in parts)
             {
@@ -115,7 +117,7 @@ public static class WorkOrderEndpoints
                 result.Add(new
                 {
                     x.Id, x.PartNumber, x.Description, x.Customer, x.ProductLineId, matched = MatchedNumber(x, q),
-                    lineName = await db.ProductLines.Where(l => l.Id == x.ProductLineId).Select(l => l.Name).FirstOrDefaultAsync(),
+                    lineName = lineNames.GetValueOrDefault(x.ProductLineId),
                     drawing = choose || dwgs.Count == 0 ? null : dwgs[0],
                     drawings = dwgs,
                 });
@@ -747,11 +749,23 @@ public static class WorkOrderEndpoints
                           orderby l.PartId, d.NumberKey
                           select new { l.PartId, d.Id, d.DrawingNumber, d.Title, d.FolderId, d.Vendor }).ToListAsync();
         var paths = await DrawingFolderPathsAsync(db);
-        foreach (var row in rows)
+        // One query for every revision, then the current one of each drawing is picked in memory.
+        var drawingIds = rows.Select(r => r.Id).Distinct().ToList();
+        var revs = await db.DrawingRevisions.AsNoTracking().Where(r => drawingIds.Contains(r.DrawingId)).ToListAsync();
+        var current = revs.GroupBy(r => r.DrawingId).ToDictionary(g => g.Key,
+            g => g.Where(r => r.Status == RevisionStatus.Released).OrderByDescending(r => r.Seq).FirstOrDefault() ?? g.OrderByDescending(r => r.Seq).First());
+        foreach (var byPart in rows.GroupBy(r => r.PartId))
         {
-            var rev = await CurrentRevisionAsync(db, row.Id);
-            var folderPath = row.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null;
-            result[row.PartId].Add(new PartDrawingPick(row.Id, row.DrawingNumber, row.Title, rev?.Id, rev?.Revision, rev?.Status, folderPath, row.Vendor, DrawingMatch.Label(row.Vendor, folderPath, row.Title)));
+            var picks = new List<PartDrawingPick>();
+            foreach (var row in byPart)
+            {
+                current.TryGetValue(row.Id, out var rev);
+                var folderPath = row.FolderId is { } fid && paths.TryGetValue(fid, out var p) ? p : null;
+                picks.Add(new PartDrawingPick(row.Id, row.DrawingNumber, row.Title, rev?.Id, rev?.Revision, rev?.Status, folderPath, row.Vendor, DrawingMatch.Label(row.Vendor, folderPath, row.Title),
+                    DrawingMatch.IsOld(row.DrawingNumber, row.Title, folderPath)));
+            }
+            // A drawing marked OLD is only offered when the part has no other drawing, so the new one is never overshadowed by the old one.
+            result[byPart.Key] = picks.Any(x => !x.IsOld) ? picks.Where(x => !x.IsOld).ToList() : picks;
         }
         return result;
     }
@@ -1086,10 +1100,19 @@ public static class WorkOrderEndpoints
         var crewTime = (await db.CrewSessions.AsNoTracking().Where(c => c.WorkOrderId != null && ids.Contains(c.WorkOrderId.Value)).Select(c => c.WorkOrderId!.Value).ToListAsync()).ToHashSet();
         var siteIds = list.Where(w => w.SiteId != null).Select(w => w.SiteId!.Value).Distinct().ToList();
         var sites = await db.Sites.AsNoTracking().Where(s => siteIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name);
+        var withDrawing = (await db.WorkOrderDrawingLinks.AsNoTracking().Where(l => ids.Contains(l.WorkOrderId)).Select(l => l.WorkOrderId).Distinct().ToListAsync()).ToHashSet();
         return list.Select(w =>
         {
             var t = types[w.TypeId];
             var entries = time[w.Id].ToList();
+            // What an open FAI order is still missing, so it shows on the list before someone opens it.
+            var open = w.Status is WoStatus.New or WoStatus.InWork or WoStatus.OnHold;
+            var gaps = new List<string>();
+            if (t.Kind == WoKind.Fai && open)
+            {
+                if (w.DrawingId is null && !withDrawing.Contains(w.Id)) gaps.Add("No drawing linked");
+                if (w.ValidationFormId is null) gaps.Add("No validation form picked");
+            }
             return (object)new
             {
                 w.Id, w.Number, w.Title, w.Status, w.Priority, w.DueDate, w.TypeId, typeName = t.Name, typeColor = t.Color, kind = t.Kind,
@@ -1100,7 +1123,7 @@ public static class WorkOrderEndpoints
                 loggedSeconds = (long)entries.Where(e => e.EndedAt != null).Sum(e => (e.EndedAt!.Value - e.StartedAt).TotalSeconds),
                 running = entries.Where(e => e.EndedAt == null).Select(e => new { e.UserId, e.UserName, e.StartedAt }),
                 hasTime = entries.Count > 0 || crewTime.Contains(w.Id),
-                w.ProjectId,
+                w.ProjectId, faiGaps = gaps,
             };
         }).ToList();
     }

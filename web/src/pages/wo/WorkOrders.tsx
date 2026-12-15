@@ -13,6 +13,7 @@ import { toast } from "../../lib/toast";
 import { SkeletonRows } from "../../components/Skeleton";
 import { celebrate } from "../../lib/celebrate";
 import { EmptyState } from "../../components/EmptyState";
+import { Modal } from "../../components/Modal";
 
 const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
@@ -40,6 +41,8 @@ export function WorkOrders() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMsg, setBulkMsg] = useState("");
   const [reload, setReload] = useState(0);
+  // The reason or confirmation asked for before a bulk hold, cancel or close.
+  const [dlg, setDlg] = useState<{ verb: "hold" | "cancel" | "close"; text: string } | null>(null);
 
   useEffect(() => { api<WoType[]>("/api/wo-types").then(setTypes).catch(() => undefined); }, []);
   const canEdit = can("wo.edit");
@@ -88,7 +91,6 @@ export function WorkOrders() {
     return ok.length;
   };
   const reopen = can("wo.close") ? (o: WoCard) => api(`/api/wo/${o.id}/reopen`, { method: "POST" }) : undefined;
-  const askReason = (what: string) => window.prompt(`${what} ${chosen.length === 1 ? "1 order" : `${chosen.length} orders`}. Reason (required):`)?.trim();
   const closable = chosen.filter((o) => o.kind !== "fai");
 
   return (
@@ -126,15 +128,34 @@ export function WorkOrders() {
                 <option value="">Assign to…</option>{people.map((p) => <option key={p.id} value={p.id}>{p.displayName}</option>)}
               </select>
             )}
-            {(can("wo.work") || can("wo.edit")) && <button className="btn ghost" disabled={bulkBusy} onClick={() => { const reason = askReason("Put on hold"); if (reason) bulk("Put on hold", chosen, (o) => api(`/api/wo/${o.id}/hold`, { method: "POST", body: { reason } }), (o) => api(`/api/wo/${o.id}/resume`, { method: "POST" })); }}>Put on hold</button>}
+            {(can("wo.work") || can("wo.edit")) && <button className="btn ghost" disabled={bulkBusy} onClick={() => setDlg({ verb: "hold", text: "" })}>Put on hold</button>}
             {can("wo.close") && <button className="btn ghost" disabled={bulkBusy || closable.length === 0} title={closable.length < chosen.length ? "FAI orders close one at a time with their result" : undefined}
-              onClick={() => { if (window.confirm(`Close ${closable.length} ${closable.length === 1 ? "order" : "orders"}?${closable.length < chosen.length ? " FAI orders are skipped; close those with their result." : ""}`)) bulk("Closed", closable, (o) => api(`/api/wo/${o.id}/close`, { method: "POST", body: { reason: null } }), reopen).then((n) => { if (n) celebrate(`Closed ${n}`); }); }}>Close</button>}
-            {can("wo.cancel") && <button className="btn ghost danger-text" disabled={bulkBusy} onClick={() => { const reason = askReason("Cancel"); if (reason) bulk("Cancelled", chosen, (o) => api(`/api/wo/${o.id}/cancel`, { method: "POST", body: { reason } }), reopen); }}>Cancel</button>}
+              onClick={() => setDlg({ verb: "close", text: "" })}>Close</button>}
+            {can("wo.cancel") && <button className="btn ghost danger-text" disabled={bulkBusy} onClick={() => setDlg({ verb: "cancel", text: "" })}>Cancel</button>}
             <button className="btn ghost" disabled={bulkBusy || chosen.length > MAX_TRAVELERS} title={chosen.length > MAX_TRAVELERS ? `Print up to ${MAX_TRAVELERS} travelers at a time` : undefined} onClick={() => window.open(`/view/wo/travelers?ids=${chosen.map((o) => o.id).join(",")}`, "travelers")}>Print travelers</button>
             <button className="btn ghost" disabled={bulkBusy} onClick={() => setPicked(new Set())}>Clear</button>
             {bulkBusy && <span className="muted">Working…</span>}
           </div>
         )}
+        {dlg && (() => {
+          const n = dlg.verb === "close" ? closable.length : chosen.length;
+          const what = `${n} ${n === 1 ? "order" : "orders"}`;
+          const needsReason = dlg.verb !== "close";
+          const run = () => {
+            const reason = dlg.text.trim();
+            setDlg(null);
+            if (dlg.verb === "hold") bulk("Put on hold", chosen, (o) => api(`/api/wo/${o.id}/hold`, { method: "POST", body: { reason } }), (o) => api(`/api/wo/${o.id}/resume`, { method: "POST" }));
+            else if (dlg.verb === "cancel") bulk("Cancelled", chosen, (o) => api(`/api/wo/${o.id}/cancel`, { method: "POST", body: { reason } }), reopen);
+            else bulk("Closed", closable, (o) => api(`/api/wo/${o.id}/close`, { method: "POST", body: { reason: null } }), reopen).then((k) => { if (k) celebrate(`Closed ${k}`); });
+          };
+          return (
+            <Modal title={`${dlg.verb === "hold" ? "Put on hold" : dlg.verb === "cancel" ? "Cancel" : "Close"} ${what}`} onClose={() => setDlg(null)}
+              actions={<button type="button" className={`rb ${dlg.verb === "cancel" ? "danger solid" : dlg.verb === "close" ? "approve" : "primary"}`} disabled={needsReason && !dlg.text.trim()} onClick={run}>{dlg.verb === "hold" ? "Put on hold" : dlg.verb === "cancel" ? "Cancel orders" : "Close orders"}</button>}>
+              {dlg.verb === "close" && closable.length < chosen.length && <p className="muted">FAI orders are skipped. Close those one at a time with their result.</p>}
+              {needsReason && <label>Reason (required)<textarea rows={3} value={dlg.text} onChange={(e) => setDlg({ ...dlg, text: e.target.value })} autoFocus /></label>}
+            </Modal>
+          );
+        })()}
         {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || mine || faiOnly || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || mine || faiOnly || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); setMine(false); setFaiOnly(false); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
@@ -145,7 +166,7 @@ export function WorkOrders() {
                 <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
                 <td className="strong mono">{o.number}</td>
                 <td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>
-                <td className="wo-desc">{o.title}</td>
+                <td className="wo-desc">{o.title}{!!o.faiGaps?.length && <small className="fai-gap" title={o.faiGaps.join(". ")}>⚠ {o.faiGaps.join(" · ")}</small>}</td>
                 <td><b className="mono part-no">{o.partNumber ?? "—"}</b>{o.lineName && <small className="cell-sub">{o.lineName}</small>}</td>
                 {has.site && <td>{o.siteName ?? ""}</td>}
                 {has.priority && <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>}
