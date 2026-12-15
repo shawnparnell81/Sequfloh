@@ -64,6 +64,7 @@ export function Drawings() {
       <input ref={filesInput} type="file" multiple hidden onChange={(e) => { const p = fromInput(e.target.files); if (p.length) setPicked(p); e.target.value = ""; }} />
       <input ref={folderInput} type="file" multiple hidden {...{ webkitdirectory: "", directory: "" }} onChange={(e) => { const p = fromInput(e.target.files); if (p.length) setPicked(p); e.target.value = ""; }} />
       {error && <div className="error">{error}</div>}
+      <OldLinksNotice onChanged={reload} />
       <div className="pm-tools no-print">
         <input type="search" className="pm-search" placeholder="Search drawing number or title" value={q} onChange={(e) => setQ(e.target.value)} />
         <select value={lineId} onChange={(e) => setLineId(e.target.value)}>
@@ -366,5 +367,45 @@ function DeleteAllDrawings({ lines, folders, lineId, folderId, onClose, onDone }
         </>
       )}
     </Modal>
+  );
+}
+
+type OldLink = { partId: string; partNumber: string; oldDrawingId: string; oldNumber: string; newDrawingId: string | null; newNumber: string | null };
+
+/**
+ * Parts whose only drawing is marked OLD, so work orders for them would offer an old drawing.
+ * It only lists them. Re-pointing a part is one click and never changes a revision or a number.
+ */
+function OldLinksNotice({ onChanged }: { onChanged: () => void }) {
+  const { can } = useAuth();
+  const [rows, setRows] = useState<OldLink[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const load = useCallback(() => api<OldLink[]>("/api/eng/drawings/old-links").then(setRows).catch(() => setRows([])), []);
+  useEffect(() => { load(); }, [load]);
+  if (rows.length === 0) return null;
+  const repoint = async (r: OldLink) => {
+    if (!r.newDrawingId) return;
+    setBusy(r.partId); setError("");
+    try {
+      await api(`/api/eng/parts/${r.partId}/link`, { method: "PUT", body: { drawingId: r.newDrawingId, add: false } });
+      await load(); onChanged();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(""); }
+  };
+  return (
+    <details className="old-links no-print">
+      <summary>{rows.length} {rows.length === 1 ? "part is" : "parts are"} linked only to an OLD drawing</summary>
+      {error && <div className="error">{error}</div>}
+      <table className="grid-table">
+        <thead><tr><th>Part</th><th>Linked drawing</th><th>Current drawing with the same number</th><th /></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr key={r.partId}>
+            <td className="strong mono"><Link to={`/engineering/parts/${r.partId}`}>{r.partNumber}</Link></td>
+            <td className="mono"><Link to={`/engineering/drawings/${r.oldDrawingId}`}>{r.oldNumber}</Link></td>
+            <td className="mono">{r.newDrawingId ? <Link to={`/engineering/drawings/${r.newDrawingId}`}>{r.newNumber}</Link> : <span className="muted">None found. Link one from the part.</span>}</td>
+            <td>{can("parts.link") && r.newDrawingId && <button className="mini" disabled={busy === r.partId} onClick={() => repoint(r)}>{busy === r.partId ? "Linking…" : "Link to current"}</button>}</td>
+          </tr>))}</tbody>
+      </table>
+    </details>
   );
 }
