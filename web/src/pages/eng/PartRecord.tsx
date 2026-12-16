@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, Fragment } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -12,6 +12,8 @@ import { EngFrame } from "./EngFrame";
 import { PickDrawing } from "./LinkDialogs";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { PartHistory } from "../../components/PartHistory";
+import { Copy } from "../../components/Copy";
+import { DrawingViewer } from "../../components/DrawingViewer";
 
 type Form = { productLineId: string; partNumber: string; description: string; drawingNumber: string; customerIds: string[]; brandIds: string[]; upc: string; notes: string; numbers: Record<string, string> };
 
@@ -57,16 +59,18 @@ export function PartRecord() {
   );
 
   return (
-    <EngFrame title="Part Master">
+    <EngFrame title="Part Master" bare>
       <nav className="crumbs no-print"><Link to="/engineering">Part Master</Link><span><i>/</i><Link to="/engineering">{p.lineName}</Link></span><span><i>/</i><a>{p.partNumber}</a></span></nav>
       {error && <div className="error">{error}</div>}
-      <article className="record">
+      <article className="record part">
         <div className="record-head">
-          <div><div className="record-kind">Part · {p.lineName}</div><h1 className="record-title mono">{p.partNumber}</h1></div>
+          <div><div className="record-kind">Part · {p.lineName}</div><h1 className="record-title mono">{p.partNumber}<Copy value={p.partNumber} label="part number" /></h1>{p.description && <div className="record-sub">{p.description}</div>}</div>
           <RecordBar editing={editing} saving={saving} canEdit={can("parts.edit")} canDelete={can("parts.delete")} recordName={`part ${p.partNumber}`}
             onEdit={startEdit} onSave={save} onCancel={() => (editing ? setEditing(false) : navigate("/engineering"))}
             onDelete={async () => { try { await api(`/api/eng/parts/${p.id}`, { method: "DELETE" }); navigate("/engineering"); } catch (e) { setError((e as Error).message); } }} />
         </div>
+        <div className="part-grid">
+        <div className="part-info">
         {editing && form ? (
           <div className="fields two">
             <label>Product line<select value={form.productLineId} onChange={(e) => setForm({ ...form, productLineId: e.target.value })}>{lines.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
@@ -94,27 +98,20 @@ export function PartRecord() {
             {field("notes", "Notes", true)}
           </div>
         ) : (
-          <dl className="props">
-            <dt>Description</dt><dd>{p.description ?? "—"}</dd>
-            <dt>Drawing number</dt><dd className="mono">{p.drawingNumber ?? "—"}</dd>
-            <dt>Customers</dt><dd>{p.customers?.length ? p.customers.map((c) => c.name).join(", ") : p.customer ?? "—"}</dd>
-            <dt>Brands</dt><dd>{p.brands?.length ? p.brands.map((b) => b.name).join(", ") : "—"}</dd>
-            <dt>UPC</dt><dd className="mono">{p.upc ?? "—"}</dd>
-            {p.numbers?.map((n) => <Fragment key={n.key}><dt>{n.label}</dt><dd className="mono">{n.value}</dd></Fragment>)}
-            <dt>Notes</dt><dd className="pre">{p.notes ?? "—"}</dd>
-            <dt>Added</dt><dd>{fmtDate(p.createdAt)}{p.createdByName && ` · ${p.createdByName}`}</dd>
-            <dt>Last change</dt><dd>{fmtDate(p.updatedAt)}{p.updatedByName && ` · ${p.updatedByName}`}</dd>
-          </dl>
+          <PartFacts p={p} />
         )}
+        </div>
+        <div className="part-drawings">
         <div className="section-label inset">{all.length > 1 ? `Linked drawings · ${all.length}` : "Linked drawing"}
           {can("parts.link") && all.length > 0 && <button className="mini" onClick={() => setPicking("add")}>Link another drawing</button>}
         </div>
-        {all.length > 0 ? all.map((d) => (
+        {all.length > 0 ? all.map((d, i) => (
           <div className="linked-box" key={d.id}>
             <div className="dwg-title-row">
               <SourceBadge source={d.source ?? d.vendor} />
               <Link to={`/engineering/drawings/${d.id}`} className={`dchip big t-${statusTone(d.status)}`}>{d.drawingNumber}{d.revision ? <i>Rev {d.revision}</i> : null}</Link>
             </div>
+            {i === 0 && d.revisionId && <Preview revisionId={d.revisionId} fileName={d.fileName ?? ""} open={() => navigate(`/engineering/drawings/${d.id}`)} number={d.drawingNumber} />}
             <div className="muted">{[d.folderPath, d.title].filter(Boolean).join(" · ")}{(d.folderPath || d.title) && " · "}{d.status && `${d.status} · `}linked {fmtDate(d.linkedAt)}{d.linkedByName && ` by ${d.linkedByName}`}{d.method === "drawing-number" ? " with Link drawings" : d.method === "sensen" ? " by Sensen #" : d.method === "jinbo" ? " by Jinbo part #" : d.method === "import" ? " in the source data (carried over by the import)" : " by hand"}</div>
             <div className="panel-acts no-print">
               {d.revisionId && <a className="btn" href={`/api/eng/drawings/revisions/${d.revisionId}/file`}>Download {d.fileName}</a>}
@@ -128,6 +125,8 @@ export function PartRecord() {
             {can("parts.link") && <button className="btn no-print" onClick={() => setPicking("add")}>Link a drawing</button>}
           </div>
         )}
+        </div>
+        </div>
         {(p.lineName.trim().toLowerCase() === "csa" || p.assembly) && (
           <>
             <div className="section-label inset">Cross-reference</div>
@@ -181,5 +180,59 @@ export function PartRecord() {
         onPick={async (d) => { await act(() => api(`/api/eng/parts/${p.id}/link`, { method: "PUT", body: { drawingId: d.id, add: picking === "add" } })); setPicking(null); }} />}
       <ChangeHistory type="part" id={p.id} />
     </EngFrame>
+  );
+}
+
+/** The part's details in short groups. A field with nothing in it is left out. */
+function PartFacts({ p }: { p: PartDetail }) {
+  const customers = p.customers?.length ? p.customers.map((c) => c.name).join(", ") : p.customer;
+  const brands = p.brands?.length ? p.brands.map((b) => b.name).join(", ") : null;
+  const numbers = (p.numbers ?? []).filter((n) => n.value);
+  // "OR #", "NAPA US #", "LINYI PN" are numbers people copy; the rest describe where the part goes.
+  const isNumber = (label: string) => /#|\bPN\b|number/i.test(label);
+  const fact = (label: string, value: string | null | undefined, copy = false) => value
+    ? <div className="fact" key={label}><span className="k">{label}</span><span className={`v${copy ? " mono" : ""}`}>{value}{copy && <Copy value={value} label={label} />}</span></div>
+    : null;
+  return (
+    <div className="part-facts">
+      <section>
+        <h3>Identity</h3>
+        <div className="facts">
+          {fact("Drawing number", p.drawingNumber, true)}
+          {fact("Customers", customers)}
+          {fact("Brands", brands)}
+        </div>
+      </section>
+      {(p.upc || numbers.some((n) => isNumber(n.label))) && (
+        <section>
+          <h3>Part numbers</h3>
+          <div className="facts">
+            {fact("UPC", p.upc, true)}
+            {numbers.filter((n) => isNumber(n.label)).map((n) => fact(n.label, n.value, true))}
+          </div>
+        </section>
+      )}
+      {numbers.some((n) => !isNumber(n.label)) && (
+        <section>
+          <h3>Application</h3>
+          <div className="facts">{numbers.filter((n) => !isNumber(n.label)).map((n) => fact(n.label, n.value))}</div>
+        </section>
+      )}
+      {p.notes && <section><h3>Notes</h3><p className="pre">{p.notes}</p></section>}
+      <p className="muted small">Added {fmtDate(p.createdAt)}{p.createdByName && ` by ${p.createdByName}`} · Last change {fmtDate(p.updatedAt)}{p.updatedByName && ` by ${p.updatedByName}`}</p>
+    </div>
+  );
+}
+
+/** The first page of the linked drawing, so the part can be checked at a glance. Click to open it. */
+function Preview({ revisionId, fileName, number, open }: { revisionId: string; fileName: string; number: string; open: () => void }) {
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  const kind = ext === "pdf" ? "pdf" : ["png", "jpg", "jpeg", "gif", "webp"].includes(ext) ? "image" : null;
+  if (!kind) return null;
+  return (
+    <div className="dwg-preview no-print">
+      <DrawingViewer src={`/api/eng/drawings/revisions/${revisionId}/file`} kind={kind} marks={[]} tool="none" selectedId={null} onSelect={() => undefined} onAdd={() => undefined} />
+      <button type="button" className="dwg-preview-open" aria-label={`Open drawing ${number}`} onClick={open}><span>Open drawing</span></button>
+    </div>
   );
 }

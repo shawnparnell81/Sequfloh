@@ -23,6 +23,8 @@ import { ChangeHistory } from "../../components/ChangeHistory";
 import { DueTag } from "../../components/DueTag";
 import { Loading } from "../../components/Skeleton";
 import { FaiSteps } from "./FaiSteps";
+import { Menu } from "../../components/Menu";
+import { Copy } from "../../components/Copy";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
 
@@ -83,6 +85,9 @@ export function WoRecord() {
   });
   const total = totalSeconds(w.card, now);
   const guided = w.kind === "fai" && open;
+  const hasClocked = mineRunning || w.time.some((t) => t.userId === me?.id);
+  // Step 1 of the FAI panel already shows the big "Clock on job" button.
+  const needsClockStep = guided && w.status !== "On hold" && !(w.filledForm ? w.time.length > 0 : hasClocked);
   const guideDrawing = w.drawings?.[0] ?? w.drawing;
 
   return (
@@ -91,7 +96,7 @@ export function WoRecord() {
       {error && <div className="error" onClick={() => setError("")}>{error}</div>}
 
       {guided && !editing && (
-        <FaiSteps w={w} drawing={guideDrawing} mine={mineRunning || w.time.some((t) => t.userId === me?.id)}
+        <FaiSteps w={w} drawing={guideDrawing} mine={hasClocked}
           onClockOn={mineRunning ? undefined : () => post(w, "start")}
           onResume={can("wo.work") || can("wo.edit") ? () => post(w, "resume") : undefined}
           onOpenForm={() => full(`/view/wo/${w.id}/form`, `form-${w.id}`)}
@@ -131,23 +136,28 @@ export function WoRecord() {
         {w.status === "FAI review" && <div className="banner hold">Failed FAI result, waiting for engineering review{w.faiResultNote && ` · ${w.faiResultNote}`}</div>}
         {w.status === "FAI not accepted" && <div className="banner cancel">FAI result not accepted by <b>{w.faiDecidedByName}</b> · {w.faiDecidedAt && fmtDate(w.faiDecidedAt)} · {w.faiDecisionNote}</div>}
 
+        {/* While an FAI order is being guided, the step panel above holds the main button, so this row doesn't repeat it. */}
         <div className="wo-actions no-print">
-          {["New", "In work"].includes(w.status) && !mineRunning && <button className={guided ? "btn" : "btn primary"} onClick={() => post(w, "start")}>{w.card.crew.length === 0 || onCrew ? "Clock on job" : "Join"}</button>}
+          {["New", "In work"].includes(w.status) && !mineRunning && !needsClockStep && <button className={guided ? "btn" : "btn primary"} onClick={() => post(w, "start")}>{w.card.crew.length === 0 || onCrew ? "Clock on job" : "Join"}</button>}
           {mineRunning && <PauseButtons onDone={load} onError={setError} />}
           {mineRunning && <button className="btn stop" onClick={() => post(w, "stop")}>Clock off job</button>}
-          {w.status === "On hold" && (can("wo.work") || can("wo.edit")) && <button className="btn primary" onClick={() => post(w, "resume")}>Resume</button>}
+          {w.status === "On hold" && !guided && (can("wo.work") || can("wo.edit")) && <button className="btn primary" onClick={() => post(w, "resume")}>Resume</button>}
           {["New", "In work"].includes(w.status) && (can("wo.work") || can("wo.edit")) && <button className="btn" onClick={() => ask("hold", w)}>Hold</button>}
           {w.signOffRequired && !w.signedOffAt && open && can("wo.signoff") && <button className="btn approve" onClick={() => ask("signoff", w)}>Sign off</button>}
-          {w.signedOffAt && open && can("wo.signoff") && <button className="btn ghost" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
-          {open && can("wo.close") && <button className={guided ? "btn" : "btn dark"} onClick={() => ask("close", w)}>Close order</button>}
+          {open && !guided && can("wo.close") && <button className="btn" onClick={() => ask("close", w)}>Close order</button>}
           {w.status === "FAI review" && can("fai.review") && <button className="btn approve" onClick={() => ask("fai-concession", w)}>Pass with concession</button>}
           {w.status === "FAI review" && can("fai.review") && <button className="btn" onClick={() => ask("fai-reject", w)}>Not accepted</button>}
           {["Closed", "Cancelled", "FAI not accepted"].includes(w.status) && can("wo.close") && <button className="btn" onClick={() => post(w, "reopen")}>Reopen</button>}
-          <button className="btn" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
-          {can("wo.create") && <button className="btn ghost" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}
-          {open && can("wo.cancel") && <button className="btn ghost danger-text" onClick={() => ask("cancel", w)}>Cancel order</button>}
-          {can("ncr.create") && !w.ncr && <button className="btn" onClick={() => act(async () => { const n = await api<{ id: string }>(`/api/wo/${w.id}/${w.kind === "fai" ? "fai-ncr" : "ncr"}`, { method: "POST" }); navigate(`/m/ncr/${n.id}`); })}>Raise NCR</button>}
           {w.ncr && <Link className="btn" to={`/m/ncr/${w.ncr.id}`}>{w.ncr.number}</Link>}
+          <span className="spacer" />
+          <Menu label="More" className="btn ghost">
+            {open && guided && can("wo.close") && <button type="button" onClick={() => ask("close", w)}>Close order</button>}
+            <button type="button" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
+            {can("wo.create") && <button type="button" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}
+            {can("ncr.create") && !w.ncr && <button type="button" onClick={() => act(async () => { const n = await api<{ id: string }>(`/api/wo/${w.id}/${w.kind === "fai" ? "fai-ncr" : "ncr"}`, { method: "POST" }); navigate(`/m/ncr/${n.id}`); })}>Raise NCR</button>}
+            {w.signedOffAt && open && can("wo.signoff") && <button type="button" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
+            {open && can("wo.cancel") && <button type="button" className="danger-text" onClick={() => ask("cancel", w)}>Cancel order</button>}
+          </Menu>
         </div>
 
         {editing ? (
@@ -180,7 +190,7 @@ export function WoRecord() {
           </div>
         ) : (
           <dl className="props">
-            <dt>Part</dt><dd>{w.partNumber ? <><b className="mono">{w.partNumber}</b>{w.partDescription && ` · ${w.partDescription}`}</> : "—"}</dd>
+            <dt>Part</dt><dd>{w.partNumber ? <><b className="mono">{w.partNumber}</b><Copy value={w.partNumber} label="part number" />{w.partDescription && ` · ${w.partDescription}`}</> : "—"}</dd>
             <dt>Project</dt><dd>{w.project ? (can("projects.view") ? <Link to={`/projects/${w.project.id}`}>{w.project.name}</Link> : w.project.name) : "—"}</dd>
             <dt>Customer</dt><dd>{w.customer ?? "—"}</dd>
             <dt>Quantity</dt><dd>{w.quantity ?? "—"}</dd>

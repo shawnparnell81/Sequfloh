@@ -4,7 +4,11 @@ import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import type { BrandRec, CustomerRec, DrawingRow, Line, PartList, PartRow } from "../../lib/eng";
 import { statusTone } from "../../lib/eng";
-import { PrintButton, RecordBar } from "../../components/RecordBar";
+import { Menu } from "../../components/Menu";
+import { ColumnMenu } from "../../components/ColumnMenu";
+import { Copy } from "../../components/Copy";
+import { useColumns, type Column } from "../../lib/columns";
+import { RecordBar } from "../../components/RecordBar";
 import { Modal } from "../../components/Modal";
 import { fmtDate } from "../admin/AdminFrame";
 import { EngFrame } from "./EngFrame";
@@ -20,10 +24,16 @@ const blank: Draft = { partNumber: "", description: "", drawingNumber: "", custo
 const PAGE = 2000;
 const FILTERS = [["all", "All"], ["noDrawing", "No drawing"], ["linked", "Linked"], ["recent", "Changed this week"]] as const;
 
+const COLUMNS: Column[] = [
+  { key: "part", label: "Part number", fixed: true }, { key: "description", label: "Description" }, { key: "drawingNumber", label: "Drawing number" },
+  { key: "linked", label: "Linked drawing" }, { key: "customer", label: "Customer" }, { key: "upc", label: "UPC" },
+];
+
 export function PartMaster() {
   const { can } = useAuth();
   const importsOn = useImportsOn();
   const navigate = useNavigate();
+  const { shown, save: saveColumns } = useColumns("parts", COLUMNS);
   const [lines, setLines] = useState<Line[] | null>(null);
   const [lineId, setLineId] = useState<string>(() => localStorage.getItem("torqd.pm.line") ?? "");
   const [showHidden, setShowHidden] = useState(false);
@@ -109,6 +119,26 @@ export function PartMaster() {
   const visibleLines = lines?.filter((l) => !l.isHidden) ?? [];
   const hiddenLines = lines?.filter((l) => l.isHidden) ?? [];
 
+  const cell = (key: string, r: PartRow) => {
+    switch (key) {
+      case "part": return <td key={key} className="strong mono"><Link to={`/engineering/parts/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.partNumber}</Link><Copy value={r.partNumber} label="part number" /></td>;
+      case "description": return <td key={key}>{r.description}</td>;
+      case "drawingNumber": return <td key={key} className="mono">{r.drawingNumber}</td>;
+      case "linked": return (
+        <td key={key}>
+          {r.drawing ? (
+            <Link className={`dchip t-${statusTone(r.drawing.status)}`} to={`/engineering/drawings/${r.drawing.id}`} onClick={(e) => e.stopPropagation()}>
+              {r.drawing.drawingNumber}{r.drawing.revision ? <i>Rev {r.drawing.revision}</i> : null}
+            </Link>
+          ) : <span className="nodwg">No drawing{can("parts.link") && <button className="mini" onClick={(e) => { e.stopPropagation(); setPicking(r); }}>Link</button>}</span>}
+          {r.drawing && (r.drawings ?? 1) > 1 ? <small className="muted"> +{(r.drawings ?? 1) - 1} more</small> : null}
+        </td>
+      );
+      case "customer": return <td key={key}>{r.customer}</td>;
+      default: return <td key={key} className="mono small">{r.upc}</td>;
+    }
+  };
+
   return (
     <EngFrame title="Part Master" wide
       actions={can("parts.link") && line && <button className="btn primary" onClick={() => setLinking(true)}>Link drawings</button>}>
@@ -163,21 +193,24 @@ export function PartMaster() {
             </div>
             <div className="pm-tools no-print">
               {can("parts.edit") && <button className="btn" onClick={() => startEdit(null)} disabled={editId !== null}>+ Add part</button>}
-              {can("parts.edit") && importsOn && <button className="btn" onClick={() => fileInput.current?.click()}>Import parts</button>}
-              {can("parts.edit") && importsOn && line && <button className="btn" onClick={() => asmInput.current?.click()}>Import assembly components</button>}
               {can("parts.link") && <button className={`btn${tray ? " dark" : ""}`} onClick={() => setTray(!tray)}>{tray ? "Close drawing tray" : "Drag drawings onto parts"}</button>}
-              <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}`}>Export CSV</a>
-              <a className="btn" href={`/api/eng/parts/export?lineId=${lineId}&format=xlsx`}>Export Excel</a>
               <span className="spacer" />
-              {can("parts.delete") && line && line.parts > 0 && <button className="btn ghost danger-text" onClick={() => setDeleteAll("")}>Delete all in line</button>}
-              <PrintButton />
+              <ColumnMenu all={COLUMNS} shown={shown} save={saveColumns} />
+              <Menu label="Import / export" className="btn ghost">
+                {can("parts.edit") && importsOn && <button type="button" onClick={() => fileInput.current?.click()}>Import parts</button>}
+                {can("parts.edit") && importsOn && line && <button type="button" onClick={() => asmInput.current?.click()}>Import assembly components</button>}
+                <a href={`/api/eng/parts/export?lineId=${lineId}`}>Export CSV</a>
+                <a href={`/api/eng/parts/export?lineId=${lineId}&format=xlsx`}>Export Excel</a>
+                <button type="button" onClick={() => window.print()}>Print</button>
+                {can("parts.delete") && line && line.parts > 0 && <button type="button" className="danger-text" onClick={() => setDeleteAll("")}>Delete all in line</button>}
+              </Menu>
               <input ref={asmInput} type="file" accept=".xlsx,.xlsm,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setAsmFile(f); e.target.value = ""; }} />
               <input ref={fileInput} type="file" accept=".xlsx,.xlsm,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setImportFile(f); e.target.value = ""; }} />
             </div>
 
             <div className="pm-body">
               <table className="grid-table pm-table">
-                <thead><tr><th>Part number</th><th>Description</th><th>Drawing number <small>(from file)</small></th><th>Linked drawing</th><th>Customer</th><th>UPC</th><th className="no-print" /></tr></thead>
+                <thead><tr>{shown.map((k) => <th key={k}>{k === "drawingNumber" ? <>Drawing number <small>(from file)</small></> : COLUMNS.find((c) => c.key === k)!.label}</th>)}<th className="no-print" /></tr></thead>
                 <tbody>
                   {editId === "new" && <EditRow draft={draft} setDraft={setDraft} onSave={save} onCancel={() => setEditId(null)} />}
                   {data?.rows.map((r) => editId === r.id ? (
@@ -186,24 +219,7 @@ export function PartMaster() {
                     <tr key={r.id} className={`${selected === r.id ? "sel" : ""}${dropRow === r.id ? " dwg-drop" : ""}`} onClick={() => setSelected(r.id)} onDoubleClick={() => can("parts.edit") && startEdit(r)}
                       onDragOver={(e) => { if (can("parts.link") && Array.from(e.dataTransfer.types).includes(DWG_TYPE)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "link"; setDropRow(r.id); } }}
                       onDragLeave={() => setDropRow((x) => (x === r.id ? null : x))} onDrop={(e) => dropDrawing(e, r)}>
-                      <td className="strong mono"><Link to={`/engineering/parts/${r.id}`} onClick={(e) => e.stopPropagation()}>{r.partNumber}</Link></td>
-                      <td>{r.description}</td>
-                      <td className="mono">{r.drawingNumber}</td>
-                      <td>
-                        {r.drawing ? (
-                          <Link className={`dchip t-${statusTone(r.drawing.status)}`} to={`/engineering/drawings/${r.drawing.id}`} onClick={(e) => e.stopPropagation()}>
-                            {r.drawing.drawingNumber}{r.drawing.revision ? <i>Rev {r.drawing.revision}</i> : null}
-                          </Link>
-                        ) : null}
-                        {r.drawing && (r.drawings ?? 1) > 1 ? <small className="muted"> +{(r.drawings ?? 1) - 1} more</small> : null}
-                        {r.drawing ? (
-                          null
-                        ) : (
-                          <span className="nodwg">No drawing{can("parts.link") && <button className="mini" onClick={(e) => { e.stopPropagation(); setPicking(r); }}>Link</button>}</span>
-                        )}
-                      </td>
-                      <td>{r.customer}</td>
-                      <td className="mono small">{r.upc}</td>
+                      {shown.map((k) => cell(k, r))}
                       <td className="no-print row-acts">{can("parts.edit") && <button className="mini ghost" onClick={(e) => { e.stopPropagation(); startEdit(r); }}>Edit</button>}</td>
                     </tr>
                   ))}
@@ -224,7 +240,7 @@ export function PartMaster() {
           {tray && <DrawingTray lineId={lineId} />}
           {!tray && sel && (
             <aside className="pm-panel no-print">
-              <div className="panel-kind">Part</div>
+              <div className="panel-kind">Part<button type="button" className="panel-x" aria-label="Close" onClick={() => setSelected(null)}>×</button></div>
               <h3 className="mono">{sel.partNumber}</h3>
               <p>{sel.description}</p>
               <RecordBar editing={false} canEdit={can("parts.edit")} canDelete={can("parts.delete")} recordName={`part ${sel.partNumber}`}

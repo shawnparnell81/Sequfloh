@@ -27,7 +27,7 @@ describe("personal look", () => {
   it("reads saved choices and ignores anything malformed", () => {
     expect(parseLook(null)).toEqual(NO_LOOK);
     expect(parseLook("not json")).toEqual(NO_LOOK);
-    expect(parseLook('{"accent":"#7c3aed","contrast":true,"soft":true}')).toEqual({ accent: "#7c3aed", contrast: true, soft: true });
+    expect(parseLook('{"accent":"#7c3aed","contrast":true,"soft":true,"text":"large","compact":true}')).toEqual({ accent: "#7c3aed", contrast: true, soft: true, text: "large", compact: true });
     expect(parseLook('{"accent":"red;--x:1","contrast":"yes"}')).toEqual(NO_LOOK);
   });
   it("uses the person's accent over the company color, and the company color when none is picked", () => {

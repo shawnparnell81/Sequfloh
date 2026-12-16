@@ -19,7 +19,7 @@ type Props = {
 
 const NO_PERMISSION = "You don't have permission. An Admin can grant it.";
 
-/** Print, Edit, Delete and Cancel: in the same place on every record. */
+/** Print, Edit and Delete in the same place on every record, with Cancel while editing. Leaving a record is the Back button. */
 export function RecordBar(p: Props) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,7 @@ export function RecordBar(p: Props) {
       ) : (
         <button className="rb" onClick={p.onEdit} disabled={!p.canEdit} title={p.canEdit ? undefined : NO_PERMISSION}>Edit</button>
       )}
-      {!p.locked && <button className="rb" onClick={p.onCancel}>Cancel</button>}
+      {!p.locked && (p.editing || p.isNew) && <button className="rb" onClick={p.onCancel}>Cancel</button>}
       {!p.locked && <button className="rb danger" onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew || !!p.deleteReason}
         title={p.deleteReason ?? (p.canDelete ? undefined : NO_PERMISSION)}>Delete</button>}
 

@@ -76,7 +76,10 @@ public static class UserPreferenceEndpoints
                 if (accent is not null && !System.Text.RegularExpressions.Regex.IsMatch(accent, "^#[0-9A-Fa-f]{6}$")) return "Pick an accent color like #2563eb.";
                 var contrast = p.Value.TryGetProperty("contrast", out var c) && c.ValueKind == JsonValueKind.True;
                 var soft = p.Value.TryGetProperty("soft", out var s) && s.ValueKind == JsonValueKind.True;
-                doc["look"] = new JsonObject { ["accent"] = accent, ["contrast"] = contrast, ["soft"] = soft };
+                var text = p.Value.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+                if (text is not (null or "normal" or "large" or "xlarge")) return "Pick normal, large or extra large text.";
+                var compact = p.Value.TryGetProperty("compact", out var k) && k.ValueKind == JsonValueKind.True;
+                doc["look"] = new JsonObject { ["accent"] = accent, ["contrast"] = contrast, ["soft"] = soft, ["text"] = text ?? "normal", ["compact"] = compact };
                 return null;
             case "dateFormat":
                 if (p.Value.ValueKind == JsonValueKind.Null) { doc.Remove("dateFormat"); return null; }
@@ -96,6 +99,10 @@ public static class UserPreferenceEndpoints
                 return PathMap(doc, "pageOrder", p.Value);
             case "folderOrder":
                 return IdMap(doc, "folderOrder", p.Value);
+            case "columns":
+                return Columns(doc, p.Value);
+            case "views":
+                return Views(doc, p.Value);
             default:
                 return null;
         }
@@ -113,6 +120,52 @@ public static class UserPreferenceEndpoints
             if (arr.Count > max) return "That list is too long.";
         }
         doc[name] = arr;
+        return null;
+    }
+
+    static string? Columns(JsonObject doc, JsonElement v)
+    {
+        if (v.ValueKind == JsonValueKind.Null) { doc.Remove("columns"); return null; }
+        if (v.ValueKind != JsonValueKind.Object) return "The columns have to be an object.";
+        var obj = new JsonObject();
+        foreach (var prop in v.EnumerateObject())
+        {
+            if (prop.Name.Length > 40 || prop.Value.ValueKind != JsonValueKind.Array) return "Each table's columns have to be a list.";
+            var arr = new JsonArray();
+            foreach (var item in prop.Value.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String || item.GetString() is not { Length: > 0 and <= 40 } key) return "Each column has to have a name.";
+                arr.Add(key);
+                if (arr.Count > 40) return "That column list is too long.";
+            }
+            obj[prop.Name] = arr;
+            if (obj.Count > 20) return "That's too many tables.";
+        }
+        doc["columns"] = obj;
+        return null;
+    }
+
+    static string? Views(JsonObject doc, JsonElement v)
+    {
+        if (v.ValueKind == JsonValueKind.Null) { doc.Remove("views"); return null; }
+        if (v.ValueKind != JsonValueKind.Array) return "Saved views have to be a list.";
+        var arr = new JsonArray();
+        foreach (var item in v.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) return "Each saved view has to be an object.";
+            string Text(string name) => item.TryGetProperty(name, out var x) && x.ValueKind == JsonValueKind.String ? x.GetString() ?? "" : "";
+            bool Flag(string name) => item.TryGetProperty(name, out var x) && x.ValueKind == JsonValueKind.True;
+            var title = Text("name").Trim();
+            if (title.Length is 0 or > 40) return "Give the view a name of 40 characters or fewer.";
+            if (Text("status").Length > 40 || Text("typeId").Length > 40 || Text("q").Length > 100) return "That view is too long to save.";
+            arr.Add(new JsonObject
+            {
+                ["name"] = title, ["status"] = Text("status"), ["typeId"] = Text("typeId"), ["q"] = Text("q"),
+                ["sort"] = Text("sort") == "due" ? "due" : "newest", ["mine"] = Flag("mine"), ["fai"] = Flag("fai"),
+            });
+            if (arr.Count > 20) return "That's too many saved views.";
+        }
+        doc["views"] = arr;
         return null;
     }
 

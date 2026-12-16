@@ -83,9 +83,10 @@ export function setThemePref(t: ThemePref, quiet = false) {
   if (!quiet) window.dispatchEvent(new CustomEvent("torqd:theme"));
 }
 
-/** Each person's own accent color, high contrast and soft cards. */
-export type Look = { accent: string | null; contrast: boolean; soft: boolean };
-export const NO_LOOK: Look = { accent: null, contrast: false, soft: false };
+/** Each person's own accent color, high contrast, soft cards, text size and table spacing. */
+export type TextSize = "normal" | "large" | "xlarge";
+export type Look = { accent: string | null; contrast: boolean; soft: boolean; text: TextSize; compact: boolean };
+export const NO_LOOK: Look = { accent: null, contrast: false, soft: false, text: "normal", compact: false };
 export const LOOK_KEY = "torqd.look";
 export const ACCENTS: [string, string][] = [
   ["#0f766e", "Teal"], ["#2563eb", "Blue"], ["#7c3aed", "Violet"], ["#db2777", "Pink"], ["#ea580c", "Orange"], ["#15803d", "Green"],
@@ -95,7 +96,7 @@ const lookListeners = new Set<(l: Look) => void>();
 export function parseLook(raw: string | null): Look {
   try {
     const v = JSON.parse(raw ?? "{}") as Partial<Look>;
-    return { accent: typeof v.accent === "string" && /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : null, contrast: v.contrast === true, soft: v.soft === true };
+    return { accent: typeof v.accent === "string" && /^#[0-9a-f]{6}$/i.test(v.accent) ? v.accent : null, contrast: v.contrast === true, soft: v.soft === true, text: v.text === "large" || v.text === "xlarge" ? v.text : "normal", compact: v.compact === true };
   } catch { return NO_LOOK; }
 }
 
@@ -145,6 +146,8 @@ export function applyCompany(c: Company) {
   if (dark) root.dataset.theme = "dark"; else delete root.dataset.theme;
   if (l.contrast) root.dataset.contrast = "high"; else delete root.dataset.contrast;
   if (l.soft) root.dataset.cards = "soft"; else delete root.dataset.cards;
+  if (l.text !== "normal") root.dataset.text = l.text; else delete root.dataset.text;
+  if (l.compact) root.dataset.density = "compact"; else delete root.dataset.density;
   listeners.forEach((x) => x(c));
 }
 

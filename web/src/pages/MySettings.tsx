@@ -85,6 +85,16 @@ export function MySettings() {
             ))}
           </div>
           <div className="setting-row">
+            <div><b>Text size</b><small>Makes everything on the page bigger, not just the words.</small></div>
+            {([["normal", "Normal"], ["large", "Large"], ["xlarge", "Extra large"]] as const).map(([v, label]) => (
+              <label key={v} className="check"><input type="radio" name="my-text" checked={myLook.text === v} onChange={() => replaceLook({ ...myLook, text: v })} /> {label}</label>
+            ))}
+          </div>
+          <div className="setting-row">
+            <div><b>Compact tables</b><small>Tighter rows, so more fits on the screen. Table columns are chosen with Columns above each list.</small></div>
+            <label className="check"><input type="checkbox" checked={myLook.compact} onChange={(e) => replaceLook({ ...myLook, compact: e.target.checked })} aria-label="Compact tables" /></label>
+          </div>
+          <div className="setting-row">
             <div><b>High contrast</b><small>Off until you turn it on.</small></div>
             <label className="check"><input type="checkbox" checked={myLook.contrast} onChange={(e) => replaceLook({ ...myLook, contrast: e.target.checked })} aria-label="High contrast" /></label>
           </div>
