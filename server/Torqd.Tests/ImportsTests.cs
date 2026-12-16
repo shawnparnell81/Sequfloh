@@ -117,6 +117,7 @@ public class ImportsTests(TestApp app) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync("/api/eng/docs/procedures/import", File("PRO-TEST-9.pdf"))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync("/api/forms/filled/import", File("x.xlsx", "x", ("kind", "validation")))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync("/api/eng/drawings/import", new MultipartFormDataContent())).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync("/api/fai/parts/import", new MultipartFormDataContent())).StatusCode);
         Assert.Empty((await Json(await c.GetAsync("/api/eng/wi?status=&q="))).EnumerateArray());
         Assert.Equal(HttpStatusCode.OK, (await c.PutAsJsonAsync("/api/admin/imports", new { enabled = true })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await c.PostAsync("/api/eng/wi/import", File("WI-TEST-9.pdf"))).StatusCode);

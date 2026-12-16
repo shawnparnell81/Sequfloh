@@ -203,6 +203,7 @@ app.MapDrawings();
 app.MapWorkInstructions();
 app.MapWorkOrderTypes();
 app.MapWorkOrders();
+app.MapFaiParts();
 app.MapTesterFiles();
 app.MapTime();
 app.MapInspections();
