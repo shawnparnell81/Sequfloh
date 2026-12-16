@@ -17,6 +17,7 @@ import { SourceBadge } from "../../components/SourceBadge";
 import { MoveToFolder } from "./Drawings";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { ViewWord } from "../../components/ViewWord";
+import { Copy } from "../../components/Copy";
 
 export function DrawingRecord() {
   const { id } = useParams();
@@ -61,7 +62,7 @@ export function DrawingRecord() {
   };
 
   return (
-    <EngFrame title="Drawings" wide>
+    <EngFrame title="Drawings" wide bare>
       <nav className="crumbs no-print"><Link to="/engineering/drawings">Drawings</Link><span><i>/</i><a>{d.drawingNumber}</a></span></nav>
       {error && <div className="error">{error}</div>}
       {rev?.status === "Superseded" && (
@@ -76,7 +77,7 @@ export function DrawingRecord() {
             <div className="record-head">
               <div>
                 <div className="record-kind">Drawing{d.lineName && ` · ${d.lineName}`} · {d.folderName ? `Folder: ${d.folderName}` : "No folder"}</div>
-                <div className="dwg-title-row"><SourceBadge source={d.source ?? d.vendor} /><h1 className="record-title mono">{d.drawingNumber}</h1></div>
+                <div className="dwg-title-row"><SourceBadge source={d.source ?? d.vendor} /><h1 className="record-title mono">{d.drawingNumber}<Copy value={d.drawingNumber} label="drawing number" /></h1></div>
                 {d.title && <div className="record-sub">{d.title}</div>}
               </div>
               <RecordBar editing={editing} canEdit={can("drawings.edit") && !lockedByOther} canDelete={can("drawings.delete") && !lockedByOther} recordName={`drawing ${d.drawingNumber} with every revision and markup`}
@@ -97,7 +98,7 @@ export function DrawingRecord() {
               {rev && <a className="btn primary" href={fileUrl}>Download {rev.revision ? `Rev ${rev.revision}` : "file"}</a>}
               {rev && <ViewWord name={rev.fileName} to={`/engineering/drawings/revisions/${rev.id}/view`} />}
               {rev && <EditApproval area="drawings" subjectType="drawing" subjectId={d.id} version={rev.seq} name={d.drawingNumber} />}
-              {can("drawings.revise") && !lockedByOther && <button className="btn dark" onClick={() => setRevising(true)}>Revise</button>}
+              {can("drawings.revise") && !lockedByOther && <button className="btn" onClick={() => setRevising(true)}>Revise</button>}
               {can("drawings.edit") && !d.checkedOutById && <button className="btn" onClick={() => act(() => api(`/api/eng/drawings/${d.id}/checkout`, { method: "POST" }))}>Check out to edit</button>}
               {(mine || (lockedByOther && can("drawings.revise"))) && <button className="btn ghost" onClick={() => act(() => api(`/api/eng/drawings/${d.id}/undo-checkout`, { method: "POST" }))}>{mine ? "Undo check-out" : "Release check-out"}</button>}
               {can("drawings.edit") && <button className="btn ghost" onClick={() => api<DrawingFolder[]>("/api/eng/drawings/folders").then(setMoving).catch((e) => setError(e.message))}>Move to folder</button>}

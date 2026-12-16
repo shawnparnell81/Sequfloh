@@ -15,12 +15,12 @@ export function engItems(path: string) {
   ];
 }
 
-/** Engineering pages share a compact hero so the work sits high on the screen. */
-export function EngFrame({ title, kicker, actions, children, wide }: { title: string; kicker?: string; actions?: ReactNode; children: ReactNode; wide?: boolean }) {
+/** Engineering pages share a compact hero so the work sits high on the screen. A record page is `bare`: its breadcrumb says where it is. */
+export function EngFrame({ title, kicker, actions, children, wide, bare }: { title: string; kicker?: string; actions?: ReactNode; children: ReactNode; wide?: boolean; bare?: boolean }) {
   const location = useLocation();
   return (
     <>
-      <Hero title={title} kicker={kicker ?? "Engineering"} actions={actions} compact />
+      {!bare && <Hero title={title} kicker={kicker ?? "Engineering"} actions={actions} compact />}
       <OwnedStrip items={engItems(location.pathname)} active={location.pathname} />
       <section className={`content print-area${wide ? " wide" : ""}`}>{children}</section>
     </>

@@ -59,7 +59,7 @@ export function Drawings() {
     <EngFrame title="Drawings" wide
       actions={<>
         {can("drawings.add") && importsOn && <button className="btn primary" onClick={() => filesInput.current?.click()}>Import drawings</button>}
-        {can("drawings.add") && importsOn && <button className="btn dark" onClick={() => folderInput.current?.click()}>Import folder</button>}
+        {can("drawings.add") && importsOn && <button className="btn" onClick={() => folderInput.current?.click()}>Import folder</button>}
       </>}>
       <input ref={filesInput} type="file" multiple hidden onChange={(e) => { const p = fromInput(e.target.files); if (p.length) setPicked(p); e.target.value = ""; }} />
       <input ref={folderInput} type="file" multiple hidden {...{ webkitdirectory: "", directory: "" }} onChange={(e) => { const p = fromInput(e.target.files); if (p.length) setPicked(p); e.target.value = ""; }} />
