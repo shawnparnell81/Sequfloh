@@ -18,6 +18,7 @@ public static class FileEndpoints
     public static void MapFiles(this WebApplication app)
     {
         var g = app.MapGroup("/api/files");
+        TabFiles.Map(g);
 
         // ---------- Browse ----------
         g.MapGet("/browse", async (Guid? folderId, bool? archived, TorqdDb db, FileService files) =>
