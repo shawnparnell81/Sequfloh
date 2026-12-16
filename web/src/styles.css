@@ -1831,3 +1831,11 @@ label.pick-row.person { cursor: pointer; }
   html[data-text="large"] .wo-table :is(.col-created, .col-time, th[data-col="created"], th[data-col="time"]),
   html[data-text="xlarge"] .wo-table :is(.col-created, .col-time, .col-crew, th[data-col="created"], th[data-col="time"], th[data-col="crew"]) { display: none; }
 }
+
+/* Documents and blank forms shown on a tab */
+.tab-extra { display: flex; flex-direction: column; gap: 8px; }
+.tab-extra .hint { margin: 0 0 8px; }
+.tab-form-row { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.tab-form-row .grow { flex: 1 1 180px; min-width: 0; }
+.tab-pick { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.tab-pick button { text-align: left; }

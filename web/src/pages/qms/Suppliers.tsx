@@ -8,6 +8,7 @@ import { PrintButton } from "../../components/RecordBar";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { Loading } from "../../components/Skeleton";
 import { SubStrip } from "../../components/Hero";
+import { AddBlankButton } from "../../components/TabPageExtras";
 import { body, day, FieldsForm, isLate, Moves, Pill, Props, QmsList, type Field } from "./kit";
 
 type SupRow = { id: string; code: string; name: string; commodity: string | null; supplierType: string; certification: string; certificateExpires: string | null; risk: string; status: string; rating: string | null; score: number | null; openScars: number; erpId: string | null };
@@ -55,7 +56,7 @@ export function SuppliersHome() {
     <>
       <QmsList<SupRow> title="Supplier Quality" kicker="Approved supplier list" endpoint="/api/suppliers"
         statuses={["Prospective", "Approved", "Conditional", "Disqualified"]} extra={<SubStrip items={strip} active="/m/suppliers" />}
-        canNew={can("suppliers.edit")} onNew={() => setOpen(true)} newLabel="+ Add supplier" rowPath={(r) => `/m/suppliers/${r.id}`}
+        canNew={can("suppliers.edit")} onNew={() => setOpen(true)} newLabel="+ Add supplier" headerExtra={<AddBlankButton tab="suppliers" section="SCAR" label="Add SCAR" />} rowPath={(r) => `/m/suppliers/${r.id}`}
         columns={[
           { label: "Code", cell: (r) => <b>{r.code}</b>, mono: true },
           { label: "Name", cell: (r) => r.name },
@@ -157,6 +158,7 @@ export function ScarsHome() {
   return (
     <QmsList<ScarRow> title="Supplier Quality" kicker="Supplier corrective action requests" endpoint="/api/scars"
       statuses={["Issued", "Containment", "Root cause", "Corrective action", "Verification", "Closed", "Escalated"]} extra={<SubStrip items={strip} active="/m/scars" />}
+      headerExtra={<AddBlankButton tab="suppliers" section="SCAR" label="Add SCAR" />}
       rowPath={(r) => `/m/scars/${r.id}`}
       columns={[
         { label: "Number", cell: (r) => <b>{r.number}</b>, mono: true },
