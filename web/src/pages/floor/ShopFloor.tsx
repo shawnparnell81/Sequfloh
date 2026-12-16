@@ -155,7 +155,7 @@ export function ShopFloor() {
             {activeTypes.map((t) => <button key={t.id} className={`${filter === t.id ? "on" : ""} c-${t.color}`} onClick={() => setFilter(t.id)}>{t.name}</button>)}
             <button className={filter === "mine" ? "on" : ""} onClick={() => setFilter("mine")}>Mine</button>
             <button className={filter === "overdue" ? "on" : ""} onClick={() => setFilter("overdue")}>Overdue{overdue > 0 ? ` (${overdue})` : ""}</button>
-            <button className="ghost" onClick={() => navigate("/tv")}>TV mode</button>
+            <button className="ghost tv-link" onClick={() => navigate("/tv")}>TV mode</button>
             <button className="ghost" onClick={() => window.print()}>Print board</button>
           </div>
           {!board && <SkeletonBoard label="Loading the floor…" />}

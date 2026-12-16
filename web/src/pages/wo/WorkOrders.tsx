@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, cloneElement, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -89,6 +89,10 @@ export function WorkOrders() {
   // A column the current orders have nothing for is left out, whatever was chosen.
   const columns = shown.filter((k) => (k !== "site" || has.site) && (k !== "priority" || has.priority) && (k !== "closedBy" || has.closedBy));
   const cell = (key: string, o: WoCard) => {
+    const td = body(key, o);
+    return cloneElement(td, { className: `col-${key}${td.props.className ? ` ${td.props.className}` : ""}` });
+  };
+  const body = (key: string, o: WoCard): ReactElement<{ className?: string }> => {
     switch (key) {
       case "number": return <td key={key} className="strong mono">{o.number}</td>;
       case "type": return <td key={key}><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>;
@@ -220,8 +224,8 @@ export function WorkOrders() {
         {!rows && <SkeletonRows />}
         {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || mine || faiOnly || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || mine || faiOnly || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); setMine(false); setFaiOnly(false); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
-          <table className="grid-table wo-table">
-            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th>{columns.map((k) => <th key={k} className={k === "time" ? "num" : undefined}>{COLUMNS.find((c) => c.key === k)!.label}</th>)}</tr></thead>
+          <table className="grid-table wo-table wo-table">
+            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th>{columns.map((k) => <th key={k} data-col={k} className={k === "time" ? "num" : undefined}>{COLUMNS.find((c) => c.key === k)!.label}</th>)}</tr></thead>
             <tbody>{rows.map((o) => (
               <tr key={o.id} className={[picked.has(o.id) && "row-picked", isOverdue(o, today) && "row-late"].filter(Boolean).join(" ") || undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
