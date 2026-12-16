@@ -23,7 +23,6 @@ import { ChangeHistory } from "../../components/ChangeHistory";
 import { DueTag } from "../../components/DueTag";
 import { Loading } from "../../components/Skeleton";
 import { FaiSteps } from "./FaiSteps";
-import { Menu } from "../../components/Menu";
 import { Copy } from "../../components/Copy";
 
 const BLOCKED = "Your browser blocked the new window. Allow pop-ups for this site, then click again.";
@@ -120,7 +119,15 @@ export function WoRecord() {
           <RecordBar editing={editing} saving={saving} canEdit={can("wo.edit") && open} canDelete={can("wo.delete")} recordName={`work order ${w.number}`}
             deleteReason={w.card.hasTime ? HAS_TIME : undefined}
             onEdit={() => startEdit(w)} onSave={save} onCancel={() => (editing ? setEditing(false) : navigate(-1))}
-            onDelete={async () => { try { await api(`/api/wo/${w.id}`, { method: "DELETE" }); navigate("/work-orders"); } catch (e) { setError((e as Error).message); } }} />
+            onDelete={async () => { try { await api(`/api/wo/${w.id}`, { method: "DELETE" }); navigate("/work-orders"); } catch (e) { setError((e as Error).message); } }}
+            more={<>
+            {open && guided && can("wo.close") && <button type="button" onClick={() => ask("close", w)}>Close order</button>}
+            <button type="button" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
+            {can("wo.create") && <button type="button" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}
+            {can("ncr.create") && !w.ncr && <button type="button" onClick={() => act(async () => { const n = await api<{ id: string }>(`/api/wo/${w.id}/${w.kind === "fai" ? "fai-ncr" : "ncr"}`, { method: "POST" }); navigate(`/m/ncr/${n.id}`); })}>Raise NCR</button>}
+            {w.signedOffAt && open && can("wo.signoff") && <button type="button" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
+            {open && can("wo.cancel") && <button type="button" className="danger-text" onClick={() => ask("cancel", w)}>Cancel order</button>}
+            </>} />
         </div>
 
         {w.status === "On hold" && <div className="banner hold">On hold: {w.holdReason}</div>}
@@ -149,15 +156,6 @@ export function WoRecord() {
           {w.status === "FAI review" && can("fai.review") && <button className="btn" onClick={() => ask("fai-reject", w)}>Not accepted</button>}
           {["Closed", "Cancelled", "FAI not accepted"].includes(w.status) && can("wo.close") && <button className="btn" onClick={() => post(w, "reopen")}>Reopen</button>}
           {w.ncr && <Link className="btn" to={`/m/ncr/${w.ncr.id}`}>{w.ncr.number}</Link>}
-          <span className="spacer" />
-          <Menu label="More" className="btn ghost">
-            {open && guided && can("wo.close") && <button type="button" onClick={() => ask("close", w)}>Close order</button>}
-            <button type="button" onClick={() => window.open(`/view/wo/${w.id}/traveler`, `trav-${w.id}`)}>Print traveler</button>
-            {can("wo.create") && <button type="button" onClick={() => act(async () => { const r = await api<{ id: string }>(`/api/wo/${w.id}/duplicate`, { method: "POST" }); navigate(`/work-orders/${r.id}`); })}>Duplicate</button>}
-            {can("ncr.create") && !w.ncr && <button type="button" onClick={() => act(async () => { const n = await api<{ id: string }>(`/api/wo/${w.id}/${w.kind === "fai" ? "fai-ncr" : "ncr"}`, { method: "POST" }); navigate(`/m/ncr/${n.id}`); })}>Raise NCR</button>}
-            {w.signedOffAt && open && can("wo.signoff") && <button type="button" onClick={() => act(() => api(`/api/wo/${w.id}/signoff`, { method: "DELETE" }))}>Undo sign-off</button>}
-            {open && can("wo.cancel") && <button type="button" className="danger-text" onClick={() => ask("cancel", w)}>Cancel order</button>}
-          </Menu>
         </div>
 
         {editing ? (
