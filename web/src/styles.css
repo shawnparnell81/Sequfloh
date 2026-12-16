@@ -502,6 +502,16 @@ ul.plain { margin: 0; padding-left: 18px; }
 .tools button { border: 0; border-right: 1px solid var(--rule); background: none; padding: 7px 14px; font-weight: 600; font-size: 13px; text-transform: uppercase; }
 .tools button:last-child { border-right: 0; }
 .tools button.on { background: var(--red); color: #fff; }
+.viewer-zoom b { display: grid; place-items: center; min-width: 54px; padding: 0 8px; border-right: 1px solid var(--rule); font-size: 13px; font-weight: 600; }
+.viewer-zoom button:disabled { opacity: .45; cursor: not-allowed; }
+.viewer-scroll { min-width: 0; }
+.viewer-scroll.shrunk .viewer { margin: 0 auto; }
+.viewer-scroll.zoomed { overflow-x: auto; }
+.viewer-scroll.can-pan { cursor: grab; touch-action: none; user-select: none; }
+.viewer-scroll.panning { cursor: grabbing; }
+@media print {
+  .viewer-scroll .viewer { width: auto !important; }
+}
 .viewer { display: grid; gap: 16px; }
 .page-layer { position: relative; background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow-md); overflow: hidden; }
 .viewer-canvas, .viewer-img { display: block; width: 100%; height: auto; }
