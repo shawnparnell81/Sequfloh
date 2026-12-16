@@ -57,6 +57,12 @@ export function sectionTarget(home: string, section: Pick<SectionTab, "active" |
   return home;
 }
 
+/** Quality's heading always opens the dashboard. Every other heading opens the last inner tab. */
+export function headingTarget(id: string, home: string, section: Pick<SectionTab, "active" | "pages"> | undefined): string {
+  if (id === "quality") return "/quality";
+  return sectionTarget(home, section);
+}
+
 export function pageCount(s: TabsState): number {
   return s.sections.reduce((n, sec) => n + sec.pages.length, 0);
 }
