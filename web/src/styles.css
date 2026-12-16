@@ -1813,3 +1813,21 @@ label.pick-row.person { cursor: pointer; }
   .floor-hero .counter b { font-size: 18px; }
   .floor-hero .counter small { font-size: 12px; }
 }
+
+/* Dark mode: the accent is lightened where it is used for words. */
+@media screen {
+  html[data-theme="dark"] .part-facts h3,
+  html[data-theme="dark"] .ask-btn,
+  html[data-theme="dark"] .view-save,
+  html[data-theme="dark"] .view-chip.on button,
+  html[data-theme="dark"] .col-reset,
+  html[data-theme="dark"] .gate-brand .hero-title,
+  html[data-theme="dark"] .dwg-side .versions .v-dl { color: color-mix(in srgb, var(--brand) 35%, white); }
+  /* With bigger text the list wraps its cells and drops the two least used columns before it would slide sideways. */
+  html:not([data-text="normal"])[data-text] .wo-table td { white-space: normal; padding-left: 10px; padding-right: 10px; }
+  html:not([data-text="normal"])[data-text] .wo-table th { padding-left: 10px; padding-right: 10px; }
+}
+@media screen and (max-width: 1700px) {
+  html[data-text="large"] .wo-table :is(.col-created, .col-time, th[data-col="created"], th[data-col="time"]),
+  html[data-text="xlarge"] .wo-table :is(.col-created, .col-time, .col-crew, th[data-col="created"], th[data-col="time"], th[data-col="crew"]) { display: none; }
+}
