@@ -188,8 +188,9 @@ function PartFacts({ p }: { p: PartDetail }) {
   const customers = p.customers?.length ? p.customers.map((c) => c.name).join(", ") : p.customer;
   const brands = p.brands?.length ? p.brands.map((b) => b.name).join(", ") : null;
   const numbers = (p.numbers ?? []).filter((n) => n.value);
-  // "OR #", "NAPA US #", "LINYI PN" are numbers people copy; the rest describe where the part goes.
-  const isNumber = (label: string) => /#|\bPN\b|number/i.test(label);
+  // Everything the part is also known as is a cross-reference number; only these three describe the part instead.
+  const details = numbers.filter((n) => ["keyApplication", "position", "boxSize"].includes(n.key));
+  const crossRefs = numbers.filter((n) => !details.includes(n));
   const fact = (label: string, value: string | null | undefined, copy = false) => value
     ? <div className="fact" key={label}><span className="k">{label}</span><span className={`v${copy ? " mono" : ""}`}>{value}{copy && <Copy value={value} label={label} />}</span></div>
     : null;
@@ -199,23 +200,21 @@ function PartFacts({ p }: { p: PartDetail }) {
         <h3>Identity</h3>
         <div className="facts">
           {fact("Drawing number", p.drawingNumber, true)}
+          {fact("UPC", p.upc, true)}
           {fact("Customers", customers)}
           {fact("Brands", brands)}
         </div>
       </section>
-      {(p.upc || numbers.some((n) => isNumber(n.label))) && (
+      {crossRefs.length > 0 && (
         <section>
-          <h3>Part numbers</h3>
-          <div className="facts">
-            {fact("UPC", p.upc, true)}
-            {numbers.filter((n) => isNumber(n.label)).map((n) => fact(n.label, n.value, true))}
-          </div>
+          <h3>Cross-reference numbers</h3>
+          <div className="facts">{crossRefs.map((n) => fact(n.label, n.value, true))}</div>
         </section>
       )}
-      {numbers.some((n) => !isNumber(n.label)) && (
+      {details.length > 0 && (
         <section>
           <h3>Application</h3>
-          <div className="facts">{numbers.filter((n) => !isNumber(n.label)).map((n) => fact(n.label, n.value))}</div>
+          <div className="facts">{details.map((n) => fact(n.label, n.value))}</div>
         </section>
       )}
       {p.notes && <section><h3>Notes</h3><p className="pre">{p.notes}</p></section>}
