@@ -122,7 +122,7 @@ export function EightDHome() {
   );
 }
 
-function NewCapa({ onClose, onSaved, source = "NCR", title = "New CAPA" }: { onClose: () => void; onSaved: (id: string) => void; source?: string; title?: string }) {
+export function NewCapa({ onClose, onSaved, source = "NCR", title = "New CAPA" }: { onClose: () => void; onSaved: (id: string) => void; source?: string; title?: string }) {
   const [v, setV] = useState<Record<string, unknown>>({ kind: "Corrective", source });
   const [part, setPart] = useState<PartPick | null>(null);
   const [customerId, setCustomerId] = useState("");

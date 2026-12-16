@@ -31,9 +31,9 @@ export function Pill({ status }: { status: string }) {
 }
 
 /** A module list: header, search, status filter, table, and a New button. */
-export function QmsList<T extends { id: string }>({ title, kicker, endpoint, statuses, columns, newLabel, canNew, onNew, rowPath, extra }: {
+export function QmsList<T extends { id: string }>({ title, kicker, endpoint, statuses, columns, newLabel, canNew, onNew, rowPath, extra, headerExtra }: {
   title: string; kicker?: string; endpoint: string; statuses: string[]; columns: Column<T>[];
-  newLabel?: string; canNew?: boolean; onNew?: () => void; rowPath: (row: T) => string; extra?: ReactNode;
+  newLabel?: string; canNew?: boolean; onNew?: () => void; rowPath: (row: T) => string; extra?: ReactNode; headerExtra?: ReactNode;
 }) {
   const navigate = useNavigate();
   const [rows, setRows] = useState<T[] | null>(null);
@@ -49,7 +49,7 @@ export function QmsList<T extends { id: string }>({ title, kicker, endpoint, sta
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
   return (
     <>
-      <Hero compact title={title} kicker={kicker} actions={<><PrintButton />{canNew && onNew && <button className="btn primary" onClick={onNew}>{newLabel ?? "+ New"}</button>}</>} />
+      <Hero compact title={title} kicker={kicker} actions={<><PrintButton />{canNew && onNew && <button className="btn primary" onClick={onNew}>{newLabel ?? "+ New"}</button>}{headerExtra}</>} />
       <section className="content">
         {error && <div className="error" onClick={() => setError("")}>{error}</div>}
         {extra}

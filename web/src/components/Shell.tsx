@@ -21,6 +21,7 @@ import { loadAccountPrefs, patchAccountPrefs, useAccountPrefs } from "../lib/use
 import { ACCENTS, logoUrl, setLook, setThemePref, useCompany, useLook, useThemePref, type ThemePref } from "../lib/company";
 import { Toaster } from "../lib/toast";
 import { PrintStamp } from "./PrintStamp";
+import { TabPageExtras } from "./TabPageExtras";
 
 const phonePins = ["/", "/work-orders", "/files", "/messages"];
 const pinLabel: Record<string, string> = { "/": "Floor", "/work-orders": "Work Orders", "/files": "Files", "/messages": "Messages" };
@@ -204,7 +205,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <MyDay />
       </div>
 
-      <main className="page"><UpdateBanner />{children}</main>
+      <main className="page"><UpdateBanner />{children}<TabPageExtras /></main>
       <Toaster />
 
       <nav className="dock no-print" aria-label="Stations">
