@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
@@ -18,6 +18,26 @@ import { MoveToFolder } from "./Drawings";
 import { ChangeHistory } from "../../components/ChangeHistory";
 import { ViewWord } from "../../components/ViewWord";
 import { Copy } from "../../components/Copy";
+
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+
+function stepZoom(zoom: number, dir: number) {
+  const i = ZOOMS.indexOf(zoom);
+  const idx = i < 0 ? ZOOMS.indexOf(1) : i;
+  const n = idx + dir;
+  if (n < 0 || n >= ZOOMS.length) return zoom;
+  return ZOOMS[n];
+}
+
+type ZoomAnchor = { fx: number; fy: number; cx: number; cy: number };
+
+function rememberAnchor(el: HTMLElement, clientX: number, clientY: number, slot: { current: ZoomAnchor | null }) {
+  const viewer = el.querySelector(".viewer");
+  if (!(viewer instanceof HTMLElement)) return;
+  const r = viewer.getBoundingClientRect();
+  if (r.width < 1 || r.height < 1) return;
+  slot.current = { fx: (clientX - r.left) / r.width, fy: (clientY - r.top) / r.height, cx: clientX, cy: clientY };
+}
 
 export function DrawingRecord() {
   const { id } = useParams();
@@ -42,15 +62,70 @@ export function DrawingRecord() {
   const load = useCallback(() => api<DrawingDetail>(`/api/eng/drawings/${id}`).then(setD).catch((e) => setError(e.message)), [id]);
   useEffect(() => { load(); api<Line[]>("/api/eng/lines").then(setLines).catch(() => undefined); }, [load]);
   const rev = d?.revisions.find((r) => r.id === revId) ?? d?.revisions[0];
+  const ext = rev?.fileName.split(".").pop()?.toLowerCase() ?? "";
+  const kind = ext === "pdf" ? "pdf" : ["png", "jpg", "jpeg", "gif", "webp"].includes(ext) ? "image" : "none";
+  const revKey = rev?.id ?? "";
+  const [zoomState, setZoomState] = useState({ id: "", zoom: 1 });
+  const zoom = zoomState.id === revKey ? zoomState.zoom : 1;
+  const zoomRef = useRef(zoom);
+  const revKeyRef = useRef(revKey);
+  const viewRef = useRef<HTMLDivElement>(null);
+  const zoomAnchor = useRef<ZoomAnchor | null>(null);
+  const pan = useRef<{ id: number; x: number; y: number; sl: number; st: number; boxY: boolean; on: boolean } | null>(null);
+  const [panning, setPanning] = useState(false);
+  zoomRef.current = zoom;
+  revKeyRef.current = revKey;
   const loadMarks = useCallback(() => { if (rev) api<MarkupRec[]>(`/api/eng/drawings/revisions/${rev.id}/markups`).then(setMarks).catch(() => setMarks([])); }, [rev?.id]);
   useEffect(() => { loadMarks(); setSelMark(null); }, [loadMarks]);
+  useEffect(() => {
+    zoomAnchor.current = null;
+    if (viewRef.current) viewRef.current.scrollLeft = 0;
+  }, [revKey]);
+  // Keep the spot under the pointer (or the middle of the drawing) still when the zoom changes.
+  useLayoutEffect(() => {
+    const a = zoomAnchor.current;
+    const el = viewRef.current;
+    if (!a || !el) return;
+    const viewer = el.querySelector(".viewer");
+    zoomAnchor.current = null;
+    if (!(viewer instanceof HTMLElement)) return;
+    const r = viewer.getBoundingClientRect();
+    const dx = r.left + a.fx * r.width - a.cx;
+    const dy = r.top + a.fy * r.height - a.cy;
+    if (dx) el.scrollLeft += dx;
+    if (!dy) return;
+    if (el.scrollHeight > el.clientHeight + 2) el.scrollTop += dy;
+    else window.scrollBy(0, dy);
+  }, [zoom]);
+  useEffect(() => {
+    if (kind === "none") return;
+    const el = viewRef.current;
+    if (!el) return;
+    let acc = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY === 0) return;
+      e.preventDefault();
+      let dy = e.deltaY;
+      if (e.deltaMode === 1) dy *= 16;
+      else if (e.deltaMode === 2) dy *= el.clientHeight || 800;
+      if (acc !== 0 && Math.sign(dy) !== Math.sign(acc)) acc = 0;
+      acc += dy;
+      if (Math.abs(acc) < (e.ctrlKey ? 12 : 40)) return;
+      acc = 0;
+      const next = stepZoom(zoomRef.current, dy > 0 ? -1 : 1);
+      if (next === zoomRef.current) return;
+      rememberAnchor(el, e.clientX, e.clientY, zoomAnchor);
+      zoomRef.current = next;
+      setZoomState({ id: revKeyRef.current, zoom: next });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [kind, revKey]);
 
   if (!d) return <EngFrame title="Drawings">{error && <div className="error">{error}</div>}</EngFrame>;
   const act = async (fn: () => Promise<unknown>) => { try { await fn(); setError(""); await load(); } catch (e) { setError((e as Error).message); } };
   const lockedByOther = !!d.checkedOutById && d.checkedOutById !== meId;
   const mine = d.checkedOutById === meId;
-  const ext = rev?.fileName.split(".").pop()?.toLowerCase() ?? "";
-  const kind = ext === "pdf" ? "pdf" : ["png", "jpg", "jpeg", "gif", "webp"].includes(ext) ? "image" : "none";
   const fileUrl = rev ? `/api/eng/drawings/revisions/${rev.id}/file` : "";
   const selected = marks.find((m) => m.id === selMark);
   const current = d.revisions.find((r) => r.status === "Released");
@@ -60,6 +135,69 @@ export function DrawingRecord() {
     if (s === "Released" && rev.status !== "Released" && hasEarlier) { setReleasing(true); return; }
     act(() => api(`/api/eng/drawings/${d.id}/revisions/${rev.id}/status`, { method: "PUT", body: { status: s } }));
   };
+  const zoomAt = ZOOMS.indexOf(zoom);
+  const applyZoom = (next: number) => {
+    const el = viewRef.current;
+    if (next === zoom) {
+      if (next === 1 && el) el.scrollLeft = 0;
+      return;
+    }
+    if (el) {
+      const viewer = el.querySelector(".viewer");
+      if (viewer instanceof HTMLElement) {
+        const r = viewer.getBoundingClientRect();
+        const s = el.getBoundingClientRect();
+        const left = Math.max(r.left, s.left, 0);
+        const right = Math.min(r.right, s.right, window.innerWidth);
+        const top = Math.max(r.top, 0);
+        const bottom = Math.min(r.bottom, window.innerHeight);
+        const cx = right - left >= 8 ? (left + right) / 2 : r.left + r.width / 2;
+        const cy = bottom - top >= 8 ? (top + bottom) / 2 : r.top + r.height / 2;
+        rememberAnchor(el, cx, cy, zoomAnchor);
+      }
+    }
+    zoomRef.current = next;
+    setZoomState({ id: revKey, zoom: next });
+  };
+  // Drag pans only while Select is on, so Pen, Box and Note still draw.
+  const panDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if (tool !== "none" || zoom <= 1 || e.button !== 0 || pan.current) return;
+    if (e.target === e.currentTarget) return;
+    if (e.target instanceof Element && e.target.closest("button, a, input, textarea, .mk, .note-pin")) return;
+    const boxY = e.currentTarget.scrollHeight > e.currentTarget.clientHeight + 2;
+    pan.current = {
+      id: e.pointerId, x: e.clientX, y: e.clientY, sl: e.currentTarget.scrollLeft,
+      st: boxY ? e.currentTarget.scrollTop : (document.scrollingElement?.scrollTop ?? 0), boxY, on: false,
+    };
+  };
+  const panMove = (e: RPointerEvent<HTMLDivElement>) => {
+    const p = pan.current;
+    if (!p || p.id !== e.pointerId) return;
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    if (!p.on) {
+      if (dx * dx + dy * dy < 16) return;
+      p.on = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setPanning(true);
+    }
+    e.preventDefault();
+    e.currentTarget.scrollLeft = p.sl - dx;
+    if (p.boxY) e.currentTarget.scrollTop = p.st - dy;
+    else if (document.scrollingElement) document.scrollingElement.scrollTop = p.st - dy;
+  };
+  const panEnd = (e: RPointerEvent<HTMLDivElement>) => {
+    const p = pan.current;
+    if (!p || p.id !== e.pointerId) return;
+    pan.current = null;
+    if (!p.on) return;
+    setPanning(false);
+    const el = e.currentTarget;
+    const suppress = (ev: Event) => { ev.preventDefault(); ev.stopPropagation(); };
+    el.addEventListener("click", suppress, true);
+    window.setTimeout(() => el.removeEventListener("click", suppress, true), 0);
+  };
+  const scrollClass = ["viewer-scroll", zoom > 1 ? "zoomed" : "", zoom < 1 ? "shrunk" : "", zoom > 1 && tool === "none" ? "can-pan" : "", panning ? "panning" : ""].filter(Boolean).join(" ");
 
   return (
     <EngFrame title="Drawings" wide bare>
@@ -112,6 +250,14 @@ export function DrawingRecord() {
             {rev && <span className={`stat t-${statusTone(rev.status)}`}>{rev.status}</span>}
             <span className="mono small">{rev?.fileName}</span>
             <span className="spacer" />
+            {kind !== "none" && (
+              <div className="tools viewer-zoom" role="group" aria-label="Zoom">
+                <button aria-label="Zoom out" title="Zoom out" disabled={zoomAt <= 0} onClick={() => applyZoom(stepZoom(zoom, -1))}>−</button>
+                <b className="mono" aria-live="polite">{Math.round(zoom * 100)}%</b>
+                <button aria-label="Zoom in" title="Zoom in" disabled={zoomAt >= ZOOMS.length - 1} onClick={() => applyZoom(stepZoom(zoom, 1))}>+</button>
+                <button title="Fit width" onClick={() => applyZoom(1)}>Fit width</button>
+              </div>
+            )}
             {can("drawings.edit") && kind !== "none" && (
               <div className="tools" role="toolbar" aria-label="Markup tools">
                 {(["none", "pen", "box", "note"] as Tool[]).map((t) => (
@@ -120,8 +266,12 @@ export function DrawingRecord() {
               </div>
             )}
           </div>
-          {rev && <DrawingViewer src={fileUrl} kind={kind} marks={marks} tool={tool} selectedId={selMark} onSelect={setSelMark}
-            onAdd={async (m) => { try { await api(`/api/eng/drawings/revisions/${rev.id}/markups`, { method: "POST", body: { ...m, color: "#e0261b" } }); loadMarks(); } catch (e) { setError((e as Error).message); } }} />}
+          {rev && (
+            <div ref={viewRef} className={scrollClass} onPointerDown={zoom > 1 ? panDown : undefined} onPointerMove={zoom > 1 ? panMove : undefined} onPointerUp={zoom > 1 ? panEnd : undefined} onPointerCancel={zoom > 1 ? panEnd : undefined}>
+              <DrawingViewer src={fileUrl} kind={kind} marks={marks} tool={tool} selectedId={selMark} onSelect={setSelMark} zoom={zoom}
+                onAdd={async (m) => { try { await api(`/api/eng/drawings/revisions/${rev.id}/markups`, { method: "POST", body: { ...m, color: "#e0261b" } }); loadMarks(); } catch (e) { setError((e as Error).message); } }} />
+            </div>
+          )}
           {kind !== "none" && <div className="drop-hint">Markups sit on their own layer. The drawing file is never changed.</div>}
         </div>
 
