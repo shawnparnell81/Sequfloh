@@ -772,6 +772,50 @@ namespace Torqd.Api.Data.Migrations
                     b.ToTable("drawing_revisions", (string)null);
                 });
 
+            modelBuilder.Entity("Torqd.Api.Domain.FaiPart", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("EstimatedArrival")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FaiDueDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("PartNumber")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProductLine")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("WorkOrderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartNumber");
+
+                    b.HasIndex("WorkOrderId");
+
+                    b.ToTable("fai_parts", (string)null);
+                });
+
             modelBuilder.Entity("Torqd.Api.Domain.FileVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5753,6 +5797,14 @@ namespace Torqd.Api.Data.Migrations
                         .HasForeignKey("DrawingId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Torqd.Api.Domain.FaiPart", b =>
+                {
+                    b.HasOne("Torqd.Api.Domain.WorkOrder", null)
+                        .WithMany()
+                        .HasForeignKey("WorkOrderId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Torqd.Api.Domain.FileVersion", b =>

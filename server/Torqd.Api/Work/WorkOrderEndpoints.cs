@@ -272,6 +272,7 @@ public static class WorkOrderEndpoints
                 for (var i = 0; i < req.Parts.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, req.Parts[i]));
             await db.SaveChangesAsync();
             await PersistDrawingLinksAsync(db, w, me.DisplayName, drawingIds);
+            await FaiPartList.LinkNewOrderAsync(db, w, type.Kind);
             await db.SaveChangesAsync();
             await tx.CommitAsync();
             await audit.RecordAsync("create", "work-order", w.Id.ToString(), $"Created work order {w.Number}");
@@ -943,6 +944,7 @@ public static class WorkOrderEndpoints
         if (assignee is not null) Assign(db, w, assignee);
         await db.SaveChangesAsync();
         await PersistDrawingLinksAsync(db, w, me.DisplayName);
+        await FaiPartList.LinkNewOrderAsync(db, w, type.Kind);
         await db.SaveChangesAsync();
         await tx.CommitAsync();
         return (w, null);
@@ -1063,6 +1065,7 @@ public static class WorkOrderEndpoints
         if (w is null) return Results.NotFound();
         if (!from.Contains(w.Status)) return Validate.Problem($"Can't do that while the order is {w.Status.ToLowerInvariant()}.", 409);
         await change(w);
+        if (w.Status == WoStatus.Closed) await FaiPartList.CompleteForClosedOrderAsync(db, w);
         w.UpdatedAt = DateTime.UtcNow; w.UpdatedByName = (await current.GetAsync())?.DisplayName;
         await db.SaveChangesAsync();
         await audit.RecordAsync("edit", "work-order", id.ToString(), detail is null ? $"{verb} {w.Number}" : $"{verb} {w.Number}. {detail}");
@@ -1080,6 +1083,7 @@ public static class WorkOrderEndpoints
         db.WorkOrders.Add(w);
         for (var i = 0; i < lines.Count; i++) db.WorkOrderParts.Add(Line(w.Id, i + 1, lines[i]));
         await db.SaveChangesAsync();
+        await FaiPartList.LinkNewOrderAsync(db, w, type.Kind);
         var links = await db.WorkOrderDrawingLinks.AsNoTracking().Where(l => l.WorkOrderId == src.Id).ToListAsync();
         foreach (var l in links)
             db.WorkOrderDrawingLinks.Add(new WorkOrderDrawingLink { WorkOrderId = w.Id, DrawingId = l.DrawingId, DrawingRevisionId = l.DrawingRevisionId, LinkedByName = me.DisplayName, Method = "manual" });
