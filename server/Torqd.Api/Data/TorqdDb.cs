@@ -23,6 +23,7 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
     public DbSet<StoredFile> Files => Set<StoredFile>();
     public DbSet<WorkOrderType> WorkOrderTypes => Set<WorkOrderType>();
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
+    public DbSet<FaiPart> FaiParts => Set<FaiPart>();
     public DbSet<WorkOrderIssuedNumber> WorkOrderIssuedNumbers => Set<WorkOrderIssuedNumber>();
     public DbSet<WorkOrderCrew> WorkOrderCrew => Set<WorkOrderCrew>();
     public DbSet<WorkOrderTemplate> WorkOrderTemplates => Set<WorkOrderTemplate>();
@@ -318,6 +319,16 @@ public class TorqdDb(DbContextOptions<TorqdDb> options) : DbContext(options), ID
             e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.SiteId);
             e.HasOne<Site>().WithMany().HasForeignKey(x => x.SiteId).OnDelete(DeleteBehavior.SetNull);
+        });
+        b.Entity<FaiPart>(e =>
+        {
+            e.ToTable("fai_parts");
+            e.Property(x => x.PartNumber).HasMaxLength(200);
+            e.Property(x => x.ProductLine).HasMaxLength(300);
+            e.Property(x => x.Status).HasMaxLength(40);
+            e.HasIndex(x => x.PartNumber);
+            e.HasIndex(x => x.WorkOrderId);
+            e.HasOne<WorkOrder>().WithMany().HasForeignKey(x => x.WorkOrderId).OnDelete(DeleteBehavior.SetNull);
         });
         b.Entity<WorkOrderIssuedNumber>(e =>
         {

@@ -285,3 +285,36 @@ public class WorkOrderDrawingLink
     public string Method { get; set; } = "manual";
 }
 
+/// <summary>Statuses on the FAI parts list. The first three are the On the Water report's own words.</summary>
+public static class FaiPartStatus
+{
+    public const string ToBeShipped = "To Be Shipped";
+    public const string InTransit = "In Transit";
+    public const string Received = "Received";
+    public const string AwaitingOrder = "Awaiting Order";
+    public const string InWork = "In Work";
+    public const string Completed = "Completed";
+    public static readonly string[] All = [ToBeShipped, InTransit, Received, AwaitingOrder, InWork, Completed];
+    public static readonly string[] FromReport = [Received, InTransit, ToBeShipped];
+}
+
+/// <summary>
+/// One part waiting on or in first-article inspection. Completed rows stay in the database and are left off the list.
+/// A part number is the text as it was written, with only surrounding spaces removed.
+/// </summary>
+public class FaiPart
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string PartNumber { get; set; } = "";
+    /// <summary>The product line text from the report or from the person who added the row. Not a product line id.</summary>
+    public string? ProductLine { get; set; }
+    public DateOnly? EstimatedArrival { get; set; }
+    /// <summary>Typed by a person. Import never changes it, and it stays blank until someone types it.</summary>
+    public DateOnly? FaiDueDate { get; set; }
+    public string Status { get; set; } = "";
+    /// <summary>The FAI work order created for this part number, once there is one.</summary>
+    public Guid? WorkOrderId { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
