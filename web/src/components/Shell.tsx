@@ -149,6 +149,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="rail-end">
           {messagesOn && <Link to="/messages" className={`msg-link${isOn("/messages", location.pathname) ? " on" : ""}`} aria-label={unread > 0 ? `Messages, ${unread} unread` : "Messages"}><MessagesIcon />{badge("/messages")}</Link>}
           <SearchBar />
+          <AskButton />
           {userId && <NotificationBell userId={userId} />}
         <div className="me-wrap">
           <button className="me" onClick={() => setMenu((m) => !m)} aria-label="Account"><Face id={me?.id} name={me?.displayName ?? ""} /></button>
@@ -197,9 +198,13 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>
       )}
 
-      <OpenTabs barIds={bar.map((m) => m.id)} />
+      <div className="workbar no-print">
+        <BackButton />
+        <OpenTabs barIds={bar.map((m) => m.id)} />
+        <MyDay />
+      </div>
 
-      <main className="page"><UpdateBanner /><BackButton /><MyDay />{children}</main>
+      <main className="page"><UpdateBanner />{children}</main>
       <Toaster />
 
       <nav className="dock no-print" aria-label="Stations">
@@ -229,7 +234,6 @@ export function Shell({ children }: { children: ReactNode }) {
           onClose={() => setArrange(false)}
         />
       )}
-      <AskButton />
     </div>
     </ShellModuleStripProvider>
   );
@@ -237,29 +241,27 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function OpenTabs({ barIds }: { barIds: ModuleId[] }) {
   const tabs = useTabs();
+  const { pathname } = useLocation();
   const order: SectionId[] = [...barIds, "messages", "account"];
   const sections = orderSections(tabs.state, order);
-  const current = sections.find((sec) => sec.id === tabs.state.active);
+  const row = useRef<HTMLDivElement>(null);
+  // One row for every open page. It scrolls sideways when full, with the current page kept in view.
+  useEffect(() => { row.current?.querySelector(".tab.on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [pathname, tabs.state]);
   return (
-    <div className="tabbars no-print">
-      <div className="tabbar" role="tablist" aria-label="Open sections">
-        {sections.map((sec) => (
-          <div key={sec.id} role="tab" aria-selected={sec.id === tabs.state.active} className={`tab ${sec.id === tabs.state.active ? "on" : ""}`}>
-            <Link to={sec.active}>{sectionLabel(sec.id)}</Link>
-            <button type="button" className="x" aria-label={`Close ${sectionLabel(sec.id)}`} onClick={() => tabs.closeSection(sec.id, order)}>×</button>
-          </div>
-        ))}
-      </div>
-      {current && current.pages.length > 0 && (
-        <div className="tabbar inner" role="tablist" aria-label={`${sectionLabel(current.id)} pages`}>
-          {current.pages.map((p) => (
-            <div key={p.path} role="tab" aria-selected={p.path === current.active} className={`tab ${p.path === current.active ? "on" : ""}`}>
-              <Link to={p.path}>{p.title}</Link>
-              <button type="button" className="x" aria-label={`Close ${p.title}`} onClick={() => tabs.close(p.path, order)}>×</button>
-            </div>
-          ))}
+    <div className="tabbar" role="tablist" aria-label="Open pages" ref={row}>
+      {sections.map((sec) => (
+        <div key={sec.id} className="tabgroup" role="group" aria-label={sectionLabel(sec.id)}>
+          {sec.pages.map((p) => {
+            const on = sec.id === tabs.state.active && p.path === sec.active;
+            return (
+              <div key={p.path} role="tab" aria-selected={on} className={`tab${on ? " on" : ""}`} title={`${sectionLabel(sec.id)} · ${p.title}`}>
+                <Link to={p.path}>{p.title}</Link>
+                <button type="button" className="x" aria-label={`Close ${p.title}`} onClick={() => tabs.close(p.path, order)}>×</button>
+              </div>
+            );
+          })}
         </div>
-      )}
+      ))}
     </div>
   );
 }

@@ -155,17 +155,17 @@ export function ShopFloor() {
             {activeTypes.map((t) => <button key={t.id} className={`${filter === t.id ? "on" : ""} c-${t.color}`} onClick={() => setFilter(t.id)}>{t.name}</button>)}
             <button className={filter === "mine" ? "on" : ""} onClick={() => setFilter("mine")}>Mine</button>
             <button className={filter === "overdue" ? "on" : ""} onClick={() => setFilter("overdue")}>Overdue{overdue > 0 ? ` (${overdue})` : ""}</button>
+            <button className="ghost tv-link" onClick={() => navigate("/tv")}>TV mode</button>
             <button className="ghost" onClick={() => window.print()}>Print board</button>
           </div>
           {!board && <SkeletonBoard label="Loading the floor…" />}
           {board && activeTypes.length === 0 && types.length === 0 && (
             <div className="empty-board">No work order types yet. {can("wo.types") ? <a href="/admin/wo-types" onClick={(e) => { e.preventDefault(); navigate("/admin/wo-types"); }}>Add them in Admin</a> : "An Admin adds them."}</div>
           )}
-          {board && filter !== "overdue" && (can("fai.review") || review.length > 0) && (
+          {board && filter !== "overdue" && review.length > 0 && (
             <div className="lane fai-review">
               <div className="lane-label"><b>FAI Engineering Review</b><small>failed at close</small><span className="lane-n">{review.length}</span></div>
               <div className="lane-cards">
-                {review.length === 0 && <div className="lane-empty">Nothing waiting for review.</div>}
                 {review.map((o) => (
                   <div key={o.id} className={`ticket c-${o.card.typeColor}${revSel === o.id ? " sel" : ""}`}
                     onClick={() => setRevSel(revSel === o.id ? null : o.id)} onDoubleClick={() => navigate(`/work-orders/${o.id}`)}>
@@ -199,11 +199,10 @@ export function ShopFloor() {
               </div>
             </div>
           )}
-          {canProjects && projects && (
+          {canProjects && projects && projects.length > 0 && (
             <div className="lane">
               <div className="lane-label"><b>Projects</b><small>open now</small><span className="lane-n">{projects.length}</span></div>
               <div className="lane-cards">
-                {projects.length === 0 && <div className="lane-empty">No open projects.</div>}
                 {projects.map((p) => {
                   const mine = onProject === p.id;
                   return (
@@ -241,6 +240,12 @@ export function ShopFloor() {
                   );
                 })}
               </div>
+            </div>
+          )}
+          {board && ((can("fai.review") && review.length === 0) || (canProjects && projects?.length === 0)) && (
+            <div className="lane-quiet no-print">
+              {can("fai.review") && review.length === 0 && <span>✓ Nothing waiting for FAI review</span>}
+              {canProjects && projects?.length === 0 && <span>No open projects</span>}
             </div>
           )}
           {board && lanes.map((lane) => (lane.items.length > 0 || lane.key !== "hold" || !!drag) && (

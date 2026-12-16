@@ -4,6 +4,8 @@ import { companyLandingPath } from "./appSettings";
 import { look, replaceLook, setThemePref, themePref, type Look, type ThemePref } from "./company";
 import { setPersonalDate } from "./dates";
 
+export type SavedView = { name: string; status: string; typeId: string; q: string; sort: "newest" | "due"; mine: boolean; fai: boolean };
+
 /** Choices saved on the signed-in account. A missing key means the company default or the usual order. */
 export type AccountPrefs = {
   theme?: ThemePref | null;
@@ -13,6 +15,10 @@ export type AccountPrefs = {
   menuOrder?: string[] | null;
   pageOrder?: Record<string, string[]> | null;
   folderOrder?: Record<string, string[]> | null;
+  /** Which table columns show, and in what order. */
+  columns?: Record<string, string[]> | null;
+  /** Saved work order filters. */
+  views?: SavedView[] | null;
 };
 
 let stored: AccountPrefs = {};

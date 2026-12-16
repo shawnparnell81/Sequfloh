@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Menu } from "./Menu";
 
 type Props = {
   editing: boolean;
@@ -15,25 +16,36 @@ type Props = {
   deleteReason?: string;
   /** A completed, locked record: Edit, Cancel and Delete are not offered at all. Print stays. */
   locked?: boolean;
+  /** Extra actions for this record. When given, Print and Delete move under "More" with them. */
+  more?: ReactNode;
 };
 
 const NO_PERMISSION = "You don't have permission. An Admin can grant it.";
 
-/** Print, Edit, Delete and Cancel: in the same place on every record. */
+/** Print, Edit and Delete in the same place on every record, with Cancel while editing. Leaving a record is the Back button. */
 export function RecordBar(p: Props) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const remove = (className: string, label: string) => (
+    <button type="button" className={className} onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew || !!p.deleteReason}
+      title={p.deleteReason ?? (p.canDelete ? undefined : NO_PERMISSION)}>{label}</button>
+  );
   return (
     <div className="recordbar no-print" role="toolbar" aria-label="Record actions">
-      <button className="rb" onClick={() => window.print()} disabled={p.isNew}>Print</button>
+      {p.more === undefined && <button className="rb" onClick={() => window.print()} disabled={p.isNew}>Print</button>}
       {p.locked ? <span className="tag t-warn" title="Completed. Nobody can edit, delete or cancel it.">Locked, completed record</span> : p.editing ? (
         <button className="rb primary" onClick={p.onSave} disabled={p.saving}>{p.saving ? "Saving…" : "Save"}</button>
       ) : (
         <button className="rb" onClick={p.onEdit} disabled={!p.canEdit} title={p.canEdit ? undefined : NO_PERMISSION}>Edit</button>
       )}
-      {!p.locked && <button className="rb" onClick={p.onCancel}>Cancel</button>}
-      {!p.locked && <button className="rb danger" onClick={() => setConfirming(true)} disabled={!p.canDelete || p.isNew || !!p.deleteReason}
-        title={p.deleteReason ?? (p.canDelete ? undefined : NO_PERMISSION)}>Delete</button>}
+      {!p.locked && (p.editing || p.isNew) && <button className="rb" onClick={p.onCancel}>Cancel</button>}
+      {p.more === undefined ? !p.locked && remove("rb danger", "Delete") : (
+        <Menu label="More" className="rb">
+          <button type="button" onClick={() => window.print()}>Print</button>
+          {p.more}
+          {!p.locked && remove("danger-text", "Delete")}
+        </Menu>
+      )}
 
       {confirming && (
         <div className="modal-back" onClick={() => !busy && setConfirming(false)}>
