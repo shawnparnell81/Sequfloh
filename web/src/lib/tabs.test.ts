@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { titleFor } from "./stations";
-import { activePath, closePage, closeSection, emptyTabs, loadTabs, MAX_TABS, openTab, orderSections, pageCount, restoreTabs, retitleTab, saveTabs, sectionTarget, type SectionId } from "./tabs";
+import { activePath, closePage, closeSection, emptyTabs, headingTarget, loadTabs, MAX_TABS, openTab, orderSections, pageCount, restoreTabs, retitleTab, saveTabs, sectionTarget, type SectionId } from "./tabs";
 
 const paths = (s: ReturnType<typeof openTab>, id: SectionId) => s.sections.find((sec) => sec.id === id)?.pages.map((p) => p.path) ?? [];
 
@@ -76,6 +76,17 @@ describe("open-page tabs", () => {
     expect(sectionTarget("/", shop)).toBe("/work-orders");
     expect(sectionTarget("/quality", undefined)).toBe("/quality");
     expect(sectionTarget("/admin/users", undefined)).toBe("/admin/users");
+  });
+
+  it("opens the Quality dashboard from the Quality heading even when another Quality page is open", () => {
+    const quality = openTab(openTab(emptyTabs, "/quality", "Quality Dashboard"), "/m/ncr", "NCR").sections.find((sec) => sec.id === "quality");
+    expect(headingTarget("quality", "/quality", quality)).toBe("/quality");
+    const shop = openTab(openTab(emptyTabs, "/", "Shop Floor"), "/work-orders", "Work Orders").sections.find((sec) => sec.id === "shop");
+    expect(headingTarget("shop", "/", shop)).toBe("/work-orders");
+    expect(headingTarget("engineering", "/engineering", undefined)).toBe("/engineering");
+    expect(headingTarget("documents", "/files", undefined)).toBe("/files");
+    expect(headingTarget("reports", "/reports", undefined)).toBe("/reports");
+    expect(headingTarget("admin", "/admin/users", undefined)).toBe("/admin/users");
   });
 
   it("draws section tabs in the person's top-tab order", () => {
