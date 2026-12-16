@@ -1746,7 +1746,8 @@ label.pick-row.person { cursor: pointer; }
 .type-chips .tv-link { margin-left: auto; }
 .type-chips .tv-link + button { margin-left: 0; }
 
-.linked-box .dwg-preview { justify-self: stretch; height: auto; max-height: 380px; }
+.linked-box .dwg-preview { justify-self: stretch; height: auto; max-height: 520px; }
+.dwg-preview-open { align-items: flex-start; justify-content: flex-end; padding: 8px; }
 .part-drawings .section-label.inset { border-top: 0; margin-top: 16px; }
 @media screen {
   .dwg-layout .record-kind { margin: 0; }
@@ -1768,11 +1769,9 @@ label.pick-row.person { cursor: pointer; }
   .wo-table th[data-col="created"], .wo-table th[data-col="time"], .wo-table th[data-col="site"], .wo-table th[data-col="crew"], .wo-table th[data-col="closedBy"] { display: none; }
 }
 @media screen and (max-width: 860px) {
-  .workbar .myday { order: -1; flex: 1 1 100%; justify-content: flex-end; }
-  .workbar .tabbar { flex-basis: 0; }
   .wo-table .col-type { display: none; }
   .wo-table th[data-col="type"] { display: none; }
-  .hero, .hero.compact { padding: 10px 18px; }
+  .hero, .hero.compact { padding: 10px 18px; min-height: 0; }
 }
 /* ===== Phone: each work order is a card ===== */
 @media screen and (max-width: 620px) {
@@ -1790,6 +1789,9 @@ label.pick-row.person { cursor: pointer; }
   .wo-table tr.row-late { border-left: 5px solid var(--bad); }
   .wo-table tbody tr.row-late td:first-child { box-shadow: none; }
   .wo-tools select, .wo-tools .pm-search { flex: 1 1 100%; }
+  .workbar .myday { order: -1; flex: 1 1 100%; justify-content: flex-end; }
+  .workbar .tabbar { flex-basis: 0; }
+  .wo-table td, .wo-table td.wo-desc { white-space: normal; min-width: 0; }
   .ask-btn { font-size: 0; padding: 6px 10px; } .ask-btn::before { content: "✦"; font-size: 15px; }
   .workbar .back-btn { padding: 4px 8px; }
   .hero-actions .btn { padding: 7px 10px; font-size: 13px; }
