@@ -297,6 +297,12 @@ public static class DemoSeed
         done.SignedOffById = engineer.Id;
         done.SignedOffByName = engineer.DisplayName;
         done.SignOffNote = "Accepted for the Riverton build.";
+        var today = DateOnly.FromDateTime(now);
+        db.FaiParts.AddRange(
+            new FaiPart { PartNumber = "FP-10003", ProductLine = "Fuel Pumps", EstimatedArrival = today.AddDays(6), Status = FaiPartStatus.InTransit, CreatedAt = now.AddDays(-2), UpdatedAt = now.AddDays(-2) },
+            new FaiPart { PartNumber = "WP-20002", ProductLine = "Water Pumps", Status = FaiPartStatus.ToBeShipped, CreatedAt = now.AddDays(-1), UpdatedAt = now.AddDays(-1) },
+            new FaiPart { PartNumber = "BC-30002", ProductLine = "Brake Calipers", EstimatedArrival = today.AddDays(-3), FaiDueDate = today.AddDays(10), Status = FaiPartStatus.Received, CreatedAt = now.AddDays(-4), UpdatedAt = now },
+            new FaiPart { PartNumber = done.PartNumber!, ProductLine = "Brake Calipers", EstimatedArrival = today.AddDays(-5), Status = FaiPartStatus.Completed, WorkOrderId = done.Id, CreatedAt = now.AddDays(-6), UpdatedAt = done.ClosedAt ?? now });
         await db.SaveChangesAsync(ct);
 
         var (filled, fillErr) = await forms.FillAsync(valForm, busy.Id, "06_Test_Data_Projects / Validation Documents / Fuel Pumps", actor, ct);
