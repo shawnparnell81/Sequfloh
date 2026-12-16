@@ -14,10 +14,21 @@ import { SkeletonRows } from "../../components/Skeleton";
 import { celebrate } from "../../lib/celebrate";
 import { EmptyState } from "../../components/EmptyState";
 import { Modal } from "../../components/Modal";
+import { Menu } from "../../components/Menu";
+import { ColumnMenu } from "../../components/ColumnMenu";
+import { useColumns, type Column } from "../../lib/columns";
+import { patchAccountPrefs, useAccountPrefs, type SavedView } from "../../lib/userPrefs";
 
 const STATUSES = [["open", "Open"], ["overdue", "Overdue"], ["New", "New"], ["In work", "In work"], ["On hold", "On hold"], ["FAI review", "FAI review"], ["FAI not accepted", "FAI not accepted"], ["Closed", "Closed"], ["Cancelled", "Cancelled"], ["", "All"]] as const;
 
 const MAX_TRAVELERS = 150;
+
+/** Columns a person can turn off or move. Number stays on so a row can always be told apart. */
+const COLUMNS: Column[] = [
+  { key: "number", label: "Number", fixed: true }, { key: "type", label: "Type" }, { key: "status", label: "Status" }, { key: "description", label: "Description" },
+  { key: "part", label: "Part" }, { key: "site", label: "Site" }, { key: "priority", label: "Priority" }, { key: "due", label: "Due" },
+  { key: "crew", label: "Crew" }, { key: "time", label: "Time" }, { key: "created", label: "Created" }, { key: "closedBy", label: "Closed by" },
+];
 
 export function WorkOrders() {
   const { can, state } = useAuth();
@@ -62,6 +73,37 @@ export function WorkOrders() {
     priority: !!rows?.some((r) => (r.priority ?? "Normal") !== "Normal"),
     closedBy: !!rows?.some((r) => r.closedByName),
   };
+  const prefs = useAccountPrefs();
+  const views = prefs.views ?? [];
+  const { shown, save: saveColumns } = useColumns("wo", COLUMNS);
+  const [viewName, setViewName] = useState<string | null>(null);
+  const current: Omit<SavedView, "name"> = { status, typeId, q: q.trim(), sort, mine, fai: faiOnly };
+  const sameView = (v: SavedView) => v.status === current.status && v.typeId === current.typeId && v.q === current.q && v.sort === current.sort && v.mine === current.mine && v.fai === current.fai;
+  const showView = (v: SavedView) => { setStatus(v.status); setTypeId(v.typeId); setQ(v.q); setSort(v.sort); setMine(v.mine); setFaiOnly(v.fai); };
+  const storeView = () => {
+    const name = viewName?.trim();
+    if (!name) return;
+    void patchAccountPrefs({ views: [...views.filter((v) => v.name !== name), { name, ...current }] });
+    setViewName(null);
+  };
+  // A column the current orders have nothing for is left out, whatever was chosen.
+  const columns = shown.filter((k) => (k !== "site" || has.site) && (k !== "priority" || has.priority) && (k !== "closedBy" || has.closedBy));
+  const cell = (key: string, o: WoCard) => {
+    switch (key) {
+      case "number": return <td key={key} className="strong mono">{o.number}</td>;
+      case "type": return <td key={key}><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>;
+      case "status": return <td key={key}><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>;
+      case "description": return <td key={key} className="wo-desc">{o.title}{!!o.faiGaps?.length && <small className="fai-gap" title={o.faiGaps.join(". ")}>⚠ {o.faiGaps.join(" · ")}</small>}</td>;
+      case "part": return <td key={key}><b className="mono part-no">{o.partNumber ?? "—"}</b>{o.lineName && <small className="cell-sub">{o.lineName}</small>}</td>;
+      case "site": return <td key={key}>{o.siteName ?? ""}</td>;
+      case "priority": return <td key={key}><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>;
+      case "due": return <td key={key}>{o.dueDate ? <DueTag item={o} today={today} /> : "—"}</td>;
+      case "crew": return <td key={key}><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}><Face id={c.userId} name={c.userName} /></i>)}</span></td>;
+      case "time": return <td key={key} className="num mono">{hours(totalSeconds(o, Date.now()))}</td>;
+      case "created": return <td key={key}>{fmtDate(o.createdAt)}</td>;
+      default: return <td key={key}>{o.closedByName ?? "—"}</td>;
+    }
+  };
   const exportUrl = (format: string) => `/api/wo/export?${new URLSearchParams({ format, status, today, sort, ...(typeId && { typeId }), ...(q.trim() && { q: q.trim() }) })}`;
 
   const counts = new Map<string, number>();
@@ -98,20 +140,39 @@ export function WorkOrders() {
       <Hero compact title="Work Orders" kicker="Every type · every status" actions={<><NewInspectionButton />{can("wo.create") && <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button>}</>} />
       <section className="content">
         {error && <div className="error">{error}</div>}
-        <div className="pm-tools no-print">
-          <input className="pm-search" type="search" placeholder="Number, description, part or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="pm-tools wo-tools no-print">
+          <input className="pm-search" type="search" placeholder="Search number, description, part or customer" value={q} onChange={(e) => setQ(e.target.value)} />
+          <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">{STATUSES.map(([k, l]) => <option key={l} value={k}>{l === "All" ? "All statuses" : l}</option>)}</select>
           <div className="chips-filter">
             <button className={mine ? "on" : ""} aria-pressed={mine} onClick={() => setMine(!mine)}>Mine</button>
             <button className={faiOnly ? "on" : ""} aria-pressed={faiOnly} onClick={() => setFaiOnly(!faiOnly)}>FAI</button>
           </div>
-          <div className="chips-filter">{STATUSES.map(([k, l]) => <button key={l} className={status === k ? "on" : ""} onClick={() => setStatus(k)}>{l}</button>)}</div>
           <select value={sort} onChange={(e) => setSort(e.target.value as "newest" | "due")} aria-label="Sort"><option value="newest">Newest first</option><option value="due">Due date</option></select>
-          <span className="count">{rows?.length ?? 0} orders</span>
+          <span className="count">{rows?.length ?? 0} {rows?.length === 1 ? "order" : "orders"}</span>
           <span className="spacer" />
-          <a className="btn ghost" href={exportUrl("csv")}>Export CSV</a>
-          <a className="btn ghost" href={exportUrl("xlsx")}>Export Excel</a>
-          <button className="btn ghost" onClick={() => window.print()}>Print</button>
+          <ColumnMenu all={COLUMNS} shown={shown} save={saveColumns} />
+          <Menu label="Export" className="btn ghost">
+            <a href={exportUrl("csv")}>CSV file</a>
+            <a href={exportUrl("xlsx")}>Excel file</a>
+            <button type="button" onClick={() => window.print()}>Print</button>
+          </Menu>
         </div>
+        <div className="views no-print" role="group" aria-label="Saved views">
+          {views.map((v) => (
+            <span key={v.name} className={`view-chip${sameView(v) ? " on" : ""}`}>
+              <button type="button" aria-pressed={sameView(v)} onClick={() => showView(v)}>★ {v.name}</button>
+              <button type="button" className="x" aria-label={`Delete the view ${v.name}`} onClick={() => void patchAccountPrefs({ views: views.filter((x) => x.name !== v.name) })}>×</button>
+            </span>
+          ))}
+          {!views.some(sameView) && <button type="button" className="view-save" onClick={() => setViewName("")}>+ Save this view</button>}
+        </div>
+        {viewName !== null && (
+          <Modal title="Save this view" onClose={() => setViewName(null)}
+            actions={<button type="button" className="rb primary" disabled={!viewName.trim()} onClick={storeView}>Save view</button>}>
+            <p className="muted">Keeps the search, status, type, Mine, FAI and sort you have now. Saved on your account.</p>
+            <label>Name<input value={viewName} maxLength={40} autoFocus placeholder="My open FAIs" onChange={(e) => setViewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") storeView(); }} /></label>
+          </Modal>
+        )}
         <div className="type-chips type-counts no-print" role="group" aria-label="Type">
           <button className={typeId === "" ? "on" : ""} aria-pressed={typeId === ""} onClick={() => setTypeId("")}>Every type</button>
           {typeButtons.map((t) => {
@@ -160,22 +221,11 @@ export function WorkOrders() {
         {rows && rows.length === 0 && <EmptyState icon="search" title="No work orders match" hint={q || typeId || mine || faiOnly || status !== "open" ? "Try a different search, type or status." : "Nothing open right now. Nice work."} action={q || typeId || mine || faiOnly || status !== "open" ? <button className="btn ghost" onClick={() => { setQ(""); setTypeId(""); setStatus("open"); setMine(false); setFaiOnly(false); }}>Clear filters</button> : can("wo.create") ? <button className="btn primary" onClick={() => navigate("/work-orders/new")}>+ New work order</button> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table wo-table">
-            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th><th>Number</th><th>Type</th><th>Description</th><th>Part</th>{has.site && <th>Site</th>}{has.priority && <th>Priority</th>}<th>Due</th><th>Status</th><th>Crew</th><th className="num">Time</th><th>Created</th>{has.closedBy && <th>Closed by</th>}</tr></thead>
+            <thead><tr><th className="pick no-print"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((r) => r.id)))} /></th>{columns.map((k) => <th key={k} className={k === "time" ? "num" : undefined}>{COLUMNS.find((c) => c.key === k)!.label}</th>)}</tr></thead>
             <tbody>{rows.map((o) => (
               <tr key={o.id} className={[picked.has(o.id) && "row-picked", isOverdue(o, today) && "row-late"].filter(Boolean).join(" ") || undefined} onClick={() => navigate(`/work-orders/${o.id}`)}>
                 <td className="pick no-print" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${o.number}`} checked={picked.has(o.id)} onChange={() => toggle(o.id)} /></td>
-                <td className="strong mono">{o.number}</td>
-                <td><span className={`typetag c-${o.typeColor}`}>{o.typeName}</span></td>
-                <td className="wo-desc">{o.title}{!!o.faiGaps?.length && <small className="fai-gap" title={o.faiGaps.join(". ")}>⚠ {o.faiGaps.join(" · ")}</small>}</td>
-                <td><b className="mono part-no">{o.partNumber ?? "—"}</b>{o.lineName && <small className="cell-sub">{o.lineName}</small>}</td>
-                {has.site && <td>{o.siteName ?? ""}</td>}
-                {has.priority && <td><span className={`prio p-${(o.priority ?? "Normal").toLowerCase()}`}>{o.priority}</span></td>}
-                <td>{o.dueDate ? <DueTag item={o} today={today} /> : "—"}</td>
-                <td><span className={`wstat s-${o.status.replace(/ /g, "-").toLowerCase()}`}>{o.status}</span>{(o.signOffRequired || o.signedOff) && <span className={`so${o.signedOff ? " ok" : ""}`}>{o.signedOff ? "Signed" : "Sign-off"}</span>}</td>
-                <td><span className="avatars">{o.crew.slice(0, 4).map((c) => <i key={c.userId} title={c.userName}><Face id={c.userId} name={c.userName} /></i>)}</span></td>
-                <td className="num mono">{hours(totalSeconds(o, Date.now()))}</td>
-                <td>{fmtDate(o.createdAt)}</td>
-                {has.closedBy && <td>{o.closedByName ?? "—"}</td>}
+                {columns.map((k) => cell(k, o))}
               </tr>))}</tbody>
           </table>
         )}

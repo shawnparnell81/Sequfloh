@@ -129,6 +129,8 @@ const InvitePage = lazy(() => reloadOnFail(import("./pages/public/PublicPages"))
 const SharePage = lazy(() => reloadOnFail(import("./pages/public/PublicPages")).then((m) => ({ default: m.SharePage })));
 const Messages = lazy(() => reloadOnFail(import("./pages/messages/Messages")).then((m) => ({ default: m.Messages })));
 
+const TvBoard = lazy(() => reloadOnFail(import("./pages/floor/TvBoard")).then((m) => ({ default: m.TvBoard })));
+
 export function App() {
   const { state, can } = useAuth();
   const location = useLocation();
@@ -163,6 +165,11 @@ export function App() {
       </Suspense>
       </>
     );
+  }
+
+  // Shop floor TV: big cards, no menus.
+  if (location.pathname === "/tv" && can("wo.view")) {
+    return <Suspense fallback={<div className="boot" />}><TvBoard /></Suspense>;
   }
 
   return (
