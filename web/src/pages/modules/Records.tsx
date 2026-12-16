@@ -18,6 +18,8 @@ import { fmtYmd } from "../../lib/dates";
 import { Loading, SkeletonRows } from "../../components/Skeleton";
 import { EmptyState } from "../../components/EmptyState";
 import { MrbPanel } from "../qms/MrbPanel";
+import { NewCapa } from "../qms/Capa";
+import { AddBlankButton } from "../../components/TabPageExtras";
 
 type NcrRow = { id: string; number: string; partNumber: string | null; quantityAffected: number | null; repairable: string | null; disposition: string | null; status: string; createdAt: string; found: string | null };
 type NcrSource = { type: string; id: string; label: string; href: string };
@@ -38,6 +40,7 @@ export function NcrHome() {
   const [rows, setRows] = useState<NcrRow[] | null>(null);
   const [needs, setNeeds] = useState<{ ncrs: NcrRow[]; fai: { id: string; number: string; title: string; status: string; partNumber: string | null }[] } | null>(null);
   const [open, setOpen] = useState(false);
+  const [eight, setEight] = useState(false);
   const [error, setError] = useState("");
   const load = useCallback(() => {
     api<NcrRow[]>("/api/ncr").then(setRows).catch((e) => setError(e.message));
@@ -47,7 +50,7 @@ export function NcrHome() {
   return (
     <>
       <ModuleFrame title="NCR" kicker="Needs a decision first" lineId="" onLine={() => undefined} showLines={false}
-        actions={<><PrintButton />{can("ncr.create") && <button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button>}</>}>
+        actions={<><PrintButton />{can("ncr.create") && <button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button>}{can("ncr.create") && <AddBlankButton tab="ncr" section="8D" label="Add 8D" onMissing={() => setEight(true)} />}</>}>
         <NcrStrip path="/m/ncr" />
         {error && <div className="error">{error}</div>}
         <div className="section-label">Needs a decision</div>
@@ -63,7 +66,7 @@ export function NcrHome() {
         )}
         <div className="section-label">All NCRs</div>
         {!rows && <SkeletonRows />}
-        {rows && rows.length === 0 && <EmptyState icon="check" title="No NCRs yet" hint="Nonconformances you raise show up here." action={can("ncr.create") ? <button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button> : undefined} />}
+        {rows && rows.length === 0 && <EmptyState icon="check" title="No NCRs yet" hint="Nonconformances you raise show up here." action={can("ncr.create") ? <><button className="btn primary" onClick={() => setOpen(true)}>+ New NCR</button> <AddBlankButton tab="ncr" section="8D" label="Add 8D" onMissing={() => setEight(true)} /></> : undefined} />}
         {rows && rows.length > 0 && (
           <table className="grid-table">
             <thead><tr><th>Number</th><th>Part</th><th>Can it be repaired?</th><th>Disposition</th><th>Status</th><th>Opened</th></tr></thead>
@@ -76,6 +79,7 @@ export function NcrHome() {
         )}
       </ModuleFrame>
       {open && <NcrForm onClose={() => setOpen(false)} onSaved={(id) => { setOpen(false); navigate(`/m/ncr/${id}`); }} />}
+      {eight && <NewCapa source="Other" title="New 8D" onClose={() => setEight(false)} onSaved={(id) => navigate(`/m/capa/${id}`)} />}
     </>
   );
 }
