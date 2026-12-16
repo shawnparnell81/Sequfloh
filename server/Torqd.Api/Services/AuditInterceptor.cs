@@ -32,7 +32,7 @@ public sealed class AuditInterceptor(IServiceProvider sp) : SaveChangesIntercept
 
     private static readonly Dictionary<Type, string> TypeNames = new()
     {
-        [typeof(WorkOrder)] = "work-order", [typeof(WorkOrderType)] = "wo-type", [typeof(Part)] = "part", [typeof(Drawing)] = "drawing",
+        [typeof(WorkOrder)] = "work-order", [typeof(WorkOrderType)] = "wo-type", [typeof(FaiPart)] = "fai-part", [typeof(Part)] = "part", [typeof(Drawing)] = "drawing",
         [typeof(Project)] = "project", [typeof(ChargebackReport)] = "chargeback", [typeof(FormTemplate)] = "form", [typeof(FilledForm)] = "filled-form",
         [typeof(StoredFile)] = "file", [typeof(Folder)] = "folder", [typeof(DrawingFolder)] = "drawing-folder", [typeof(ProductLine)] = "product-line",
         [typeof(Work.InspectionRequest)] = "inspection", [typeof(SavedReport)] = "report", [typeof(TimeEntry)] = "time", [typeof(UserInvite)] = "invite",

@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api } from "../../lib/api";
+import { api, upload } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
+import { fmtYmd } from "../../lib/dates";
+import { useImportsOn } from "../../lib/imports";
+import { Modal } from "../../components/Modal";
 import { NewInspectionButton } from "../../lib/floor";
 import { filterInspectionRows, inspectionBoardRows, type InspectionBoardRow, type OpenInspectionRequest } from "../../lib/inspectionBoard";
 import { typeIdsNamed, type WoCard, type WoPartLine, type WoType } from "../../lib/wo";
@@ -191,21 +194,116 @@ export function RepairProfilePage() {
   );
 }
 
+const FAI_PART_STATUSES = ["To Be Shipped", "In Transit", "Received", "Awaiting Order", "In Work", "Completed"];
+
+type FaiPartRow = {
+  id: string; partNumber: string; productLine: string | null; estimatedArrival: string | null; faiDueDate: string | null;
+  status: string; workOrderId: string | null; workOrderNumber: string | null;
+};
+
+const blankPart = { partNumber: "", productLine: "", estimatedArrival: "", faiDueDate: "", status: "" };
+
+function dayText(value: string | null) {
+  return value ? fmtYmd(value) : "";
+}
+
 export function FaiHome() {
   const navigate = useNavigate();
+  const importsOn = useImportsOn();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [lineId, setLineId] = useState("");
   const [rows, setRows] = useState<WoCard[] | null>(null);
   const [review, setReview] = useState<{ id: string; number: string; title: string; status: string; partNumber: string | null }[]>([]);
+  const [parts, setParts] = useState<FaiPartRow[] | null>(null);
   const [error, setError] = useState("");
+  const [summary, setSummary] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState(blankPart);
+  const loadParts = () => api<FaiPartRow[]>("/api/fai/parts").then(setParts).catch((e) => setError((e as Error).message));
   useEffect(() => {
     api<WoCard[]>("/api/wo?kind=fai").then(setRows).catch((e) => setError(e.message));
     api<{ id: string; number: string; title: string; status: string; partNumber: string | null }[]>("/api/wo/fai-review").then(setReview).catch(() => setReview([]));
+    loadParts();
   }, []);
   const shown = (rows ?? []).filter((r) => !lineId || r.productLineId === lineId);
+  const saveRow = async (row: FaiPartRow, status: string, faiDueDate: string | null) => {
+    const prev = parts;
+    setParts((list) => (list ?? []).map((p) => p.id === row.id ? { ...p, status, faiDueDate } : p).filter((p) => p.status !== "Completed"));
+    try {
+      await api(`/api/fai/parts/${row.id}`, { method: "PUT", body: { status, faiDueDate } });
+      setError("");
+    } catch (e) { setParts(prev); setError((e as Error).message); }
+  };
+  const addPart = async () => {
+    setBusy(true);
+    try {
+      await api("/api/fai/parts", { method: "POST", body: {
+        partNumber: draft.partNumber, productLine: draft.productLine || null,
+        estimatedArrival: draft.estimatedArrival || null, faiDueDate: draft.faiDueDate || null, status: draft.status,
+      } });
+      setDraft(blankPart); setAdding(false); setError(""); setSummary("");
+      await loadParts();
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
+  const importReport = async (file: File) => {
+    setBusy(true); setSummary(""); setError("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const r = await upload<{ added: number; updated: number; skipped: number }>("/api/fai/parts/import", fd);
+      setSummary(`Added ${r.added}, updated ${r.updated}, skipped ${r.skipped}.`);
+      await loadParts();
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  };
   return (
     <ModuleFrame title="FAI" kicker="Existing FAI work orders" lineId={lineId} onLine={setLineId}
-      actions={<Link className="btn primary" to="/work-orders/new?kind=fai">+ New FAI order</Link>}>
+      actions={<>
+        <button type="button" className="btn primary" onClick={() => { setDraft(blankPart); setAdding(true); }}>+ New part for FAI</button>
+        {importsOn && <button type="button" className="btn" disabled={busy} onClick={() => { if (fileInput.current) { fileInput.current.value = ""; fileInput.current.click(); } }}>Import On the Water report</button>}
+        <input ref={fileInput} type="file" accept=".xlsx" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void importReport(f); }} />
+      </>}>
       {error && <div className="error">{error}</div>}
+      {adding && (
+        <Modal title="New part for FAI" onClose={() => { if (!busy) setAdding(false); }}
+          actions={<button type="button" className="rb primary" disabled={busy} onClick={() => void addPart()}>{busy ? "Saving…" : "Add part"}</button>}>
+          <div className="fields">
+            <label>Part number<input value={draft.partNumber} onChange={(e) => setDraft({ ...draft, partNumber: e.target.value })} /></label>
+            <label>Product line <small>optional</small><input value={draft.productLine} onChange={(e) => setDraft({ ...draft, productLine: e.target.value })} /></label>
+            <label>Estimated arrival date <small>optional</small><input type="date" value={draft.estimatedArrival} onChange={(e) => setDraft({ ...draft, estimatedArrival: e.target.value })} /></label>
+            <label>FAI Due date <small>optional</small><input type="date" value={draft.faiDueDate} onChange={(e) => setDraft({ ...draft, faiDueDate: e.target.value })} /></label>
+            <label>Status
+              <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+                <option value="">Select a status</option>
+                {FAI_PART_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </label>
+          </div>
+        </Modal>
+      )}
+      <div className="section-label">FAI parts list</div>
+      {summary && <p className="save-note">{summary}</p>}
+      {/* The side filter matches FAI orders by product line id. This list keeps the report's product line as text, so that filter is not applied here. */}
+      {parts !== null && parts.length === 0 && <p className="muted">No parts on the list.</p>}
+      {parts !== null && parts.length > 0 && (
+        <table className="grid-table fai-parts">
+          <thead><tr><th>Part number</th><th>Product line</th><th>Estimated arrival date</th><th>FAI Due date</th><th>Status</th><th>Work order #</th></tr></thead>
+          <tbody>{parts.map((p) => (
+            <tr key={p.id} className="static">
+              <td className="mono strong">{p.partNumber}</td>
+              <td>{p.productLine ?? ""}</td>
+              <td>{dayText(p.estimatedArrival)}</td>
+              <td><input type="date" aria-label={`FAI due date for ${p.partNumber}`} value={p.faiDueDate?.slice(0, 10) ?? ""} onChange={(e) => void saveRow(p, p.status, e.target.value || null)} /></td>
+              <td><select aria-label={`Status for ${p.partNumber}`} value={p.status} onChange={(e) => void saveRow(p, e.target.value, p.faiDueDate)}>
+                {FAI_PART_STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select></td>
+              <td className="mono">{p.workOrderId && p.workOrderNumber ? <Link to={`/work-orders/${p.workOrderId}`}>{p.workOrderNumber}</Link> : ""}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
       <div className="section-label">Waiting for engineering review <span className="count">{review.length}</span></div>
       {review.length === 0 && <p className="muted">Nothing failed and waiting. The close rules are unchanged: a fail other than paint thickness or hardware code comes here.</p>}
       {review.length > 0 && (
